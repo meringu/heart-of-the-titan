@@ -12,15 +12,15 @@ impl Sim {
         let on = |n: i32| (depth >= n) as i32;
         let mut hp = info.hp as i64;
         if !kind.boss() {
-            hp = hp * [100, 165, 250, 350][world] / 100;
+            hp = hp * [100, 160, 225, 320][world] / 100;
             // Later rooms of a world are harder than its first.
             hp = hp * (100 + 6 * self.run.step as i64) / 100;
         }
-        hp = hp * [100, 165, 225][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        hp = hp * [100, 190, 285][(self.party() - 1).clamp(0, 2) as usize] / 100;
         hp = hp * (100 + 10 * on(1) + 20 * on(18) + if kind.boss() { 15 * on(5) } else { 0 }) as i64 / 100;
         let mut damage = info.damage;
         if !kind.boss() {
-            damage = damage * [100, 122, 145, 170][world] / 100;
+            damage = damage * [100, 120, 138, 165][world] / 100;
         }
         damage = damage * (100 + 10 * on(2) + 15 * on(15)) / 100;
         if elite.is_some() {
@@ -404,7 +404,10 @@ impl Sim {
                 self.events.push(Event::Ring { at });
             }
             Mind::Call(kind) => {
-                if self.foes.len() < 26 {
+                // It runs out after five calls.
+                let calls = self.foe(t).map_or(9, |f| f.boss.index);
+                if self.foes.len() < 26 && calls < 5 {
+                    self.foe_mut(t).unwrap().boss.index += 1;
                     for n in 0..3 {
                         let p = self.room.keep(at + turned(v(1_300, 0), n * 120), 300);
                         self.appear(kind, p, None, 14);

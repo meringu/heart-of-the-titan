@@ -27,7 +27,8 @@ fn balance() {
     let (form, talents) = (count("FORM", 0) as u8, count("TALENTS", 0) as u8);
     let mut won_by: std::collections::BTreeMap<gifts::Gift, (u32, u32)> = Default::default();
     println!("hero   won  room  min  wake  dps/world        lost to");
-    for kind in KINDS {
+    let only = count("ONLY", 99) as usize;
+    for kind in KINDS.into_iter().filter(|k| only == 99 || *k as usize == only) {
         let done: Vec<Sim> = std::thread::scope(|scope| {
             let threads: Vec<_> = (0..8u64)
                 .map(|n| {
@@ -58,7 +59,7 @@ fn balance() {
         }
         let mut dps = [0i64; 4];
         for (w, d) in dps.iter_mut().enumerate() {
-            let of: Vec<_> = done.iter().filter(|s| s.run.world as usize == w).collect();
+            let of: Vec<&Sim> = done.iter().filter(|s| s.run.world as usize == w).collect();
             *d = of.iter().map(|s| s.heroes[0].damage_done as i64 * 20 / s.run.fought.max(1) as i64).sum::<i64>() / of.len().max(1) as i64;
         }
         for s in &done {
@@ -114,5 +115,6 @@ fn watch() {
         }
     }
     let h = &s.heroes[0];
+    println!("foes {:?}", s.foes);
     println!("{:?} {:?} room {:?} {:?} mv {:?} stations {:?} doors {:?} leaving {:?}", s.run.phase, h.gifts, s.room.chambers, s.room.pillars, h.bot, s.run.stations, s.run.doors, s.run.leaving);
 }

@@ -362,7 +362,7 @@ impl Sim {
 
     fn plan_waves(&mut self) {
         let (world, step) = (self.run.world as i32, self.run.step as i32);
-        let party = [100, 150, 200][(self.party() - 1).clamp(0, 2) as usize];
+        let party = [100, 155, 215][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
         let count = if world == 0 && step < 2 { 2 } else { 3 };
         let depth = self.setup.depth;
@@ -490,7 +490,8 @@ impl Sim {
                 self.zone(ZoneKind::Slam, None, at, 1_200, 26, 1, damage);
             }
         }
-        let left = self.foes.iter().filter(|f| f.hp > 0).count();
+        // Antibodies go when the others are gone.
+        let left = self.foes.iter().filter(|f| f.hp > 0 && f.kind != Foe::Antibody).count();
         if self.run.kind == RoomKind::Boss {
             if !self.foes.iter().any(|f| f.kind.boss() && f.hp > 0) {
                 self.room_clear();
