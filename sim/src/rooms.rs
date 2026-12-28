@@ -90,6 +90,15 @@ impl Room {
         (1..n).all(|i| self.inside(a + (b - a).scale(i, n), radius))
     }
 
+    /// The direction something flies on in after it has hit a wall or a pillar at `p`.
+    pub fn bounce(&self, p: V, vel: V) -> V {
+        let pillar = self.pillars.iter().find(|c| p.within(c.at, c.r)).map(|c| p - c.at);
+        let wall = || self.chambers.iter().min_by_key(|c| p.dist(c.at) - c.r).map(|c| c.at - p);
+        let n = pillar.or_else(wall).unwrap_or(-vel).with_len(1000);
+        let back = (vel.dot(n) * 2 / 1000) as i32;
+        if back >= 0 { -vel } else { (vel - n.scale(back, 1000)).with_len(vel.len()) }
+    }
+
     /// The nearest cell someone can stand on.
     pub fn open_near(&self, p: V) -> V {
         if self.walkable[cell(p)] {

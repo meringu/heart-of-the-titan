@@ -100,6 +100,9 @@ pub struct Dash {
     pub ticks: u8,
     pub speed: i32,
     pub hit: Vec<u16>,
+    pub from: V,
+    /// The way back of a roll.
+    pub back: bool,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -170,6 +173,17 @@ pub struct Hero {
     pub(crate) paces: i32,
     /// The kind of creature that last hurt this hero. None for stones and the like.
     pub hurt_by: Option<Foe>,
+    /// Ticks in which walking doesn't give up an attack.
+    pub nimble: u16,
+    /// Ticks until the second dash of Two Wings is back.
+    pub spare_cd: u16,
+    /// Ticks until Set in Stone or Flinch works again.
+    pub guard_cd: u16,
+    /// Ticks in which creatures that die burst.
+    pub toll: u16,
+    /// Stands in water of their own that makes them quick.
+    pub wet: u8,
+    pub(crate) prick_cd: u8,
     cast: Option<(Input, u8)>,
     pub bot: bot::Memory,
 }
@@ -236,6 +250,12 @@ impl Hero {
             wasp: 0,
             paces: 0,
             hurt_by: None,
+            nimble: 0,
+            spare_cd: 0,
+            guard_cd: 0,
+            toll: 0,
+            wet: 0,
+            prick_cd: 0,
             cast: None,
             bot: Default::default(),
         };
@@ -287,6 +307,11 @@ impl Hero {
         (base + more).max(100)
     }
 
+    /// Whether a tap casts the skill right now.
+    pub fn skill_ready(&self) -> bool {
+        self.skill_cd == 0 || (self.art(Art::TwoWings) > 0 && self.spare_cd == 0)
+    }
+
     /// Whether they have stood still for a second.
     pub fn still(&self) -> bool {
         self.since_walk >= 20
@@ -299,6 +324,9 @@ impl Hero {
         }
         if self.eclipse > 0 {
             k += 15;
+        }
+        if self.wet > 0 {
+            k += self.art(Art::WetGround);
         }
         if self.slow > 0 {
             k = k * 65 / 100;
@@ -451,6 +479,18 @@ pub struct Projectile {
     pub foe: Option<Source>,
     pub(crate) how: How,
     pub(crate) hit: Vec<u16>,
+    /// Shuts whoever it hits in a bubble.
+    pub(crate) trap: bool,
+    pub(crate) back: Back,
+}
+
+/// Whether a seed or a wave comes back to its hero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Back {
+    No,
+    Later,
+    /// On its way back.
+    Now,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -649,6 +689,8 @@ pub struct Sim {
     pub hush: u16,
     /// An echo is landing, and what it causes makes no more of them.
     pub(crate) echoing: bool,
+    /// Where waves take shots along in this tick.
+    washes: Vec<(V, i32)>,
     pub(crate) next_id: u32,
     /// What happened in the last tick, for pictures and sound. Not part of the rules.
     pub events: Vec<Event>,
@@ -674,6 +716,7 @@ impl Sim {
             run: Run::default(),
             hush: 0,
             echoing: false,
+            washes: vec![],
             next_id: 1,
             events: vec![],
         };
@@ -777,6 +820,12 @@ impl Sim {
         h.safe = h.safe.saturating_sub(1);
         h.eclipse = h.eclipse.saturating_sub(1);
         h.wasp = h.wasp.saturating_sub(1);
+        h.nimble = h.nimble.saturating_sub(1);
+        h.spare_cd = h.spare_cd.saturating_sub(1);
+        h.guard_cd = h.guard_cd.saturating_sub(1);
+        h.toll = h.toll.saturating_sub(1);
+        h.wet = h.wet.saturating_sub(1);
+        h.prick_cd = h.prick_cd.saturating_sub(1);
         h.since_hurt = h.since_hurt.saturating_add(1);
         h.since_walk = h.since_walk.saturating_add(1);
         h.shield_age = h.shield_age.saturating_add(1);
@@ -806,6 +855,13 @@ impl Sim {
                 for t in self.foes_within(pos, r) {
                     self.hit(i, t, 29, How::Ultimate);
                 }
+                let feather = self.heroes[i].art(Art::FeatherStorm);
+                if feather > 0 && self.heroes[i].storm.is_multiple_of(10) {
+                    let turn = self.heroes[i].storm as i32 * 2;
+                    for n in 0..8 {
+                        self.shoot(Shot::Dart, i, turned(v(0, 600), n * 45 + turn), feather, How::Ultimate, 12);
+                    }
+                }
             }
         }
         if input.act & Input::ULT != 0 && self.heroes[i].ult >= ULT_FULL && self.fighting() && self.ultimate(i) {
@@ -817,6 +873,13 @@ impl Sim {
             if self.heroes[i].skill_cd == 0 {
                 self.heroes[i].cast = None;
                 self.cast(i, c);
+            } else if self.heroes[i].skill_ready() {
+                // The second dash leaves the first one's rest as it is.
+                self.heroes[i].cast = None;
+                let rest = self.heroes[i].skill_cd;
+                self.cast(i, c);
+                self.heroes[i].skill_cd = rest;
+                self.heroes[i].spare_cd = 20 * self.heroes[i].art(Art::TwoWings) as u16;
             } else {
                 self.heroes[i].cast = (left > 0).then(|| (c, left - 1));
             }
@@ -854,14 +917,17 @@ impl Sim {
         let stats = self.heroes[i].stats();
         let mv = v(mv.0 as i32, mv.1 as i32).clamp_len(100);
         let mut step = V::ZERO;
-        if mv.len2() > 15 * 15 {
-            // Walking gives up an attack that hasn't landed yet.
-            let h = &mut self.heroes[i];
+        let walking = mv.len2() > 15 * 15;
+        let h = &mut self.heroes[i];
+        if walking {
             step = mv.scale(h.speed(), 100);
-            h.windup = 0;
-            h.target = None;
             h.since_walk = 0;
             h.walked = h.walked.saturating_add(1);
+        }
+        if walking && h.nimble == 0 {
+            // Walking gives up an attack that hasn't landed yet.
+            h.windup = 0;
+            h.target = None;
         } else {
             let pos = self.heroes[i].pos;
             let melee = stats.bolt_speed == 0;
@@ -888,10 +954,10 @@ impl Sim {
                             h.attack_cd = (h.attack_every(grubs, warm) - stats.windup).max(1);
                             self.land_attack(i, target.unwrap(), at);
                         }
-                    } else if away.len() - r > stats.range {
+                    } else if away.len() - r > stats.range && !walking {
                         // Heroes who hit by hand step up to someone close by.
                         step = away.with_len(h.speed().min(away.len() - r - stats.range + 100));
-                    } else if h.attack_cd == 0 {
+                    } else if h.attack_cd == 0 && away.len() - r <= stats.range {
                         h.windup = stats.windup;
                         self.events.push(Event::Swing { hero: i as u8 });
                     }
@@ -932,11 +998,19 @@ impl Sim {
         let hunt = if std::mem::take(&mut h.charged) { h.gift(Gift::BloodWalk) } else { 0 };
         let damage = stats.damage * (100 + hunt) / 100;
         for _ in 0..1 + twice as u8 {
+            if self.art_attack(i, dir, damage) {
+                continue;
+            }
             match (kind, form) {
                 (Kind::Knell, _) => {
                     let r = stats.range;
                     self.events.push(Event::Bell { at: pos, radius: r });
-                    for t in self.foes_within(pos, r) {
+                    let all = self.foes_within(pos, r);
+                    let more = self.heroes[i].art(Art::Overtone);
+                    if more > 0 && all.len() >= 3 {
+                        self.zone(ZoneKind::Blast, Some(i as u8), pos, r, 8, 1, damage * more / 100);
+                    }
+                    for t in all {
                         self.hit(i, t, damage, How::Attack);
                     }
                 }
@@ -968,19 +1042,32 @@ impl Sim {
                 _ => {
                     self.shoot(Shot::Bolt(target), i, dir.with_len(stats.bolt_speed), damage, How::Attack, 60);
                     if kind == Kind::Rill && form != 1 {
-                        self.shots.last_mut().unwrap().bounces = 1;
+                        self.shots.last_mut().unwrap().bounces = 1 + self.heroes[i].art(Art::Skipping) as u8;
                     }
+                    let trap = self.heroes[i].art(Art::BubbleTrap) as u32;
+                    self.shots.last_mut().unwrap().trap = trap > 0 && self.heroes[i].attacks.is_multiple_of(trap);
                     self.events.push(Event::Shoot { hero: i as u8 });
                 }
             }
         }
+        self.art_after_attack(i, target, damage);
         self.attack_done(i);
     }
 
     pub(crate) fn shoot(&mut self, shot: Shot, i: usize, vel: V, damage: i32, how: How, life: u16) {
         let pos = self.heroes[i].pos;
         let id = self.id();
-        self.shots.push(Projectile { id, shot, by: Some(i as u8), pos, vel, damage, life, bounces: 0, foe: None, how, hit: vec![] });
+        let h = &self.heroes[i];
+        let back = match shot {
+            Shot::Seed => h.art(Art::ReturningSeed) > 0,
+            Shot::Wave => h.art(Art::Undertow) > 0,
+            _ => false,
+        };
+        let back = if back { Back::Later } else { Back::No };
+        // Needles that bounce fly further.
+        let bounces = if shot == Shot::Dart { h.art(Art::Ricochet) as u8 } else { 0 };
+        let life = life + 6 * bounces as u16;
+        self.shots.push(Projectile { id, shot, by: Some(i as u8), pos, vel, damage, life, bounces, foe: None, how, hit: vec![], trap: false, back });
     }
 
     pub(crate) fn zone(&mut self, kind: ZoneKind, by: Option<u8>, pos: V, radius: i32, delay: u16, ticks: u16, damage: i32) {
@@ -1016,17 +1103,18 @@ impl Sim {
         let dir = if dir == V::ZERO { v(0, 1000) } else { dir.with_len(1000) };
         let me = Some(i as u8);
         let mut free = false;
+        let dash = |ticks, speed| Dash { dir, ticks, speed, hit: vec![], from: pos, back: false };
         match (kind, form) {
             (Kind::Ember, _) => self.shoot(Shot::Fireball, i, dir.with_len(560), 95, How::Skill, 15),
             (Kind::Fern, 1) => self.shoot(Shot::Seed, i, dir.with_len(540), 120, How::Skill, 17),
             (Kind::Fern, _) => self.shoot(Shot::Seed, i, dir.with_len(500), 66, How::Skill, 17),
             (Kind::Cairn, _) => {
-                self.heroes[i].dash = Some(Dash { dir, ticks: 9, speed: 620, hit: vec![] });
+                self.heroes[i].dash = Some(dash(9, 620));
                 if form == 2 && self.fighting() {
                     self.heroes[i].give_shield(60);
                 }
             }
-            (Kind::Gale, _) => self.heroes[i].dash = Some(Dash { dir, ticks: 6, speed: 830, hit: vec![] }),
+            (Kind::Gale, _) => self.heroes[i].dash = Some(dash(6, 830)),
             (Kind::Rill, _) => {
                 self.shoot(Shot::Wave, i, dir.with_len(430), 66, How::Skill, 16);
                 if form == 2 {
@@ -1035,7 +1123,7 @@ impl Sim {
             }
             (Kind::Knell, _) => {
                 let at = self.room.keep(pos + dir.with_len(1_800), 500);
-                let (r, rings) = (self.heroes[i].wide(3_300), if form == 2 { 6 } else { 3 });
+                let (r, rings) = (self.heroes[i].wide(3_300), if form == 2 { 6 } else { 3 } + self.heroes[i].art(Art::CarriedBell) as u16);
                 self.zone(ZoneKind::Bell, me, at, r, 0, (rings - 1) * 20 + 1, if form == 2 { 50 } else { 70 });
                 if form == 2 {
                     self.helper(HelperKind::Bell, i, at, 0, (rings - 1) * 20 + 1);
@@ -1062,12 +1150,12 @@ impl Sim {
                 if self.fighting() {
                     self.heroes[i].give_shield(60);
                 }
-                self.needles(i, 14, 0);
+                self.needles(i, 14, 0, How::Skill);
                 for n in 1..3 {
                     self.zone(ZoneKind::Coal, me, pos, -1, n * 7, 1, 0);
                 }
             }
-            (Kind::Thorn, _) => self.heroes[i].dash = Some(Dash { dir, ticks: 7, speed: 640, hit: vec![] }),
+            (Kind::Thorn, _) => self.heroes[i].dash = Some(dash(7, 640)),
         }
         if self.heroes[i].has(Relic::TwinBell) && self.rng.below(4) == 0 {
             free = true;
@@ -1078,12 +1166,13 @@ impl Sim {
         h.skill_cd = if free { 0 } else { h.skill_every() };
         self.events.push(Event::Cast { hero: i as u8 });
         self.skill_gifts(i);
+        self.art_cast(i, pos, dir);
     }
 
-    pub(crate) fn needles(&mut self, i: usize, count: i32, turn: i32) {
+    pub(crate) fn needles(&mut self, i: usize, count: i32, turn: i32, how: How) {
         for n in 0..count {
             let vel = turned(v(0, 640), n * 360 / count + turn);
-            self.shoot(Shot::Dart, i, vel, 17, How::Skill, 9);
+            self.shoot(Shot::Dart, i, vel, 17, how, 9);
         }
     }
 
@@ -1104,7 +1193,9 @@ impl Sim {
             _ => 76,
         };
         let width = self.heroes[i].wide(1_150);
-        for t in self.foes_within(before + (pos - before).scale(1, 2), width) {
+        // Ember is only thrown back.
+        let met = if kind == Kind::Ember { vec![] } else { self.foes_within(before + (pos - before).scale(1, 2), width) };
+        for t in met {
             if dash.hit.contains(&t) {
                 continue;
             }
@@ -1115,6 +1206,7 @@ impl Sim {
             }
             self.hit(i, t, damage, How::Skill);
         }
+        self.art_dash(i, &dash);
         dash.ticks -= 1;
         // Running into a wall ends the dash.
         let stuck = pos.dist(before) < dash.speed / 5;
@@ -1123,14 +1215,14 @@ impl Sim {
             self.heroes[i].dash = Some(dash);
             return;
         }
-        self.heroes[i].dash = None;
+        self.heroes[i].dash = self.art_dash_end(i, &dash);
         self.heroes[i].safe = self.heroes[i].safe.max(4);
         match (kind, form) {
             (Kind::Gale, 2) => {
                 let r = self.heroes[i].wide(2_500);
                 self.blast(i, pos, r, 40, How::Skill, Paint::Hero);
             }
-            (Kind::Thorn, _) => self.needles(i, 16, 0),
+            (Kind::Thorn, _) if !dash.back => self.needles(i, 16, 0, How::Skill),
             _ => {}
         }
     }
@@ -1144,6 +1236,14 @@ impl Sim {
             Kind::Ember => {
                 let r = self.heroes[i].wide(3_200);
                 self.zone(ZoneKind::Meteor, me, near, r, 18, 1, 260);
+                let more = self.heroes[i].art(Art::FallingStars);
+                if more > 0 {
+                    let (turn, r) = (self.rng.below(360) as i32, self.heroes[i].wide(2_200));
+                    for n in 0..2 {
+                        let at = self.room.keep(near + turned(v(1_900, 0), turn + n * 180), 300);
+                        self.zone(ZoneKind::Meteor, me, at, r, 28 + 10 * n as u16, 1, more);
+                    }
+                }
             }
             Kind::Cairn => {
                 let r = self.heroes[i].wide(4_400);
@@ -1152,10 +1252,17 @@ impl Sim {
                 }
                 self.blast(i, pos, r, 190, How::Ultimate, Paint::Hero);
                 self.heroes[i].give_shield(260);
+                let more = self.heroes[i].art(Art::Aftershock);
+                for n in 1..3 {
+                    if more > 0 {
+                        self.zone(ZoneKind::Blast, me, pos, r, n * 14, 1, more);
+                    }
+                }
             }
             Kind::Fern => {
                 let r = self.heroes[i].wide(4_200);
-                self.zone(ZoneKind::Bloom, me, pos, r, 0, 100, 22);
+                let longer = 20 * self.heroes[i].art(Art::WalkingGarden) as u16;
+                self.zone(ZoneKind::Bloom, me, pos, r, 0, 100 + longer, 22);
             }
             Kind::Gale => self.heroes[i].storm = 80,
             Kind::Rill => {
@@ -1170,11 +1277,16 @@ impl Sim {
                     }
                     self.hit(i, t, 80, How::Ultimate);
                 }
+                self.heroes[i].toll = if self.heroes[i].art(Art::LastToll) > 0 { 100 } else { 0 };
                 self.events.push(Event::Bell { at: pos, radius: 12_000 });
             }
             Kind::Wisp => {
                 for h in self.heroes.iter_mut().filter(|h| h.alive()) {
                     h.eclipse = 100;
+                }
+                let after = self.heroes[i].art(Art::NightFlight) as u16;
+                if after > 0 {
+                    self.heroes[i].nimble = 100 + 20 * after;
                 }
             }
             Kind::Thorn => self.zone(ZoneKind::Rain, me, pos, 9_500, 0, 80, 30),
@@ -1205,6 +1317,11 @@ impl Sim {
         }
         // Whatever was fired meanwhile goes last.
         keep.append(&mut self.shots);
+        for (at, width) in std::mem::take(&mut self.washes) {
+            let taken = |s: &Projectile| s.by.is_none() && s.pos.within(at, width);
+            self.events.extend(keep.iter().filter(|s| taken(s)).map(|s| Event::ShotStopped { at: s.pos }));
+            keep.retain(|s| !taken(s));
+        }
         self.shots = keep;
     }
 
@@ -1223,6 +1340,9 @@ impl Sim {
                 }
                 s.pos = at;
                 self.hit(i, t, s.damage, s.how);
+                if std::mem::take(&mut s.trap) {
+                    self.stun(t, 30);
+                }
                 if self.heroes[i].kind == Kind::Rill && self.heroes[i].form == 1 {
                     self.shove(t, s.vel.with_len(600));
                 }
@@ -1251,6 +1371,13 @@ impl Sim {
                         return true;
                     }
                 }
+                if !done && !self.room.inside(s.pos, 0) && s.bounces > 0 {
+                    s.bounces -= 1;
+                    s.vel = self.room.bounce(s.pos, s.vel);
+                    s.pos = from;
+                    s.hit.clear();
+                    return false;
+                }
                 done || !self.room.inside(s.pos, 0)
             }
             Shot::Fireball => {
@@ -1266,6 +1393,7 @@ impl Sim {
                 } else {
                     let r = self.heroes[i].wide(2_300);
                     self.blast(i, at, r, s.damage, How::Skill, Paint::Hero);
+                    self.art_burst(i, at);
                 }
                 true
             }
@@ -1276,6 +1404,7 @@ impl Sim {
                     if !s.hit.contains(&t) {
                         s.hit.push(t);
                         self.slow(t, 40);
+                        self.hold(t, 20 * self.heroes[i].art(Art::Snare) as u16);
                         self.hit(i, t, s.damage, How::Skill);
                         if self.heroes[i].form != 1 {
                             self.heal(Some(i), i, 8);
@@ -1292,19 +1421,28 @@ impl Sim {
                     }
                 }
                 let wall = !self.room.inside(s.pos, 0);
-                if (done || wall) && self.heroes[i].form == 2 {
+                if (done || wall) && self.heroes[i].form == 2 && s.back != Back::Now {
                     let at = self.room.keep(s.pos, 400);
                     self.zone(ZoneKind::Sprout, s.by, at, 5_500, 0, 140, 27);
                 }
-                done || wall
+                self.flies_on(s, i, done || wall, Art::ReturningSeed)
             }
             Shot::Wave => {
                 s.pos += s.vel;
                 let width = self.heroes[i].wide(1_500);
+                let wash = self.heroes[i].art(Art::WashAway) as u16;
+                if wash > 0 {
+                    // Creatures' shots of this tick are in another list, those left over are here.
+                    self.washes.push((s.pos, width));
+                }
+                if self.heroes[i].art(Art::WetGround) > 0 && s.life.is_multiple_of(3) && self.room.inside(s.pos, 0) {
+                    self.zone(ZoneKind::Water, s.by, s.pos, width, 0, 100, 0);
+                }
                 for t in self.foes_within(s.pos, width) {
                     if !s.hit.contains(&t) {
                         s.hit.push(t);
                         self.hit(i, t, s.damage, How::Skill);
+                        self.stun(t, 20 * wash);
                     }
                     self.shove(t, s.vel.scale(8, 10));
                 }
@@ -1316,15 +1454,47 @@ impl Sim {
                         self.heal(Some(i), j, 15);
                     }
                 }
-                done || !self.room.inside(s.pos, 0)
+                let wall = !self.room.inside(s.pos, 0);
+                self.flies_on(s, i, done || wall, Art::Undertow)
             }
             Shot::Spit | Shot::Orb => true,
+        }
+    }
+
+    /// The end of a seed's or wave's flight, or the start of its way back. Returns whether it is done.
+    fn flies_on(&self, s: &mut Projectile, i: usize, done: bool, art: Art) -> bool {
+        let home = self.heroes[i].pos - s.pos;
+        let speed = s.vel.len();
+        match s.back {
+            Back::No => done,
+            Back::Later => {
+                if done {
+                    s.back = Back::Now;
+                    s.damage = s.damage * self.heroes[i].art(art) / 100;
+                    s.life = 40;
+                    s.pos = self.room.keep(s.pos, 100);
+                    // Creatures can be hit again.
+                    s.hit.clear();
+                    s.vel = home.with_len(speed);
+                }
+                false
+            }
+            Back::Now => {
+                if home.len() > speed {
+                    s.vel = home.with_len(speed);
+                }
+                s.life == 0 || home.len() <= speed
+            }
         }
     }
 
     fn step_spit(&mut self, s: &mut Projectile) -> bool {
         s.life = s.life.saturating_sub(1);
         s.pos += s.vel;
+        if self.shot_stopped(s.pos) {
+            self.events.push(Event::ShotStopped { at: s.pos });
+            return true;
+        }
         let r = if s.shot == Shot::Orb { 420 } else { 260 };
         for i in 0..SEATS {
             if self.heroes[i].alive() && self.heroes[i].pos.within(s.pos, r + HERO_RADIUS) {
@@ -1368,24 +1538,59 @@ impl Sim {
     }
 
     fn hero_zone(&mut self, z: &mut Zone, i: usize) {
+        // What comes along with its hero.
+        let h = &self.heroes[i];
+        let along = match z.kind {
+            ZoneKind::Bell => h.art(Art::CarriedBell) > 0,
+            ZoneKind::Bloom => h.art(Art::WalkingGarden) > 0,
+            _ => false,
+        };
+        if along && h.alive() {
+            z.pos = h.pos;
+        }
         match z.kind {
             ZoneKind::Meteor => {
                 self.blast(i, z.pos, z.radius, z.damage, How::Ultimate, Paint::Fire);
-                self.zone(ZoneKind::Burn, z.by, z.pos, z.radius, 0, 80, 20);
+                // Only the first of several leaves fire.
+                if z.total == 18 {
+                    self.zone(ZoneKind::Burn, z.by, z.pos, z.radius, 0, 80, 20);
+                }
             }
             // Thorn's urchin uses it to shoot again later.
             ZoneKind::Coal if z.radius < 0 => {
                 if self.heroes[i].alive() {
-                    self.needles(i, 14, z.total as i32 * 2);
+                    self.needles(i, 14, z.total as i32 * 2, How::Skill);
                 }
             }
-            ZoneKind::Coal => self.blast(i, z.pos, z.radius, z.damage, How::Skill, Paint::Fire),
+            ZoneKind::Coal => {
+                self.blast(i, z.pos, z.radius, z.damage, How::Skill, Paint::Fire);
+                self.art_burst(i, z.pos);
+            }
+            ZoneKind::Blast => {
+                let how = if self.heroes[i].kind == Kind::Cairn { How::Ultimate } else { How::Gift };
+                self.blast(i, z.pos, z.radius, z.damage, how, Paint::Hero);
+            }
+            ZoneKind::Bush => {
+                if let Some(t) = self.foes_within(z.pos, z.radius).first() {
+                    self.hold(*t, 20);
+                    self.hit(i, *t, z.damage, How::Gift);
+                    z.ticks = 0;
+                }
+            }
+            ZoneKind::Water => {
+                for t in self.foes_within(z.pos, z.radius) {
+                    self.slow(t, 4);
+                }
+                if self.heroes[i].pos.within(z.pos, z.radius) {
+                    self.heroes[i].wet = 3;
+                }
+            }
             ZoneKind::Burn if z.ticks % 10 == 0 => {
                 for t in self.foes_within(z.pos, z.radius) {
                     self.hit(i, t, z.damage, How::Gift);
                 }
             }
-            ZoneKind::Fire if z.ticks % 10 == 0 => {
+            ZoneKind::Fire | ZoneKind::Needles if z.ticks % 10 == 0 => {
                 for t in self.foes_within(z.pos, z.radius) {
                     self.hit(i, t, z.damage, How::Gift);
                 }
@@ -1417,10 +1622,23 @@ impl Sim {
                         self.hit(i, t, z.damage, How::Ultimate);
                     }
                 }
+                let burst = self.heroes[i].art(Art::Geyser);
+                if burst > 0 && z.ticks == 1 {
+                    self.blast(i, z.pos, z.radius, burst, How::Ultimate, Paint::Hero);
+                    for t in self.foes_within(z.pos, z.radius) {
+                        let away = self.foe(t).unwrap().pos - z.pos;
+                        self.shove(t, (if away == V::ZERO { v(0, 1) } else { away }).with_len(3_000));
+                    }
+                }
             }
             ZoneKind::Bell if z.ticks % 20 == 1 => {
                 self.events.push(Event::Bell { at: z.pos, radius: z.radius });
+                let pull = 1_000 * self.heroes[i].art(Art::CallingBell);
                 for t in self.foes_within(z.pos, z.radius) {
+                    let Some(away) = self.foe(t).map(|f| z.pos - f.pos) else { continue };
+                    if pull > 0 && away.len() > 700 {
+                        self.shove(t, away.with_len(pull.min(away.len() - 700)));
+                    }
                     self.slow(t, 24);
                     self.hit(i, t, z.damage, How::Skill);
                 }
@@ -1431,6 +1649,10 @@ impl Sim {
                     let t = all[self.rng.below(all.len() as u32) as usize];
                     if let Some(at) = self.foe(t).map(|f| f.pos) {
                         self.blast(i, at, 1_300, z.damage, How::Ultimate, Paint::Hero);
+                        let hold = 20 * self.heroes[i].art(Art::PinnedDown) as u16;
+                        for t in self.foes_within(at, 1_300) {
+                            self.hold(t, hold);
+                        }
                     }
                 }
             }
@@ -1517,6 +1739,18 @@ impl Sim {
             }
             h.cd = (h.cd - 1).max(0);
             if matches!(h.kind, HelperKind::Lantern | HelperKind::Bell) {
+                if h.kind == HelperKind::Bell && self.heroes[i].art(Art::CarriedBell) > 0 {
+                    h.pos = self.heroes[i].pos;
+                }
+                let light = self.heroes[i].art(Art::LitLantern);
+                if light > 0
+                    && h.cd == 0
+                    && h.kind == HelperKind::Lantern
+                    && let Some(at) = self.nearest_foe(h.pos, 6_500)
+                {
+                    h.cd = 8;
+                    self.shoot_at(i, h.pos, at, 480, light, How::Gift);
+                }
                 if h.life == 0 && h.kind == HelperKind::Lantern {
                     let r = self.heroes[i].wide(2_400);
                     self.blast(i, h.pos, r, h.damage, How::Skill, Paint::Hero);

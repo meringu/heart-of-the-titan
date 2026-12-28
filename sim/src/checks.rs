@@ -1089,7 +1089,7 @@ fn one_attack(things: &[Thing]) -> (usize, usize) {
             s.heroes[0].attack_cd = 100;
         }
         s.step(&Frame::default());
-        let itself = !s.helpers.is_empty() || s.heroes[0].gift(Gift::Thunderhead) > 0;
+        let itself = !s.helpers.is_empty() || s.heroes[0].gift(Gift::Thunderhead) + s.heroes[0].art(crate::arts::Art::Halo) > 0;
         let hits = s.events.iter().filter(|e| matches!(e, Event::Hit { how, .. } if *how != How::Slow)).count();
         most = most.max(hits);
         late += if n >= 140 && !itself { hits } else { 0 };
@@ -1123,4 +1123,374 @@ fn one_attack_dies_down() {
         (most > 40 || late > 0).then(|| format!("{:?}: {most} hits in a tick, {late} in the last second", sets[n]))
     });
     assert!(wrong.is_empty(), "{} of {}: {}", wrong.len(), sets.len(), wrong[..wrong.len().min(8)].join("\n"));
+}
+
+/// What one hero with these arts does in some seconds among creatures that stay where they are put.
+struct Scene {
+    s: Sim,
+    events: Vec<Event>,
+    /// Zones and shots that were there at some time, by their number.
+    zones: std::collections::BTreeMap<u32, crate::sim::Zone>,
+}
+
+struct Plan {
+    arts: Vec<crate::arts::Art>,
+    form: u8,
+    act: u8,
+    walk: bool,
+    ticks: u32,
+    /// Where creatures stand.
+    at: Vec<(i32, i32)>,
+    prepare: fn(&mut Sim),
+    /// Called before each tick.
+    each: fn(&mut Sim),
+    attacks: bool,
+}
+
+impl Default for Plan {
+    fn default() -> Self {
+        let at = vec![(0, 1_700), (900, 2_200), (-900, 2_200), (0, 3_600)];
+        Plan { arts: vec![], form: 0, act: 0, walk: false, ticks: 100, at, prepare: |_| {}, each: |_| {}, attacks: false }
+    }
+}
+
+fn scene(kind: Kind, p: Plan) -> Scene {
+    let mut s = sim(kind, p.form, 7, 0);
+    s.room = crate::rooms::hall(&[]);
+    let h = &mut s.heroes[0];
+    (h.pos, h.ult, h.hp, h.arts) = (V::ZERO, ULT_FULL, 300, p.arts);
+    for (x, y) in p.at {
+        let t = foe(&mut s, Foe::Tusker, x, y, None);
+        let f = s.foe_mut(t).unwrap();
+        (f.hp, f.max, f.cd) = (50_000, 50_000, 100_000);
+        // Its hard front looks away.
+        f.face = v(0, 1000);
+    }
+    (p.prepare)(&mut s);
+    let (mut events, mut zones) = (vec![], std::collections::BTreeMap::new());
+    for n in 0..p.ticks {
+        let mut frame = Frame::default();
+        if n == 0 {
+            frame.inputs[0].act = p.act;
+        }
+        if p.walk {
+            frame.inputs[0].mv = (0, if n % 40 < 20 { 100 } else { -100 });
+        }
+        if !p.attacks {
+            s.heroes[0].attack_cd = 100;
+        }
+        for f in &mut s.foes {
+            // They stay, unless something moves them.
+            (f.stun, f.cd) = (f.stun.max(2), 100_000);
+        }
+        s.events.clear();
+        (p.each)(&mut s);
+        events.extend_from_slice(&s.events);
+        s.step(&frame);
+        events.extend_from_slice(&s.events);
+        for z in &s.zones {
+            zones.entry(z.id).or_insert_with(|| z.clone());
+        }
+    }
+    Scene { s, events, zones }
+}
+
+impl Scene {
+    fn hits(&self, how: How) -> (usize, i32) {
+        done(&self.events, how)
+    }
+    fn amounts(&self, how: How) -> Vec<i32> {
+        self.events.iter().filter_map(|e| if let Event::Hit { amount, how: h, critical: false, .. } = e { (*h == how).then_some(*amount) } else { None }).collect()
+    }
+    fn zones(&self, kind: ZoneKind) -> usize {
+        self.zones.values().filter(|z| z.kind == kind).count()
+    }
+}
+
+#[test]
+fn every_art_does_what_it_says() {
+    use crate::arts::{Art::*, *};
+    let mut wrong = vec![];
+    for art in ARTS.iter().copied() {
+        let (kind, n) = (art.info().hero, art.info().value);
+        for form in (0..3).filter(|f| art.fits(kind, *f)) {
+            // The same scene without and with the art.
+            let both = |make: &dyn Fn() -> Plan| {
+                [false, true].map(|with| scene(kind, Plan { arts: if with { vec![art] } else { vec![] }, form, ..make() }))
+            };
+            let skill = || Plan { act: Input::AUTO, ..Default::default() };
+            let ult = || Plan { act: Input::ULT, ticks: 180, ..Default::default() };
+            let attack = || Plan { attacks: true, ticks: 240, ..Default::default() };
+            let has = |s: &Scene, how: How, amount: i32, least: usize| s.amounts(how).iter().filter(|a| **a == amount).count() >= least;
+            let ok = match art {
+                FlyingSparks | LightTrail => {
+                    let [a, b] = both(&|| Plan { at: vec![(0, 1_500), (700, 2_000), (0, -1_500), (0, -3_000)], ..skill() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 2)
+                }
+                ScorchedGround | NeedleCarpet => {
+                    let [a, b] = both(&skill);
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 8)
+                }
+                LongFlame => {
+                    let [a, b] = both(&attack);
+                    let each = kind.stats(form).damage * if form == 1 { 3 } else { 1 } * n / 100;
+                    !has(&a, How::Attack, each, 1) && has(&b, How::Attack, each, 6)
+                }
+                FallingStars => {
+                    let [a, b] = both(&ult);
+                    a.zones(ZoneKind::Meteor) == 1 && b.zones(ZoneKind::Meteor) == 3 && has(&b, How::Ultimate, n, 2) && b.zones(ZoneKind::Burn) == 1
+                }
+                Recoil => {
+                    let [a, b] = both(&|| Plan { ticks: 6, each: |s| s.hurt(0, 5, None), ..skill() });
+                    let back = b.s.heroes[0].pos;
+                    a.s.heroes[0].pos == V::ZERO && (back.y + n * 1_000).abs() < 100 && b.s.heroes[0].damage_taken < a.s.heroes[0].damage_taken
+                }
+                FireDance | NightFlight => {
+                    let act = if art == FireDance { Input::AUTO } else { Input::ULT };
+                    let [a, b] = both(&|| Plan { act, walk: true, attacks: true, ticks: 60, ..Default::default() });
+                    a.hits(How::Attack).0 == 0 && b.hits(How::Attack).0 >= 2
+                }
+                StandingStones => {
+                    let [a, b] = both(&|| Plan { ticks: 14, ..skill() });
+                    let stops = |s: &Scene| s.s.shot_stopped(v(0, 1_000));
+                    !stops(&a) && stops(&b) && b.s.zones.iter().any(|z| z.kind == ZoneKind::Wall && z.ticks > 100 && z.ticks <= 20 * n as u16)
+                }
+                Landslide => {
+                    let [a, b] = both(&|| Plan { at: vec![(0, 5_500), (1_500, 5_500)], ..skill() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 2)
+                }
+                HardPush => {
+                    let [a, b] = both(&attack);
+                    // Pushed, or something was in the way.
+                    let far = |s: &Scene| s.s.foes[0].pos.len();
+                    far(&b) > far(&a) + 1_000 || has(&b, How::Gift, n, 1)
+                }
+                Aftershock => {
+                    let [a, b] = both(&ult);
+                    !has(&a, How::Ultimate, n, 1) && has(&b, How::Ultimate, n, 6)
+                }
+                SetInStone => {
+                    let [a, b] = both(&|| Plan { ticks: 130, each: |s| if s.tick % 30 == 25 { s.hurt(0, 5, None) }, ..Default::default() });
+                    // Hits after 25, 55, 85 and 115 ticks: the first is kept off, and one after five seconds.
+                    a.s.heroes[0].damage_taken - b.s.heroes[0].damage_taken >= 5
+                }
+                ThrownStones => {
+                    let [a, b] = both(&attack);
+                    let each = kind.stats(form).damage * n / 100;
+                    !has(&a, How::Gift, each, 1) && has(&b, How::Gift, each, 3)
+                }
+                Snare | PinnedDown => {
+                    let act = if art == Snare { Input::AUTO } else { Input::ULT };
+                    let [a, b] = both(&|| Plan { act, ticks: 12, ..Default::default() });
+                    let held = |s: &Scene| s.s.foes.iter().map(|f| f.held).max().unwrap() as i32;
+                    held(&a) == 0 && held(&b) > 8 && held(&b) <= 20 * n
+                }
+                ReturningSeed | Undertow => {
+                    let [a, b] = both(&skill);
+                    b.hits(How::Skill).0 > a.hits(How::Skill).0
+                }
+                WildFlowers => {
+                    let [a, b] = both(&attack);
+                    a.zones(ZoneKind::Sprout) == 0 && b.zones(ZoneKind::Sprout) as u32 == b.s.heroes[0].attacks / n as u32
+                }
+                WalkingGarden => {
+                    let [a, b] = both(&|| Plan { walk: true, ticks: 110, ..ult() });
+                    let last = b.s.zones.iter().find(|z| z.kind == ZoneKind::Bloom);
+                    !a.s.zones.iter().any(|z| z.kind == ZoneKind::Bloom) && last.is_some_and(|z| z.pos.within(b.s.heroes[0].pos, 300))
+                }
+                Overgrowth => {
+                    let [a, b] = both(&|| Plan { each: |s| s.heroes[0].hp = s.heroes[0].max_hp(), ..ult() });
+                    a.s.heroes[0].shield == 0 && b.s.heroes[0].shield <= n && b.events.iter().all(|e| !matches!(e, Event::Heal { .. })) && {
+                        let mut s = b.s.clone();
+                        s.heroes[0].shield = 0;
+                        s.heal(None, 0, 500);
+                        s.heroes[0].shield == n
+                    }
+                }
+                ThornPath => {
+                    let [a, b] = both(&|| Plan { walk: true, at: vec![(0, 1_000), (0, 3_000), (0, 5_000)], ..attack() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 1) && b.zones(ZoneKind::Bush) >= 3
+                }
+                TwoWings => {
+                    // Two taps, one after the other.
+                    let twice = |arts: Vec<Art>| {
+                        let mut s = sim(kind, form, 7, 0);
+                        s.heroes[0].arts = arts;
+                        foe(&mut s, Foe::Barnacle, 0, 9_000, None);
+                        let mut casts = 0;
+                        for n in 0..40 {
+                            let mut f = Frame::default();
+                            f.inputs[0].act = if n % 12 == 0 { Input::AUTO } else { 0 };
+                            s.step(&f);
+                            casts += s.events.iter().filter(|e| matches!(e, Event::Cast { .. })).count();
+                        }
+                        casts
+                    };
+                    (twice(vec![]), twice(vec![art])) == (1, 2)
+                }
+                Updraft => {
+                    let [a, b] = both(&|| Plan { ticks: 9, at: vec![(0, 1_700)], ..skill() });
+                    let away = |s: &Scene| s.s.foes[0].pos.dist(s.s.heroes[0].pos);
+                    away(&b) < 1_000 && away(&a) > 2_000
+                }
+                WindShear => {
+                    let [a, b] = both(&|| Plan { at: vec![(0, 1_000), (900, -900), (-900, -900)], ..skill() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 2)
+                }
+                FeatherStorm => {
+                    let [a, b] = both(&|| Plan { at: vec![(0, 4_500), (4_500, 0), (-4_500, 0), (0, -4_500)], ..ult() });
+                    !has(&a, How::Ultimate, n, 1) && has(&b, How::Ultimate, n, 6)
+                }
+                FullTurn => {
+                    let [a, b] = both(&attack);
+                    let each = kind.stats(form).damage * n / 100;
+                    !has(&a, How::Attack, each, 1) && has(&b, How::Attack, each, 9)
+                }
+                Slipstream => {
+                    let shots: fn(&mut Sim) = |s| {
+                        if s.tick < 4 {
+                            s.spit(None, v(900, 2_000), v(0, -1000), 50, 20, Shot::Spit);
+                        }
+                    };
+                    let [a, b] = both(&|| Plan { each: shots, at: vec![(900, 4_500), (0, 5_000)], ..skill() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 1)
+                }
+                WashAway => {
+                    let shots: fn(&mut Sim) = |s| {
+                        if s.tick == 2 {
+                            s.spit(None, v(900, 3_000), v(0, 1000), 10, 20, Shot::Spit);
+                            s.foes.iter_mut().for_each(|f| f.stun = 0);
+                        }
+                    };
+                    let [a, b] = both(&|| Plan { each: shots, ticks: 14, ..skill() });
+                    let stun = |s: &Scene| s.s.foes.iter().map(|f| f.stun).max().unwrap();
+                    a.s.shots.iter().any(|s| s.by.is_none()) && b.s.shots.iter().all(|s| s.by.is_some()) && stun(&a) < 3 && stun(&b) > 5
+                }
+                BubbleTrap => {
+                    let [a, b] = both(&|| Plan { ticks: 85, ..attack() });
+                    let stun = |s: &Scene| s.s.foes.iter().map(|f| f.stun).max().unwrap();
+                    b.s.heroes[0].attacks as i32 >= n && stun(&a) < 3 && stun(&b) > 3
+                }
+                Geyser => {
+                    let [a, b] = both(&ult);
+                    !has(&a, How::Ultimate, n, 1) && has(&b, How::Ultimate, n, 3)
+                }
+                WetGround => {
+                    let [a, b] = both(&|| Plan { ticks: 24, walk: true, ..skill() });
+                    let (slow, quick) = (|s: &Scene| s.s.foes.iter().any(|f| f.slow > 0), |s: &Scene| s.s.heroes[0].steps);
+                    !slow(&a) && slow(&b) && quick(&b) > quick(&a) * 11 / 10
+                }
+                Skipping => {
+                    let [a, b] = both(&|| Plan { ticks: 40, ..attack() });
+                    b.hits(How::Attack).0 > a.hits(How::Attack).0
+                }
+                CallingBell => {
+                    let [a, b] = both(&skill);
+                    let spread = |s: &Scene| s.s.foes.iter().map(|f| f.pos.dist(v(0, 1_800))).sum::<i32>();
+                    spread(&b) < spread(&a) - 500
+                }
+                CarriedBell => {
+                    let [a, b] = both(&|| Plan { ticks: 160, walk: true, ..skill() });
+                    let rings = |s: &Scene| s.events.iter().filter_map(|e| if let Event::Bell { at, .. } = e { Some(*at) } else { None }).collect::<Vec<_>>();
+                    rings(&b).len() as i32 == rings(&a).len() as i32 + n && rings(&a).windows(2).all(|w| w[0] == w[1]) && rings(&b)[0] != rings(&b)[1]
+                }
+                Overtone => {
+                    let each = kind.stats(form).damage * n / 100;
+                    let few = both(&|| Plan { at: vec![(0, 1_700), (900, 2_000)], ..attack() });
+                    let [a, b] = both(&attack);
+                    !has(&a, How::Gift, each, 1) && has(&b, How::Gift, each, 3) && !has(&few[1], How::Gift, each, 1)
+                }
+                BronzeWall => {
+                    let [a, b] = both(&|| Plan { ticks: 3, ..skill() });
+                    let at = v(0, 1_800 + n * 1_000 - 100);
+                    !a.s.shot_stopped(at) && b.s.shot_stopped(at) && !b.s.shot_stopped(at + v(0, 200))
+                }
+                LastToll => {
+                    let [a, b] = both(&|| Plan { each: |s| if s.tick == 40 { s.foes[0].hp = 0; s.foes[0].hp = 1; s.hit(0, s.foes[0].id, 9, How::Skill) }, ticks: 60, ..ult() });
+                    let most = |s: &Scene| s.amounts(How::Gift).into_iter().max().unwrap_or(0);
+                    // The Titan's knell still adds 40%.
+                    most(&a) == 0 && most(&b) == n * 140 / 100
+                }
+                Footbell => {
+                    let [a, b] = both(&|| Plan { walk: true, ticks: 80, at: vec![(0, -3_000)], ..Default::default() });
+                    let each = kind.stats(form).damage * n / 100;
+                    !has(&a, How::Gift, each, 1) && has(&b, How::Gift, each, 1)
+                }
+                LitLantern => {
+                    let [a, b] = both(&skill);
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 5)
+                }
+                ManyLights => {
+                    let [a, b] = both(&attack);
+                    b.hits(How::Attack).0 >= a.hits(How::Attack).0 + 5
+                }
+                Flinch => {
+                    let [a, b] = both(&|| Plan { ticks: 30, each: |s| if s.tick == 10 { s.hurt(0, 50, None) }, ..Default::default() });
+                    let far = b.s.heroes[0].pos.len();
+                    a.s.heroes[0].damage_taken == 50 && b.s.heroes[0].damage_taken == 0 && (far - 3_000).abs() < 100
+                }
+                Halo => {
+                    let [a, b] = both(&|| Plan { ticks: 101, ..Default::default() });
+                    !has(&a, How::Gift, n, 1) && has(&b, How::Gift, n, 9)
+                }
+                Ricochet => {
+                    // A needle at a wall comes back.
+                    let mut s = sim(kind, form, 7, 0);
+                    s.room = crate::rooms::hall(&[]);
+                    s.heroes[0].arts = vec![art];
+                    s.heroes[0].pos = v(9_000, 0);
+                    s.shoot(Shot::Dart, 0, v(640, 0), 17, How::Skill, 9);
+                    let mut went = vec![];
+                    for _ in 0..12 {
+                        s.step(&Frame::default());
+                        went.extend(s.shots.iter().map(|s| s.vel.x.signum()));
+                    }
+                    went.contains(&1) && went.contains(&-1)
+                }
+                Burst => {
+                    let [a, b] = both(&attack);
+                    !has(&a, How::Gift, 17, 1) && has(&b, How::Gift, 17, 2)
+                }
+                Prickle => {
+                    let [a, b] = both(&|| Plan { ticks: 30, each: |s| if s.tick == 10 || s.tick == 12 { s.hurt(0, 5, None) }, ..Default::default() });
+                    let mut s = b.s.clone();
+                    s.shots.clear();
+                    s.hurt(0, 5, None);
+                    s.hurt(0, 5, None);
+                    s.shots.len() as i32 == n && has(&b, How::Gift, 17, 1) && !has(&a, How::Gift, 17, 1)
+                }
+                RollBack => {
+                    let [a, b] = both(&|| Plan { ticks: 30, ..skill() });
+                    a.s.heroes[0].pos.len() > 3_000 && b.s.heroes[0].pos.len() < 700 && b.hits(How::Skill).1 > a.hits(How::Skill).1
+                }
+            };
+            if !ok {
+                wrong.push(format!("{art:?} {form}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Three rooms in, everyone chooses an art that fits, and nobody holds more than four.
+#[test]
+fn arts_are_offered() {
+    let mut held = [0; 5];
+    for seed in 0..16u64 {
+        let hero = |n: u64| Some(Pick { kind: KINDS[n as usize % 8], form: (n % 3) as u8, skin: 0, talents: [3; TALENTS], skill: 2 });
+        let mut s = Sim::new(Setup { seed, picks: [hero(seed), hero(seed + 3), None], depth: 0, song: false, omen: None });
+        let mut offered = 0;
+        while !s.over() && s.tick < 40_000 {
+            s.step(&Frame { bots: 7, ..Default::default() });
+            if let Some(o) = s.offer(0).filter(|o| o.kind == OfferKind::Art) {
+                offered += 1;
+                let h = &s.heroes[0];
+                assert!(o.cards.len() >= 2 && o.cards.iter().all(|c| matches!(c.0, Card::Art(a) if a.fits(h.kind, h.form) && !h.arts.contains(&a))));
+            }
+        }
+        assert!(offered > 0 || s.run.world == 0 && s.run.step < 3);
+        assert!(s.heroes.iter().all(|h| h.arts.len() <= crate::arts::ARTS_MOST));
+        held[s.heroes[0].arts.len()] += 1;
+    }
+    assert!(held[4] > 0 && held[1..].iter().sum::<i32>() > 10, "{held:?}");
 }

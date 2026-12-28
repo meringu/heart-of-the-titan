@@ -1,6 +1,6 @@
 //! Damage, healing, and everything gifts and relics do about them.
 
-use crate::{foes::*, gifts::*, heroes::*, math::*, run::LINGER, sim::*};
+use crate::{arts::*, foes::*, gifts::*, heroes::*, math::*, run::LINGER, sim::*};
 
 impl Sim {
     /// Whether something near the hero burns.
@@ -422,6 +422,14 @@ impl Sim {
         }
     }
 
+    /// Keeps a creature from walking. It can still attack.
+    pub(crate) fn hold(&mut self, t: u16, ticks: u16) {
+        if let Some(f) = self.foe_mut(t) {
+            let ticks = if f.kind.boss() { 0 } else if f.elite.is_some() { ticks / 2 } else { ticks };
+            f.held = f.held.max(ticks);
+        }
+    }
+
     pub(crate) fn slow(&mut self, t: u16, ticks: u16) {
         if let Some(f) = self.foe_mut(t) {
             f.slow = f.slow.max(ticks);
@@ -443,6 +451,8 @@ impl Sim {
         let tick = self.tick;
         let Some(f) = self.foe_mut(t) else { return };
         f.slow = f.slow.saturating_sub(1);
+        f.held = f.held.saturating_sub(1);
+        f.hurried = f.hurried.saturating_sub(1);
         f.cursed = f.cursed.saturating_sub(1);
         f.damped = f.damped.saturating_sub(1);
         f.frozen = f.frozen.saturating_sub(1);
@@ -547,6 +557,12 @@ impl Sim {
             let shield = self.heroes[j].gift(Gift::FungalPlate);
             if shield > 0 {
                 self.heroes[j].give_shield(shield);
+            }
+        }
+        for j in 0..SEATS {
+            let burst = self.heroes[j].art(Art::LastToll);
+            if burst > 0 && self.heroes[j].toll > 0 {
+                self.blast(j, at, 2_300, burst, How::Gift, Paint::Hero);
             }
         }
         if how == How::Grub {
@@ -677,6 +693,7 @@ impl Sim {
             if shield > 0 {
                 self.heroes[i].give_shield(shield);
             }
+            self.art_step(i, paces);
             if egg > 0 && paces % 9 == 0 {
                 self.hatch(i, at, egg);
             }
@@ -690,6 +707,12 @@ impl Sim {
         let trail = self.heroes[i].gift(Gift::CinderWalk);
         if trail > 0 && walking && self.tick.is_multiple_of(6) && self.fighting() {
             self.zone(ZoneKind::Fire, Some(i as u8), at, 900, 0, 51, trail);
+        }
+        let halo = self.heroes[i].art(Art::Halo);
+        if beat && halo > 0 && self.fighting() {
+            for t in self.foes_within(at, 2_000) {
+                self.hit(i, t, halo, How::Gift);
+            }
         }
         if beat {
             let cold = self.heroes[i].gift(Gift::RimeWalk);
@@ -754,6 +777,11 @@ impl Sim {
             self.events.push(Event::Dodge { hero: i as u8 });
             return;
         }
+        let source = from.and_then(|(t, _)| self.foe(t)).map(|f| f.pos);
+        if self.art_guard(i, source) {
+            self.events.push(Event::Dodge { hero: i as u8 });
+            return;
+        }
         let mut k = 100 - self.heroes[i].gift(Gift::Dense) - if self.heroes[i].has(Relic::HeavySoles) { 6 } else { 0 };
         if self.grubs(i) >= 3 {
             k -= self.heroes[i].gift(Gift::Escort);
@@ -794,6 +822,11 @@ impl Sim {
             f.hp = (f.hp + amount * 3).min(f.max);
         }
 
+        let quills = self.heroes[i].art(Art::Prickle);
+        if quills > 0 && self.heroes[i].prick_cd == 0 {
+            self.heroes[i].prick_cd = 10;
+            self.needles(i, quills, 0, How::Gift);
+        }
         let splinters = self.heroes[i].gift(Gift::Splinters);
         if splinters > 0 {
             self.blast(i, at, 2_300, splinters, How::Gift, Paint::Bone);
@@ -868,6 +901,12 @@ impl Sim {
             return;
         }
         let healed = amount.min(h.max_hp() - h.hp);
+        // Healing without room for it.
+        let (rest, most) = (amount - healed.max(0), h.art(Art::Overgrowth));
+        if rest > 0 && h.shield < most {
+            h.shield = (h.shield + rest).min(most);
+            h.shield_age = 0;
+        }
         if healed <= 0 {
             return;
         }

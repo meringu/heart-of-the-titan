@@ -83,6 +83,8 @@ impl Sim {
             foe,
             how: How::Gift,
             hit: vec![],
+            trap: false,
+            back: Back::No,
         });
     }
 
@@ -155,6 +157,12 @@ impl Sim {
         let mut speed = info.speed * pace / 100 * swift / 100 * cold / 100;
         if f.slow > 0 {
             speed = speed * 60 / 100;
+        }
+        if f.hurried > 0 {
+            speed = speed * 140 / 100;
+        }
+        if f.held > 0 {
+            speed = 0;
         }
         if f.venom > 0 {
             speed = speed * (100 - self.heroes[f.venom_by as usize].gift(crate::gifts::Gift::Weakness).min(60)) / 100;

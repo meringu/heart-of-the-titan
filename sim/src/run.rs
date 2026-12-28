@@ -165,6 +165,10 @@ pub struct Run {
     pub ambush: bool,
     /// Seats people play right now, one bit each.
     pub people: u8,
+    /// The first choice of arts was given.
+    first_art: bool,
+    /// The last place with a door that leads to an art: world and step.
+    art_door: (u8, u8),
     seen_events: Vec<u8>,
 }
 
@@ -203,6 +207,8 @@ pub const STAGE_TEXTS: [&str; 5] = [
     "Antibodies come for you in every fight",
 ];
 
+/// What a door to an art pays a hero who can't learn more.
+pub const ART_MARROW: i32 = 60;
 /// What striking a nerve pays each hero.
 pub const NERVE_MARROW: i32 = 45;
 
@@ -347,6 +353,8 @@ impl Sim {
             h.slow = 0;
             h.shield = 0;
             h.since_walk = 0;
+            h.nimble = 0;
+            h.toll = 0;
             h.draws = 0;
             if h.has(Relic::Thimble) {
                 h.give_shield(70);
@@ -401,7 +409,25 @@ impl Sim {
         }
         if !matches!(self.run.kind, RoomKind::Fight | RoomKind::Elite | RoomKind::Boss) {
             self.run.phase = Phase::Clear;
+            self.first_art();
             self.open_doors();
+        }
+    }
+
+    /// Everyone's first choice of arts comes with the third room.
+    fn first_art(&mut self) {
+        if self.run.first_art || self.run.world > 0 || self.run.step != 2 {
+            return;
+        }
+        self.run.first_art = true;
+        self.art_for_all();
+    }
+
+    fn art_for_all(&mut self) {
+        for i in 0..SEATS {
+            if !self.heroes[i].empty {
+                self.drawn_for(i, |s| s.offer_art(i));
+            }
         }
     }
 
@@ -642,6 +668,10 @@ impl Sim {
             let first = (0..SEATS).find(|i| !self.heroes[*i].empty).unwrap_or(0);
             self.events.push(Event::Memory { hero: first as u8 });
         }
+        self.first_art();
+        if boss && self.run.world < 2 {
+            self.art_for_all();
+        }
         if boss || self.run.ambush {
             for i in 0..SEATS {
                 if self.heroes[i].empty {
@@ -673,7 +703,11 @@ impl Sim {
                 self.heal(None, i, 55);
             }
             Reward::Improve => self.offer_improve(i),
-            Reward::Art => {}
+            Reward::Art => {
+                if !self.offer_art(i) {
+                    self.earn(i, ART_MARROW);
+                }
+            }
         }
     }
 
@@ -743,6 +777,15 @@ impl Sim {
                 // The last room before a boss: always somewhere to rest or to spend.
                 out.push((RoomKind::Rest, Reward::None));
                 out.push((RoomKind::Shop, Reward::None));
+            }
+            // Once in each world after the first, a door leads to an art.
+            let here = (self.run.world, self.run.step);
+            let learns = self.same_for_all() || self.heroes.iter().any(|h| !h.empty && h.arts.len() < ARTS_MOST);
+            let last = next == if self.run.world == 3 { 2 } else { 3 };
+            let now = self.run.world > self.run.art_door.0 && (last || self.rng.below(3) == 0) && next < 4;
+            if (now || self.run.art_door == here) && learns {
+                self.run.art_door = here;
+                out.push((RoomKind::Fight, Reward::Art));
             }
             let mut tries = 0;
             while out.len() < count.max(2) + (next == ROOMS - 1) as usize && tries < 40 {
@@ -918,7 +961,7 @@ impl Sim {
         }
         if pick == Input::LEAVE {
             // Turning a reward down pays a little.
-            let may = matches!(offer.kind, OfferKind::Spirit(_) | OfferKind::Relics | OfferKind::Improve | OfferKind::Boss);
+            let may = matches!(offer.kind, OfferKind::Spirit(_) | OfferKind::Relics | OfferKind::Improve | OfferKind::Boss | OfferKind::Art);
             if from_reward && may {
                 self.heroes[i].offers.remove(0);
                 self.earn(i, 15);
@@ -987,7 +1030,12 @@ impl Sim {
                     self.outcome(i, *o);
                 }
             }
-            Card::Art(a) => self.heroes[i].arts.push(a),
+            Card::Art(a) => {
+                let arts = &mut self.heroes[i].arts;
+                if arts.len() < ARTS_MOST && !arts.contains(&a) {
+                    arts.push(a);
+                }
+            }
             Card::Omen(o) => {
                 self.run.omen = Some(o);
                 self.events.push(Event::Omen { omen: o });

@@ -167,7 +167,7 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
         return sim.room.way_from(i, pos, f.pos).unwrap_or_else(|| path(sim, pos, f.pos));
     }
     // Keep moving while the next attack isn't ready.
-    if me.attack_cd > 4 && skill > 0 && stats.range > 3_000 {
+    if (me.attack_cd > 4 || me.nimble > 0) && skill > 0 && stats.range > 3_000 {
         let out = if d < stats.range * 6 / 10 { -away } else { V::ZERO };
         return away.left().with_len(1000) * mem.turn as i32 + out.with_len(900);
     }
@@ -218,6 +218,7 @@ fn stroll(sim: &mut Sim, i: usize, mem: &mut Memory) -> V {
                 (RoomKind::Event, _) => 45,
                 (RoomKind::Elite, _) => if hurt > 65 { 62 } else { 10 },
                 (_, Reward::Gift(_)) => 60,
+                (_, Reward::Art) => 75,
                 (_, Reward::Life) => 50,
                 (_, Reward::Improve) => 48,
                 _ => 40,
@@ -265,7 +266,7 @@ fn act(sim: &mut Sim, i: usize, mem: &mut Memory, input: &mut Input) {
         }
     }
     let me = &sim.heroes[i];
-    if me.skill_cd > 0 || mem.cast_wait > 0 {
+    if !me.skill_ready() || mem.cast_wait > 0 {
         return;
     }
     let Some(f) = sim.nearest_foe(pos, stats.skill_range).and_then(|t| sim.foe(t)) else { return };
