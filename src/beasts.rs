@@ -696,8 +696,8 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 .and(open(&[(0.17, 0.485), (0.27, 0.485), (0.31, 0.43)], 10, BLOOD))
                 .and(disc(0.312, 0.43, IVORY))
                 // A mark in the middle of the skin.
-                .and(disc(0.318, 0.20, BLOOD))
-                .and(disc(0.324, 0.11, IVORY))
+                .and(disc(0.32, 0.20, BLOOD))
+                .and(disc(0.328, 0.11, IVORY))
                 .and(around(5, PI / 5.0, &block(vec3(0.05, 0.36, 0.03), IVORY).turn(rx(0.25)).at(0.0, 0.0, 0.435)));
             let face = glare(0.16, -0.02, 0.44, 0.085);
             let arm = tube(&[(Vec3::ZERO, 0.075), (vec3(0.16, 0.30, 0.02), 0.06), (vec3(0.02, 0.50, 0.10), 0.055)], 5, WINE).and(ball(vec3(0.15, 0.13, 0.15), 1, IVORY).at(-0.02, 0.54, 0.12));
