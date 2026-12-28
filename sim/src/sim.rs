@@ -89,6 +89,7 @@ pub struct Setup {
     #[serde(default)]
     pub song: bool,
     /// An omen that is fixed before the run. Without one, two are offered at its start.
+    /// In a run with a fixed omen doors don't look at what the heroes have, so everyone who plays it gets the same.
     #[serde(default)]
     pub omen: Option<Omen>,
 }
@@ -141,6 +142,8 @@ pub struct Hero {
     pub offers: Vec<Offer>,
     /// How many offers there have been, which numbers them.
     pub offered: u16,
+    /// How often chance was asked for this hero in this room.
+    pub(crate) draws: u32,
     pub rerolls: u8,
     pub lives: u8,
     pub since_hurt: u16,
@@ -155,6 +158,7 @@ pub struct Hero {
     pub blocked: bool,
     pub tear: bool,
     pub kills: u16,
+    pub(crate) grub_kills: u16,
     pub falls: u16,
     pub damage_done: i32,
     pub damage_taken: i32,
@@ -209,6 +213,7 @@ impl Hero {
             marrow: 0,
             offers: vec![],
             offered: 0,
+            draws: 0,
             rerolls: 0,
             lives: 0,
             since_hurt: 1000,
@@ -222,6 +227,7 @@ impl Hero {
             blocked: false,
             tear: false,
             kills: 0,
+            grub_kills: 0,
             falls: 0,
             damage_done: 0,
             damage_taken: 0,
@@ -255,6 +261,20 @@ impl Hero {
     /// A gift's number, or 0 without it.
     pub fn gift(&self, g: Gift) -> i32 {
         self.gifts.iter().find(|o| o.gift == g).map_or(0, |o| o.value())
+    }
+
+    /// Whether something this hero has gives what a gift needs.
+    pub fn sources(&self, what: Need) -> bool {
+        let other = match what {
+            Need::Lightning => self.has(Relic::BottledStorm),
+            Need::Grubs => self.has(Relic::WaspNest),
+            Need::Shield => {
+                // Quake gives one, and Urchin's Curl.
+                self.kind == Kind::Cairn || (self.kind, self.form) == (Kind::Thorn, 2) || self.has(Relic::Thimble) || self.arts.contains(&Art::Overgrowth)
+            }
+            _ => false,
+        };
+        other || self.gifts.iter().any(|o| o.gift.gives(what))
     }
 
     pub fn has(&self, r: Relic) -> bool {
@@ -627,6 +647,8 @@ pub struct Sim {
     pub run: Run,
     /// Ticks everything hostile stands still.
     pub hush: u16,
+    /// An echo is landing, and what it causes makes no more of them.
+    pub(crate) echoing: bool,
     pub(crate) next_id: u32,
     /// What happened in the last tick, for pictures and sound. Not part of the rules.
     pub events: Vec<Event>,
@@ -651,6 +673,7 @@ impl Sim {
             hazard: None,
             run: Run::default(),
             hush: 0,
+            echoing: false,
             next_id: 1,
             events: vec![],
         };
@@ -999,7 +1022,7 @@ impl Sim {
             (Kind::Fern, _) => self.shoot(Shot::Seed, i, dir.with_len(500), 66, How::Skill, 17),
             (Kind::Cairn, _) => {
                 self.heroes[i].dash = Some(Dash { dir, ticks: 9, speed: 620, hit: vec![] });
-                if form == 2 {
+                if form == 2 && self.fighting() {
                     self.heroes[i].give_shield(60);
                 }
             }
@@ -1036,7 +1059,9 @@ impl Sim {
                 }
             }
             (Kind::Thorn, 2) => {
-                self.heroes[i].give_shield(60);
+                if self.fighting() {
+                    self.heroes[i].give_shield(60);
+                }
                 self.needles(i, 14, 0);
                 for n in 1..3 {
                     self.zone(ZoneKind::Coal, me, pos, -1, n * 7, 1, 0);
@@ -1474,9 +1499,11 @@ impl Sim {
         }
         let now: Vec<Echo> = self.echoes.iter().filter(|e| e.ticks == 0).cloned().collect();
         self.echoes.retain(|e| e.ticks > 0);
+        self.echoing = true;
         for e in now {
             self.hit(e.by as usize, e.foe, e.damage, How::Echo);
         }
+        self.echoing = false;
     }
 
     fn step_helpers(&mut self) {

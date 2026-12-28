@@ -32,7 +32,7 @@ impl Goal {
             Goal::Nests => ("Break the nests", "Three nests hatch creatures until you break them"),
             Goal::Light => ("Walk with the light", "A climber with a lantern crosses the room. 20 marrow if the light gets there, 60 if nothing hit it"),
             Goal::Hunt => ("Catch it", "The marked creature runs from you and heals the others. Catch it in 35 seconds for 40 marrow and a better gift"),
-            Goal::Quiet => ("Keep it quiet", "Every hit you land is heard, and being hit counts as 5. Stay under the line and the Titan sleeps deeper: 130 of 1000"),
+            Goal::Quiet => ("Keep it quiet", "Every hit you land is heard, and being hit counts as 5. Stay under the line and the Titan sleeps 13% deeper"),
         }
     }
 }

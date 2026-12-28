@@ -63,7 +63,7 @@ pub const EVENTS: &[EventInfo] = &[
     },
     EventInfo {
         name: "Bird's nest",
-        text: "A bird nested here when the Titan still walked. One egg is left, and it is warm.",
+        text: "Birds nest in this crack. One egg is left, and it is warm.",
         world: 0,
         choices: &[
             c("Keep it warm", "60 more health for this run", &[Life(60)], 0),
@@ -76,8 +76,8 @@ pub const EVENTS: &[EventInfo] = &[
         text: "A hole in the shell shows the sky. The wind outside is loud.",
         world: 0,
         choices: &[
-            c("Close the hole", "The Titan sleeps deeper: 120 of 1000", &[Wake(-120)], 0),
-            c("Rest in the sun", "Heal 30% of your health and improve a gift. The Titan sleeps less deeply: 40 of 1000", &[Heal(30), Improve, Wake(40)], 0),
+            c("Close the hole", "The Titan sleeps deeper: 12%", &[Wake(-120)], 0),
+            c("Rest in the sun", "Heal 30% of your health and improve a random gift. The Titan sleeps less deeply: 4%", &[Heal(30), Improve, Wake(40)], 0),
         ],
     },
     EventInfo {
@@ -86,7 +86,7 @@ pub const EVENTS: &[EventInfo] = &[
         world: 0,
         choices: &[
             c("Look through them", "A memory, and 30 marrow", &[Memory, Marrow(30)], 0),
-            c("Take the rope", "A relic. It makes a lot of noise: 90 of 1000", &[Relic, Wake(90)], 0),
+            c("Take the rope", "A relic. It makes a lot of noise: 9%", &[Relic, Wake(90)], 0),
         ],
     },
     EventInfo {
@@ -94,8 +94,8 @@ pub const EVENTS: &[EventInfo] = &[
         text: "The wind stops. Everything here waits for the next breath.",
         world: 1,
         choices: &[
-            c("Wait too", "The Titan sleeps deeper: 140 of 1000", &[Wake(-140)], 0),
-            c("Shout", "Gifts that are at least rare. The Titan hears it: 100 of 1000", &[RareGifts, Wake(100)], 0),
+            c("Wait too", "The Titan sleeps deeper: 14%", &[Wake(-140)], 0),
+            c("Shout", "Gifts that are at least rare. The Titan hears it: 10%", &[RareGifts, Wake(100)], 0),
         ],
     },
     EventInfo {
@@ -124,7 +124,7 @@ pub const EVENTS: &[EventInfo] = &[
         choices: &[
             c("Break off a piece", "100 more health for this run. Lose 20% of your health", &[Life(100), Hurt(20)], 0),
             c("Read the carvings", "A memory", &[Memory], 0),
-            c("Sell it to the merchant", "70 marrow", &[Marrow(70)], 0),
+            c("Dig out the marrow", "70 marrow", &[Marrow(70)], 0),
         ],
     },
     EventInfo {
@@ -132,8 +132,8 @@ pub const EVENTS: &[EventInfo] = &[
         text: "A small house, door closed, lamp still burning.",
         world: 2,
         choices: &[
-            c("Go in and sleep", "Heal all your health. The Titan sleeps less deeply: 80 of 1000", &[Heal(100), Wake(80)], 0),
-            c("Search it", "A relic. The Titan sleeps less deeply: 30 of 1000", &[Relic, Wake(30)], 0),
+            c("Go in and sleep", "Heal all your health. The Titan sleeps less deeply: 8%", &[Heal(100), Wake(80)], 0),
+            c("Search it", "A relic. The Titan sleeps less deeply: 3%", &[Relic, Wake(30)], 0),
             c("Knock and wait", "A memory", &[Memory], 0),
         ],
     },
@@ -143,7 +143,7 @@ pub const EVENTS: &[EventInfo] = &[
         world: 2,
         choices: &[
             c("Dip your weapon", "10% more damage for this run. Lose 30% of your health", &[Might(10), Hurt(30)], 0),
-            c("Throw in a gift", "Lose a gift by chance, and choose from gifts that are at least rare", &[LoseGift, RareGifts], 0),
+            c("Throw in a gift", "Lose a random gift, then choose from gifts that are at least rare", &[LoseGift, RareGifts], 0),
             LEAVE,
         ],
     },
@@ -152,8 +152,8 @@ pub const EVENTS: &[EventInfo] = &[
         text: "A second heart, no bigger than an apple, beats beside the great vein.",
         world: 3,
         choices: &[
-            c("Hold it", "The Titan sleeps deeper: 160 of 1000", &[Wake(-160)], 0),
-            c("Eat it", "120 more health and 8% more damage for this run. The Titan feels it: 150 of 1000", &[Life(120), Might(8), Wake(150)], 0),
+            c("Hold it", "The Titan sleeps deeper: 16%", &[Wake(-160)], 0),
+            c("Eat it", "120 more health and 8% more damage for this run. The Titan feels it: 15%", &[Life(120), Might(8), Wake(150)], 0),
             c("Listen", "A memory", &[Memory], 0),
         ],
     },
@@ -162,8 +162,8 @@ pub const EVENTS: &[EventInfo] = &[
         text: "An Antibody stands in its niche with its eyes closed.",
         world: 3,
         choices: &[
-            c("Take its shield", "A relic, and then a fight", &[Ambush], 0),
-            c("Walk past", "Improve a gift", &[Improve], 0),
+            c("Take its shield", "A fight, and a relic after it", &[Ambush], 0),
+            c("Study its armour", "Improve a random gift", &[Improve], 0),
         ],
     },
     EventInfo {
@@ -172,8 +172,8 @@ pub const EVENTS: &[EventInfo] = &[
         world: 9,
         choices: &[
             c("Listen to the first", "Gifts from a spirit", &[Gifts], 0),
-            c("Listen to the second", "Improve two gifts", &[Improve, Improve], 0),
-            c("Send them away", "The Titan sleeps deeper: 70 of 1000", &[Wake(-70)], 0),
+            c("Listen to the second", "Improve a random gift, twice", &[Improve, Improve], 0),
+            c("Send them away", "The Titan sleeps deeper: 7%", &[Wake(-70)], 0),
         ],
     },
     EventInfo {
@@ -213,7 +213,7 @@ pub const MEMORIES: [(&str, &str); 24] = [
     ("The keepers", "People lived in the gardens. They called themselves keepers. They swept the shell and sang in the evening."),
     ("The song", "The song had one job. A Titan that hears it sleeps while it walks, and doesn't notice what is under its feet."),
     ("Our Titan", "Ours was the last in the line. The keepers called it Old Mother."),
-    ("The long summer", "One year no rain fell. The Titans walked faster, looking for water, and some of the line fell behind."),
+    ("The long summer", "One year no rain fell. The Titans walked faster, looking for water, and Old Mother fell behind."),
     ("The sea", "Old Mother found a sea and drank all of it, with the ships and the houses on the shore. She didn't know. She was asleep."),
     ("The people below", "The people of the shore had lost everything. They climbed up to the garden with axes."),
     ("The axes", "The keepers had never seen an axe used on a person. The song stopped in the middle."),
@@ -222,17 +222,27 @@ pub const MEMORIES: [(&str, &str); 24] = [
     ("The way back", "She walked back along her own footprints, very slowly, and lifted each foot over each roof."),
     ("The cough", "The things from the sea were still alive in her. They grew. She coughed for a year."),
     ("The spirits", "The keepers who died in the garden stayed. Eight of them had been the choir. They are the ones who give you gifts."),
-    ("Cinder and Rime", "Cinder lit the lamps, Rime put them out. They were sisters and argued about it every day."),
-    ("Marrow", "Marrow repaired the shell. He says there was one crack that he left, because birds liked it."),
+    ("The sisters", "Cinder lit the lamps, Rime put them out. They were sisters and argued about it every day. Storm sat on the highest plate and told them when it would rain."),
+    ("The shed", "Bone repaired the shell, and left one crack open because birds liked it. Blood set broken arms. Rot kept the compost and Swarm the bees. Those two shared a shed and never agreed about the door."),
     ("Hush", "Hush led the choir. She was the one who stopped singing. She thinks all of this is her fault."),
     ("The fall", "Old Mother lay down at the edge of the valley, where nobody lived. It took her a whole day, so as not to break anything."),
     ("The village", "Then people came to live in her shade. They forgot what she was. They called her the Hill."),
     ("The dream", "A Titan that sleeps without the song dreams. When she dreams of the sea, the ground shakes, and roofs fall in the village."),
-    ("The order", "The village sent you to stop the heart. They were afraid. Nobody told them she had a name."),
+    ("The order", "A well-digger broke through the shell and heard a heart. The village sent you to stop it. They were afraid. Nobody told them she had a name."),
     ("The climbers", "Others were sent before you. One of them sat down in here to listen, and forgot to go on. She still counts the days."),
-    ("The other half", "The choir remembers the song up to where it stopped. The climber on the wall has worked out the rest."),
-    ("The rest of the song", "Now you know all of it. If you stand before the heart, you don't have to stop it. You can sing."),
+    ("The other half", "The choir knows the song up to where it stopped. The climber on the wall has made a new ending for it. It tells a Titan where the roofs are."),
+    ("The rest of the song", "You know the song to the end now. She has not heard it since the axes. At the heart you can sing it."),
 ];
+
+/// What a choice says. Whoever knows the whole song has no memory left to find, and gets marrow for it.
+pub fn choice_text(event: u8, choice: u8, song: bool) -> String {
+    let text = EVENTS[event as usize].choices[choice as usize].text;
+    let pay = format!("{MEMORY_MARROW} marrow");
+    if song { text.replace("A memory, and 30 marrow", &format!("{} marrow", MEMORY_MARROW + 30)).replace("A memory", &pay) } else { text.to_string() }
+}
+
+/// What stands in for a memory once all are known.
+pub const MEMORY_MARROW: i32 = 50;
 
 pub fn events_for(world: u8) -> Vec<u8> {
     (0..EVENTS.len()).filter(|n| EVENTS[*n].world == world || EVENTS[*n].world == 9).map(|n| n as u8).collect()

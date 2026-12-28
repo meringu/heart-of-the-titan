@@ -30,7 +30,7 @@ pub fn all() -> Value {
             "name": t.name, "text": t.text, "each": t.each, "ranks": t.ranks, "prices": talent_prices(t),
         })).collect::<Vec<_>>(),
         "spirits": SPIRITS.map(|s| json!({
-            "id": s, "name": format!("{s:?}"), "about": s.about(), "color": hex(SPIRIT_COLORS[s as usize]),
+            "id": s, "name": s.name(), "about": s.about(), "color": hex(SPIRIT_COLORS[s as usize]),
         })),
         "gifts": GIFTS.iter().map(|g| {
             let i = g.info();
@@ -63,9 +63,10 @@ pub fn all() -> Value {
         "stages": STAGES,
         "stage_texts": STAGE_TEXTS,
         "depths": DEPTHS,
-        "events": EVENTS.iter().map(|e| json!({
+        "events": EVENTS.iter().enumerate().map(|(n, e)| json!({
             "name": e.name, "text": e.text,
-            "choices": e.choices.iter().map(|c| json!({ "name": c.name, "text": c.text })).collect::<Vec<_>>(),
+            // `known` is the text for whoever has found every memory.
+            "choices": e.choices.iter().enumerate().map(|(m, c)| json!({ "name": c.name, "text": c.text, "known": choice_text(n as u8, m as u8, true) })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "memories": MEMORIES.iter().map(|(name, text)| json!({ "name": name, "text": text })).collect::<Vec<_>>(),
         "feats": FEATS.iter().map(|f| json!({ "name": f.name, "text": f.text, "pays": f.pays })).collect::<Vec<_>>(),

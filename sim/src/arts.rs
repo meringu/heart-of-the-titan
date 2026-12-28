@@ -27,7 +27,7 @@ use Kind::*;
 table!(Art, ARTS, ArtInfo, [
     FlyingSparks = a(Ember, ALL, "Flying Sparks", "Where your fireball bursts, 5 flames fly out for {} damage each", 38),
     ScorchedGround = a(Ember, ALL, "Scorched Ground", "Your fireball leaves fire on the ground for 4 seconds that does {} damage twice a second", 15),
-    LongFlame = a(Ember, ALL, "Long Flame", "Every third attack is one flame that goes through everyone, for {}% of an attack's damage", 170),
+    LongFlame = a(Ember, ALL, "Long Flame", "Every third attack is one flame that goes through every creature, for {}% of an attack's damage", 170),
     FallingStars = a(Ember, ALL, "Falling Stars", "Two smaller meteors follow the first, for {} damage each", 120),
     Recoil = a(Ember, ALL, "Recoil", "Casting your skill throws you {} steps back, and nothing hurts you on the way", 3),
     FireDance = a(Ember, ALL, "Fire Dance", "For {} seconds after your skill you can attack while you walk", 3),
@@ -50,13 +50,13 @@ table!(Art, ARTS, ArtInfo, [
     Updraft = a(Gale, ALL, "Updraft", "Your dash carries creatures along to where it ends and stuns them for {} second", 1),
     WindShear = a(Gale, ALL, "Wind Shear", "The spot where a dash began is cut a second later, for {} damage", 75),
     FeatherStorm = a(Gale, ALL, "Feather Storm", "Your ultimate throws feathers in 8 directions twice a second, for {} damage each", 16),
-    FullTurn = a(Gale, ALL, "Full Turn", "Every fourth attack cuts everyone within 3 steps, for {}% of an attack's damage", 130),
+    FullTurn = a(Gale, ALL, "Full Turn", "Every fourth attack cuts every creature within 3 steps, for {}% of an attack's damage", 130),
     Slipstream = a(Gale, ALL, "Slipstream", "Shots near your dash turn around and hit creatures for {} damage", 60),
 
     Undertow = a(Rill, ALL, "Undertow", "Your wave comes back and carries creatures towards you, for {}% of the damage", 50),
     WashAway = a(Rill, ALL, "Wash Away", "Your wave takes creatures' shots with it and stuns whoever it hits for {} second", 1),
     BubbleTrap = a(Rill, ALL, "Bubble Trap", "Every {}th attack shuts a creature in a bubble for a second and a half", 5),
-    Geyser = a(Rill, ALL, "Geyser", "Your whirlpool bursts at its end and throws everyone out, for {} damage", 160),
+    Geyser = a(Rill, ALL, "Geyser", "Your whirlpool bursts at its end and throws creatures out, for {} damage", 160),
     WetGround = a(Rill, ALL, "Wet Ground", "Your wave leaves water for 5 seconds. Creatures in it are slow, and you walk {}% faster in it", 35),
     Skipping = a(Rill, 0b101, "Skipping Bubbles", "Your bubbles bounce {} more times", 2),
 

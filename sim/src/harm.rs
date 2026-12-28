@@ -206,7 +206,7 @@ impl Sim {
                 self.give_chill(i, t, chill);
                 let venom = g(self, Gift::SporeStorm);
                 self.give_venom(i, t, venom);
-                let fill = g(self, Gift::Grounding);
+                let fill = 10 * g(self, Gift::Grounding);
                 self.heroes[i].fill(fill);
                 let stun = g(self, Gift::Paralysis);
                 if stun > 0 && (self.rng.below(100) as i32) < stun {
@@ -289,7 +289,7 @@ impl Sim {
     }
 
     fn echo(&mut self, i: usize, t: u16, damage: i32) {
-        if damage > 0 && self.echoes.len() < 120 {
+        if damage > 0 && !self.echoing && self.echoes.len() < 120 {
             self.echoes.push(Echo { ticks: 12, by: i as u8, foe: t, damage });
         }
     }
@@ -542,7 +542,7 @@ impl Sim {
                     self.give_venom(j, n, pass);
                 }
             }
-            let fill = self.heroes[j].gift(Gift::Compost);
+            let fill = 10 * self.heroes[j].gift(Gift::Compost);
             self.heroes[j].fill(fill);
             let shield = self.heroes[j].gift(Gift::FungalPlate);
             if shield > 0 {
@@ -550,8 +550,11 @@ impl Sim {
             }
         }
         if how == How::Grub {
-            let calm = self.heroes[i].gift(Gift::QuietBrood);
-            self.calm(calm);
+            let calm = 10 * self.heroes[i].gift(Gift::QuietBrood);
+            self.heroes[i].grub_kills += 1;
+            if self.heroes[i].grub_kills.is_multiple_of(3) {
+                self.calm(calm);
+            }
         }
         if self.heroes[i].has(Relic::PowderHorn) && self.rng.below(5) == 0 {
             self.blast(i, at, 2_300, 90, How::Gift, Paint::Fire);
@@ -579,6 +582,9 @@ impl Sim {
     }
 
     pub(crate) fn skill_gifts(&mut self, i: usize) {
+        if !self.fighting() {
+            return;
+        }
         let h = &mut self.heroes[i];
         let shield = h.gift(Gift::MarrowSkill);
         if shield > 0 {
@@ -850,7 +856,11 @@ impl Sim {
         self.events.push(Event::Down { hero: i as u8 });
     }
 
+    /// `by` is the hero whose skill or ultimate it is, which only heal in a fight.
     pub(crate) fn heal(&mut self, by: Option<usize>, i: usize, amount: i32) {
+        if by.is_some() && !self.fighting() {
+            return;
+        }
         let amount = if self.setup.depth >= 6 { (amount * 3 / 4).max(amount.min(1)) } else { amount };
         let amount = if self.heroes[i].has(Relic::WarmScarf) { (amount * 5 + 3) / 4 } else { amount };
         let h = &mut self.heroes[i];

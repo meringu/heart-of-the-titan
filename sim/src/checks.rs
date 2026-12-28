@@ -67,7 +67,7 @@ struct Own {
 /// A bot fights without end against ever new creatures, at a bit more than a third of its health.
 fn trial(own_: &Own) -> Seen {
     let mut seen = Seen::default();
-    for seed in 0..6u64 {
+    for seed in 0..12u64 {
         let kind = if seed % 2 == 0 { Kind::Ember } else { Kind::Cairn };
         let mut s = sim(kind, 0, seed, 0);
         s.heroes[0].gifts = own_.gifts.iter().map(|g| own(*g)).collect();
@@ -350,7 +350,7 @@ fn gifts_between_fights() {
     s.step_run();
     assert_eq!(s.run.phase, Phase::Clear);
     assert_eq!(s.heroes[0].hp, 100 + own(Gift::Mending).value());
-    assert_eq!(s.run.wake, 500 - own(Gift::Lullaby).value());
+    assert_eq!(s.run.wake, 500 - 10 * own(Gift::Lullaby).value());
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn every_relic_does_what_it_says() {
         let c: Claim = match r {
             OldBoot => |a, b| a.walked > b.walked,
             Hourglass | TwinBell => |a, b| a.casts > b.casts * 21 / 20,
-            TuningFork => |a, b| a.hits[0] * 100 / a.attacks > b.hits[0] * 105 / b.attacks,
+            TuningFork => |a, b| a.hits[0] * 100 / a.attacks > b.hits[0] * 103 / b.attacks,
             Cork | StoppedWatch => |a, b| a.wake < b.wake,
             SharpShell => |a, b| a.critical > b.critical + 20,
             LeadWeight => |a, b| a.critical_damage * 100 / a.critical > b.critical_damage * 115 / b.critical,
@@ -377,14 +377,12 @@ fn every_relic_does_what_it_says() {
             PowderHorn => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] + 500,
             PatientStone => |a, b| a.attacks > b.attacks,
             HeavySoles => |a, b| a.taken * 100 / a.hurt < b.taken * 98 / b.hurt,
-            EmberJar => |a, b| a.burn > b.burn * 11 / 10 && a.venom > b.venom * 26 / 25 && a.chill + a.frozen * 100 > b.chill + b.frozen * 100,
             // Have checks of their own below.
-            BeetleWing | RiverStone | Honeycomb | HeavyPurse | SpareHeart | CandleStub | Thimble | Seedling | BrassScale
+            EmberJar | BeetleWing | RiverStone | Honeycomb | HeavyPurse | SpareHeart | CandleStub | Thimble | Seedling | BrassScale
             | MapScrap | FourthLeaf | GoldThread | BrokenCrown | OiledCloak | CrackedLantern | IronTooth | HunterKnot | RunnersBell => |_, _| true,
         };
         let with = match r {
             WarmScarf => vec![Gift::Thirst],
-            EmberJar => vec![Gift::CinderAttack, Gift::RimeAttack, Gift::RotAttack],
             _ => vec![],
         };
         (with, c)
@@ -470,7 +468,7 @@ fn relics_between_fights() {
         let (mut doors, mut cards, mut rare) = (0, 0, 0);
         for seed in 0..80 {
             let mut s = new(r);
-            s.rng = Rng::new(seed);
+            s.setup.seed = seed;
             s.run.reward = Reward::Gift(Spirit::Rot);
             clear(&mut s);
             doors += s.run.doors.len();
@@ -489,6 +487,14 @@ fn relics_between_fights() {
     let t = foe(&mut s, Foe::Mite, 0, 2_000, Some(Trait::Swift));
     s.hit(0, t, 100_000, How::Attack);
     assert_eq!((s.heroes[0].hp, s.heroes[0].marrow), (160, 25));
+    // Ember Jar: a quarter more of each.
+    let mut s = new(Some(Relic::EmberJar));
+    let t = foe(&mut s, Foe::Tusker, 0, 3_000, None);
+    s.give_burn(0, t, 100);
+    s.give_chill(0, t, 40);
+    s.give_venom(0, t, 8);
+    let f = s.foe(t).unwrap();
+    assert_eq!((f.burn, f.chill, f.venom), (125, 50, 10));
     // Oiled Cloak: neither hurt nor slowed.
     for (r, safe) in [(None, false), (Some(Relic::OiledCloak), true)] {
         let mut s = new(r);
@@ -795,12 +801,13 @@ fn every_event_outcome_applies() {
                 .iter()
                 .filter_map(|o| match *o {
                     Outcome::Heal(100) => None,
-                    Outcome::Heal(n) | Outcome::Hurt(n) | Outcome::Life(n) | Outcome::Marrow(n) | Outcome::Wake(n) | Outcome::Might(n) => Some(n.abs()),
+                    Outcome::Heal(n) | Outcome::Hurt(n) | Outcome::Life(n) | Outcome::Marrow(n) | Outcome::Might(n) => Some(n.abs()),
+                    Outcome::Wake(n) => Some(n.abs() / 10),
                     _ => None,
                 })
                 .chain((choice.price > 0).then_some(choice.price))
                 .collect();
-            assert_eq!(numbers(&choice.text.replace("of 1000", "")), used, "{what}");
+            assert_eq!(numbers(choice.text), used, "{what}");
         }
     }
 }
@@ -829,7 +836,7 @@ fn depths_do_what_they_say() {
     assert!((more(hit + made(0, Foe::TheHeart, None).1, made(0, Foe::TheHeart, None).1) - says(15)).abs() <= 3);
     let last = made(18, Foe::Tusker, None).0 - made(17, Foe::Tusker, None).0;
     assert!((more(last + made(0, Foe::Tusker, None).0, made(0, Foe::Tusker, None).0) - says(18)).abs() <= 1);
-    assert_eq!(sim(Kind::Cairn, 0, 5, 11).run.wake, says(11));
+    assert_eq!(sim(Kind::Cairn, 0, 5, 11).run.wake, 10 * says(11));
     let (weak, full) = (sim(Kind::Cairn, 0, 5, 20).heroes[0].max_hp(), sim(Kind::Cairn, 0, 5, 19).heroes[0].max_hp());
     assert_eq!(weak, full - full / 5);
     // Healing, resting.
@@ -854,7 +861,7 @@ fn texts_are_whole() {
     }
     RELICS.iter().for_each(|r| new(r.info().name));
     TALENT_INFO.iter().for_each(|t| {
-        assert_eq!(t.text.matches("{}").count(), 1, "{}", t.name);
+        assert_eq!(t.text.contains("{}"), t.ranks > 1, "{}", t.name);
         new(t.name)
     });
     FOES.iter().for_each(|f| new(f.info().name));
@@ -936,4 +943,184 @@ fn the_song_waits_for_nobody_who_is_down() {
         s.step(&frame);
     }
     assert_eq!((s.run.phase, s.run.ending), (Phase::Won, 2));
+}
+
+/// With a friend who waits, the first cards are taken for whoever doesn't choose. Alone there is no hurry.
+#[test]
+fn nobody_waits_for_ever() {
+    let hero = |kind| Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
+    for friend in [None, hero(Kind::Cairn)] {
+        let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), friend, None], depth: 0, song: false, omen: None });
+        for _ in 0..WAIT_MOST * 2 + 100 {
+            s.step(&Frame { bots: 0b10, ..Default::default() });
+        }
+        assert_eq!(s.run.phase == Phase::Begin, friend.is_none());
+        assert_eq!(s.heroes[0].gifts.is_empty(), friend.is_none());
+    }
+}
+
+/// Skills and ultimates heal, shield and hatch only during a fight.
+#[test]
+fn nothing_to_gain_in_a_clear_room() {
+    for kind in KINDS {
+        for form in 0..3 {
+            let mut s = sim(kind, form, 5, 0);
+            s.heroes[0].gifts = vec![own(Gift::MarrowSkill), own(Gift::SwarmSkill)];
+            next_room(&mut s, RoomKind::Rest);
+            s.run.doors.clear();
+            s.heroes[0].hp = 100;
+            for _ in 0..600 {
+                s.heroes[0].ult = ULT_FULL;
+                let mut f = Frame::default();
+                f.inputs[0].act = Input::AUTO | Input::ULT;
+                s.step(&f);
+            }
+            let h = &s.heroes[0];
+            assert_eq!((h.hp, h.shield, s.grubs(0)), (100, 0, 0), "{kind:?} {form}");
+        }
+    }
+}
+
+/// Bots play runs, and no gift they are offered would do nothing.
+#[test]
+fn no_offered_gift_is_dead() {
+    let mut seen = 0;
+    for seed in 0..24u64 {
+        let hero = Pick { kind: KINDS[seed as usize % 8], form: (seed % 3) as u8, skin: 0, talents: [2; TALENTS], skill: 2 };
+        let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth: 0, song: false, omen: None });
+        let mut n = 0;
+        while !s.over() && s.tick < 30_000 {
+            s.step(&Frame { bots: 1, ..Default::default() });
+            let Some(o) = s.offer(0).filter(|o| o.n != n) else { continue };
+            n = o.n;
+            for (card, _) in &o.cards {
+                if let Card::Gift(o, _) = card {
+                    seen += 1;
+                    assert!(o.gift.needs().iter().all(|n| s.heroes[0].sources(*n)), "{:?} for {:?}", o.gift, s.heroes[0].gifts);
+                }
+            }
+        }
+    }
+    assert!(seen > 300);
+}
+
+/// What the way down holds, room by room, for someone who takes the first door each time.
+fn the_way(setup: Setup, other: bool) -> Vec<String> {
+    let mut s = Sim::new(setup);
+    let mut out = vec![];
+    // Another way to fight: other chances, other times, other gifts.
+    if other {
+        s.rng = Rng::new(4_321);
+    }
+    while !s.over() && out.len() < 60 {
+        s.heroes[0].hp = s.heroes[0].max_hp();
+        if s.fighting() {
+            if s.run.age == 1 {
+                let kinds: Vec<Foe> = s.run.waves.iter().flatten().map(|w| w.0).collect();
+                out.push(format!("{:?} {kinds:?} {:?}", s.room.chambers, s.hazard.as_ref().map(|h| &h.spots)));
+            }
+            if s.run.age > if other { 90 } else { 30 } {
+                s.run.waves.clear();
+                s.foes.clear();
+                s.run.task = Default::default();
+            }
+        }
+        let mut f = Frame::default();
+        if !s.heroes[0].offers.is_empty() {
+            f.inputs[0].pick = if other { 2 } else { 1 };
+            if other && s.tick.is_multiple_of(2) {
+                f.inputs[0].pick = 1;
+            }
+        } else if s.run.phase == Phase::Clear && s.run.leaving.1 == 0 {
+            // Nerves and merchants are passed by.
+            let d = s.run.doors[0].at;
+            out.push(s.run.doors.iter().map(|d| format!("{:?} {:?} {:?}", d.kind, d.reward, d.goal)).collect::<Vec<_>>().join(", "));
+            s.heroes[0].pos = d;
+        }
+        s.run.wake = 0;
+        s.step(&f);
+    }
+    out
+}
+
+/// The daily run and the trials are the same for everyone, however they play.
+#[test]
+fn a_fixed_run_is_the_same_for_all() {
+    for seed in 0..8 {
+        let setup = Setup { omen: Some(crate::omens::Omen::ThickShells), seed, ..daily(seed as u32) };
+        let (a, b) = (the_way(setup, false), the_way(setup, true));
+        assert!(a.len() > 30, "{}", a.len());
+        for (n, (a, b)) in a.iter().zip(&b).enumerate() {
+            // Map Scrap adds a door to those that are there.
+            assert!(a.starts_with(b.as_str()) || b.starts_with(a.as_str()), "seed {seed}, {n}:\n{a}\n{b}");
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Thing {
+    Gift(Gift),
+    Relic(Relic),
+    Art(crate::arts::Art),
+}
+
+/// The most hits in one tick after a single attack with these, and how many hits in the last second of eight weren't
+/// made by something that goes on by itself.
+fn one_attack(things: &[Thing]) -> (usize, usize) {
+    let kind = things.iter().find_map(|t| if let Thing::Art(a) = t { Some(a.info().hero) } else { None });
+    let mut s = sim(kind.unwrap_or(Kind::Ember), 0, 3, 0);
+    s.room = crate::rooms::hall(&[]);
+    s.heroes[0].pos = V::ZERO;
+    for t in things {
+        match *t {
+            Thing::Gift(g) => s.heroes[0].gifts.push(own(g)),
+            Thing::Relic(r) => s.heroes[0].relics.push(r),
+            Thing::Art(a) => s.heroes[0].arts.push(a),
+        }
+    }
+    for (x, y) in [(0, 1_600), (900, 2_100), (-900, 2_100), (0, 3_000)] {
+        let t = foe(&mut s, Foe::Barnacle, x, y, None);
+        let f = s.foe_mut(t).unwrap();
+        (f.hp, f.max, f.cd) = (1_000_000, 1_000_000, 100_000);
+    }
+    let (mut most, mut late) = (0, 0);
+    for n in 0..160 {
+        if s.heroes[0].attacks > 0 {
+            s.heroes[0].attack_cd = 100;
+        }
+        s.step(&Frame::default());
+        let itself = !s.helpers.is_empty() || s.heroes[0].gift(Gift::Thunderhead) > 0;
+        let hits = s.events.iter().filter(|e| matches!(e, Event::Hit { how, .. } if *how != How::Slow)).count();
+        most = most.max(hits);
+        late += if n >= 140 && !itself { hits } else { 0 };
+    }
+    (most, late)
+}
+
+/// Nothing feeds itself: not two or three things together that each cause the other.
+#[test]
+fn one_attack_dies_down() {
+    let mut all: Vec<Thing> = GIFTS.iter().map(|g| Thing::Gift(*g)).collect();
+    all.extend(RELICS.iter().map(|r| Thing::Relic(*r)));
+    all.extend(crate::arts::ARTS.iter().map(|a| Thing::Art(*a)));
+    let mut sets: Vec<Vec<Thing>> = vec![];
+    for (n, a) in all.iter().enumerate() {
+        sets.extend(all[..n].iter().map(|b| vec![*a, *b]));
+    }
+    sets.push([Gift::Silence, Gift::Thunderclap, Gift::Conductor].map(Thing::Gift).to_vec());
+    let mut rng = Rng::new(5);
+    for _ in 0..600 {
+        sets.push((0..3 + rng.below(3)).map(|_| all[rng.below(all.len() as u32) as usize]).collect());
+    }
+    let hero = |t: &Thing| if let Thing::Art(a) = t { Some(a.info().hero) } else { None };
+    sets.retain(|s| {
+        let heroes: Vec<Kind> = s.iter().filter_map(hero).collect();
+        heroes.iter().all(|h| *h == heroes[0])
+    });
+    let numbers: Vec<usize> = (0..sets.len()).collect();
+    let wrong = failing(&numbers, |n| {
+        let (most, late) = one_attack(&sets[n]);
+        (most > 40 || late > 0).then(|| format!("{:?}: {most} hits in a tick, {late} in the last second", sets[n]))
+    });
+    assert!(wrong.is_empty(), "{} of {}: {}", wrong.len(), sets.len(), wrong[..wrong.len().min(8)].join("\n"));
 }

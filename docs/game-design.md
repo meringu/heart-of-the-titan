@@ -15,7 +15,7 @@ Everything dangerous is drawn on the ground before it lands. No damage comes wit
 
 ## Waking
 
-The Titan's sleep is the clock: 0 to 1000. Time and noise raise it. Every 200 it reaches a new stage, and stays there until
+The Titan's sleep is the clock, from 0 to 100%. Time and noise raise it. Every 20% it reaches a new stage, and stays there until
 something calms it:
 
 | Stage | What changes |
@@ -47,14 +47,14 @@ spirit. Each pair of spirits has a bond, 28 in all, which asks for two gifts of 
 | Rime | Chill: slows, and freezes at 100 |
 | Storm | Lightning that jumps between creatures |
 | Rot | Venom: stacks that all tick together, and pass on at death |
-| Marrow | Shield |
+| Bone | Shield |
 | Blood | Raw damage, critical hits and drinking |
 | Swarm | Grubs that fight for you |
 | Hush | Echoes: hits that land again. Quiet |
 
 ## Relics, events, memories
 
-40 relics with one effect each, from elites, chests and the merchant. Events ask a question with a price. Memories are short
+40 relics with one effect each, from elites, bosses, events and the merchant. Events ask a question with a price. Memories are short
 pieces of what happened to the Titan; all of them together open the second ending.
 
 ## Between runs

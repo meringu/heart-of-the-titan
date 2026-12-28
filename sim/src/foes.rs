@@ -129,15 +129,15 @@ foes! {
     Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 19, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
     Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
     Brooder "Brooder" "Calls maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
-    Maggot "Maggot" "Hatched a moment ago, already hungry" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
+    Maggot "Maggot" "Small and fast. Brooders and the Glutton call them" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
     Pilferer "Pilferer" "Takes 12 marrow and runs. Catch it within 9 seconds to get it back" [2, 150, 175, 10, 380, 3] Steal, [1_200, 40, 12], Nothing, 0;
     Moulter "Moulter" "Leaves an egg when it dies. Break the egg, or it is back after 5 seconds" [2, 160, 135, 22, 440, 4] Bite, [1_300, 36, 16], Rest::Egg, 0;
-    Egg "Moulter's Egg" "Something inside it moves" [9, 90, 0, 0, 380, 1] Mind::Egg, [0, 0, 0], Nothing, 0;
+    Egg "Moulter's Egg" "A Moulter comes out of it after 5 seconds" [9, 90, 0, 0, 380, 1] Mind::Egg, [0, 0, 0], Nothing, 0;
     Lasher "Lasher" "A worm that whips in a line" [2, 170, 120, 25, 430, 4] Charge, [5_500, 60, 16], Nothing, 0;
 
     // The Heart. The Titan's own guards.
     Cell "White Cell" "Splits in two" [3, 170, 135, 20, 520, 4] Bite, [1_400, 30, 12], Splits(Foe::Half, 2), 0;
-    Half "Half Cell" "What is left of a White Cell" [9, 70, 165, 14, 340, 1] Bite, [1_050, 26, 10], Nothing, 0;
+    Half "Half Cell" "Small and fast. White Cells split into two of them, and Callers call them" [9, 70, 165, 14, 340, 1] Bite, [1_050, 26, 10], Nothing, 0;
     Clot "Clot" "Shields the others" [3, 250, 85, 0, 560, 5] Guard, [5_200, 76, 14], Nothing, 0;
     Lancer "Lancer" "Runs in a straight line, again and again" [3, 200, 140, 30, 450, 5] Charge, [6_800, 52, 17], Nothing, 0;
     Pulser "Pulser" "Shoots all around with every beat" [3, 220, 95, 17, 480, 5] Turret(9), [9_000, 50, 13], Nothing, 0;
@@ -150,17 +150,17 @@ foes! {
     Nest "Nest" "Hatches creatures until it is broken" [9, 420, 0, 0, 900, 0] Mind::Nest, [0, 110, 0], Nothing, 0;
 
     // Comes when the Titan is awake.
-    Antibody "Antibody" "Comes when the Titan is awake, and keeps coming" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 14], Nothing, 0;
+    Antibody "Antibody" "Jumps on you. More keep coming while the Titan is Awake" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 14], Nothing, 0;
 
     // Bosses.
-    Hermit "The Hermit" "A crab that lives in a piece of the Titan's shell" [9, 3_700, 120, 32, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
-    RootMother "Root Mother" "Her roots split the shell open" [9, 3_700, 0, 29, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Choir "The Choir" "Three voices, one breath" [9, 6_550, 105, 31, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
-    Eel "Breath Eel" "Swims through the wind" [9, 6_300, 170, 37, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
-    Gullet "The Gullet" "A mouth without a body, under the floor" [9, 10_050, 130, 42, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Glutton "The Glutton" "Has eaten everything that came here before you" [9, 10_900, 100, 44, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
-    Warden "The Warden" "Guards the last door" [9, 8_650, 135, 40, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
-    TheHeart "The Heart" "It has beaten for ten thousand years" [9, 20_300, 0, 37, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Hermit "The Hermit" "A crab in a piece of the shell. Charges, strikes the ground under you and calls Mites" [9, 3_700, 120, 32, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
+    RootMother "Root Mother" "Never moves. Strikes in lines, shoots all around and calls creatures" [9, 3_700, 0, 29, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Choir "The Windpipes" "Pulls you in, blows you away and sends rings over the floor. Stand in a ring's gap" [9, 6_550, 105, 31, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Eel "Breath Eel" "Rushes across the room up to five times in a row, and blows you away" [9, 6_300, 170, 37, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
+    Gullet "The Gullet" "Dives and comes up below you, leaves acid and calls Leeches" [9, 10_050, 130, 42, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Glutton "The Glutton" "Jumps on you, throws acid and calls Maggots" [9, 10_900, 100, 44, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
+    Warden "The Warden" "Charges, strikes in lines and calls Half Cells" [9, 8_650, 135, 40, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
+    TheHeart "The Heart" "Never moves. Sends rings, spirals and lines, and calls guards" [9, 20_300, 0, 37, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
 }
 
 impl Foe {

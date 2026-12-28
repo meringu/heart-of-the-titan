@@ -180,13 +180,13 @@ pub const DEPTHS: [&str; 20] = [
     "Creatures attack 10% sooner",
     "One more creature in each wave",
     "Elites have 30% more health",
-    "The Titan starts 150 of 1000 awake",
+    "The Titan starts 15% awake",
     "Creatures walk 10% faster",
     "Bosses rest less between their moves",
     "Resting heals a third less",
     "Creatures hit another 25% harder",
     "Better gifts come up less often",
-    "Each new world wakes the Titan by 80 of 1000",
+    "Each new world wakes the Titan by 8%",
     "Creatures have another 25% more health",
     "Bosses call an elite",
     "Heroes have a fifth less health",
@@ -206,7 +206,29 @@ pub const STAGE_TEXTS: [&str; 5] = [
 /// What striking a nerve pays each hero.
 pub const NERVE_MARROW: i32 = 45;
 
+/// Ticks after which the first card is taken for someone who keeps the others waiting before the first fight.
+pub const WAIT_MOST: u32 = 900;
+
 impl Sim {
+    /// Everything about the way down is drawn from a source of its own for each place, so it doesn't matter how the
+    /// fights before it went.
+    fn drawn<T>(&mut self, what: u32, f: impl FnOnce(&mut Sim) -> T) -> T {
+        let place = (self.run.world as u64) << 40 | (self.run.step as u64) << 32 | what as u64;
+        let mut own = Rng::new(self.setup.seed ^ (place + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+        own.roll();
+        own.roll();
+        std::mem::swap(&mut self.rng, &mut own);
+        let out = f(self);
+        std::mem::swap(&mut self.rng, &mut own);
+        out
+    }
+
+    /// The same for what hero `i` is offered: the first cards of a room, the second, and so on.
+    fn drawn_for<T>(&mut self, i: usize, f: impl FnOnce(&mut Sim) -> T) -> T {
+        self.heroes[i].draws += 1;
+        self.drawn(1_000 * (i as u32 + 1) + self.heroes[i].draws, f)
+    }
+
     /// 0 asleep to 4 awake.
     pub fn wake_stage(&self) -> u8 {
         self.run.stage
@@ -238,10 +260,10 @@ impl Sim {
                 continue;
             }
             if self.heroes[i].talent(crate::heroes::Talent::Hoard) > 0 {
-                let r = self.random_relic(i, &[]);
+                let r = self.drawn_for(i, |s| s.random_relic(i, &[]));
                 self.take_relic(i, r);
             }
-            let cards = self.first_gifts(i);
+            let cards = self.drawn_for(i, |s| s.first_gifts(i));
             self.give(i, OfferKind::First, cards);
         }
     }
@@ -286,6 +308,10 @@ impl Sim {
     // ---- rooms ----
 
     fn enter_room(&mut self) {
+        self.drawn(1, |s| s.new_room());
+    }
+
+    fn new_room(&mut self) {
         self.foes.clear();
         self.shots.clear();
         self.zones.clear();
@@ -321,6 +347,7 @@ impl Sim {
             h.slow = 0;
             h.shield = 0;
             h.since_walk = 0;
+            h.draws = 0;
             if h.has(Relic::Thimble) {
                 h.give_shield(70);
             }
@@ -477,9 +504,14 @@ impl Sim {
         }
         match self.run.phase {
             Phase::Begin => {
-                if self.heroes.iter().all(|h| h.empty || h.offers.is_empty()) {
+                let choosing = |h: &Hero| !h.empty && !h.offers.is_empty();
+                if !self.heroes.iter().any(choosing) {
                     self.run.phase = Phase::Fight;
                     self.run.age = 0;
+                } else if self.run.age >= WAIT_MOST && self.heroes.iter().any(|h| !h.empty && h.offers.is_empty()) {
+                    for i in (0..SEATS).filter(|i| choosing(&self.heroes[*i])).collect::<Vec<_>>() {
+                        self.choose(i, 1, 0);
+                    }
                 }
             }
             Phase::Fight => self.step_fight(),
@@ -593,7 +625,7 @@ impl Sim {
             if self.heroes[i].has(Relic::Seedling) {
                 self.heroes[i].might += 1;
             }
-            let calm = self.heroes[i].gift(Gift::Lullaby);
+            let calm = 10 * self.heroes[i].gift(Gift::Lullaby);
             self.calm(calm);
             let pay = 8 + 2 * self.run.world as i32 + self.rng.below(6) as i32 + if boss { 40 } else { 0 };
             self.earn(i, pay);
@@ -601,15 +633,21 @@ impl Sim {
         let reward = self.run.reward;
         for i in 0..SEATS {
             if !self.heroes[i].empty {
-                self.pay(i, reward);
+                self.drawn_for(i, |s| s.pay(i, reward));
             }
+        }
+        if boss && self.run.step >= ROOMS && !self.setup.song {
+            // The boss of a world leaves a memory.
+            self.run.memories += 1;
+            let first = (0..SEATS).find(|i| !self.heroes[*i].empty).unwrap_or(0);
+            self.events.push(Event::Memory { hero: first as u8 });
         }
         if boss || self.run.ambush {
             for i in 0..SEATS {
                 if self.heroes[i].empty {
                     continue;
                 }
-                let cards = self.relic_cards(i, 3);
+                let cards = self.drawn_for(i, |s| s.relic_cards(i, 3));
                 self.give(i, if boss { OfferKind::Boss } else { OfferKind::Relics }, cards);
             }
         }
@@ -683,6 +721,10 @@ impl Sim {
     // ---- doors ----
 
     fn open_doors(&mut self) {
+        self.drawn(2, |s| s.new_doors());
+    }
+
+    fn new_doors(&mut self) {
         let next = self.run.step + 1;
         let mut out: Vec<(RoomKind, Reward)> = vec![];
         if self.run.kind == RoomKind::Boss && self.run.step >= ROOMS {
@@ -744,7 +786,7 @@ impl Sim {
             0..=63 => Reward::Gift(self.random_spirit()),
             64..=74 => Reward::Marrow,
             75..=85 => Reward::Life,
-            _ if self.heroes.iter().any(|h| h.gifts.len() >= 2) => Reward::Improve,
+            _ if self.same_for_all() || self.heroes.iter().any(|h| h.gifts.len() >= 2) => Reward::Improve,
             _ => Reward::Marrow,
         };
         (RoomKind::Fight, reward)
@@ -869,7 +911,7 @@ impl Sim {
             let OfferKind::Spirit(s) = offer.kind else { return };
             if self.heroes[i].rerolls > 0 && from_reward {
                 self.heroes[i].rerolls -= 1;
-                self.heroes[i].offers[0].cards = self.gift_cards(i, s, 0);
+                self.heroes[i].offers[0].cards = self.drawn_for(i, |sim| sim.gift_cards(i, s, 0));
                 self.heroes[i].offers[0].n = self.number(i);
             }
             return;
@@ -907,7 +949,7 @@ impl Sim {
             }
         }
         self.events.push(Event::Took { hero: i as u8, card });
-        self.take(i, card);
+        self.drawn_for(i, |s| s.take(i, card));
     }
 
     pub(crate) fn take(&mut self, i: usize, card: Card) {
@@ -1026,6 +1068,7 @@ impl Sim {
                     h.hp = h.hp.min(h.max_hp());
                 }
             }
+            Outcome::Memory if self.setup.song => self.earn(i, MEMORY_MARROW),
             Outcome::Memory => {
                 self.run.memories += 1;
                 self.events.push(Event::Memory { hero: i as u8 });
@@ -1048,10 +1091,15 @@ impl Sim {
 
     // ---- what is offered ----
 
+    /// A daily run or a trial, which people compare.
+    fn same_for_all(&self) -> bool {
+        self.setup.omen.is_some()
+    }
+
     fn random_spirit(&mut self) -> Spirit {
         // Spirits someone already has gifts from come more often, so builds come together.
         let mut weights = [10u32; 8];
-        for h in &self.heroes {
+        for h in self.heroes.iter().filter(|_| !self.same_for_all()) {
             for o in &h.gifts {
                 weights[o.gift.info().spirit as usize] += 5;
             }
@@ -1084,17 +1132,19 @@ impl Sim {
         let h = &self.heroes[i];
         let has = |g: Gift| h.gifts.iter().any(|o| o.gift == g);
         let of = |s: Spirit| h.gifts.iter().filter(|o| o.gift.info().spirit == s && o.gift.info().other.is_none()).count();
+        // Nothing that would do nothing.
+        let works = |g: Gift| g.needs().iter().all(|n| h.sources(*n));
         let mut pool: Vec<Gift> = GIFTS
             .iter()
             .copied()
             .filter(|g| !has(*g) && g.info().spirit == s)
-            .filter(|g| !matches!(g.info().place, crate::gifts::Place::Bond | crate::gifts::Place::Legend))
+            .filter(|g| !matches!(g.info().place, crate::gifts::Place::Bond | crate::gifts::Place::Legend) && works(*g))
             .collect();
         // Those that need others first: a legend four of its spirit, a bond two of each.
         let mut special: Vec<Gift> = GIFTS
             .iter()
             .copied()
-            .filter(|g| !has(*g))
+            .filter(|g| !has(*g) && works(*g))
             .filter(|g| match (g.info().place, g.info().other) {
                 (crate::gifts::Place::Legend, _) => g.info().spirit == s && of(s) >= 4,
                 (_, Some(o)) => (g.info().spirit == s || o == s) && of(g.info().spirit) >= 2 && of(o) >= 2,
