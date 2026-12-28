@@ -129,14 +129,9 @@ pub fn bell_clay(metal: Paint, band: Paint) -> Clay {
 /// A lantern that hangs from the origin.
 pub fn lamp_clay(light: Paint) -> Clay {
     let frame = rgb(0x4a3a56);
-    let mut out = lathe(&[(-0.17, 0.17), (-0.10, 0.10), (0.0, 0.03)], 6, frame)
-        .and(lathe(&[(-0.40, 0.115), (-0.29, 0.15), (-0.17, 0.125)], 6, light))
-        .and(lathe(&[(-0.46, 0.13), (-0.40, 0.14)], 6, frame));
-    for n in 0..3 {
-        let a = vec3((n as f32 * TAU / 3.0).sin(), 0.0, (n as f32 * TAU / 3.0).cos()) * 0.15;
-        out = out.and(tube(&[(a - Vec3::Y * 0.42, 0.014), (a - Vec3::Y * 0.15, 0.014)], 3, frame));
-    }
-    out
+    lathe(&[(-0.17, 0.13), (-0.10, 0.08), (0.0, 0.03)], 6, frame)
+        .and(lathe(&[(-0.42, 0.11), (-0.29, 0.19), (-0.17, 0.12)], 6, light))
+        .and(lathe(&[(-0.47, 0.13), (-0.41, 0.13)], 6, frame))
 }
 
 /// Models of heroes hold one set of parts for each form.
@@ -433,19 +428,16 @@ fn wisp(form: usize) -> [Clay; 7] {
     let mut head = ball(vec3(0.31, 0.27, 0.28), 1, wool).and(eyes(0.16, 0.0, 0.225, 0.085));
     let feeler = leaf(0.56, 0.20, -0.10, shade(upper, if form == 0 { 0.6 } else { 1.0 })).turn(rx(-0.75)).turn(ry(PI - 0.75)).at(0.10, 0.20, 0.06);
     head = head.and(feeler.both());
-    let wing = |edge: &[(f32, f32)], paint: Paint, back: f32| {
-        let edge: Vec<Vec3> = edge.iter().map(|(x, z)| vec3(*x, back, *z)).collect();
-        sheet(&edge, paint)
-    };
-    let (front, hind): (&[(f32, f32)], &[(f32, f32)]) = if form == 1 {
+    let wing = |edge: [(f32, f32); 6], paint: Paint, h: f32| sheet(&edge.map(|(x, z)| vec3(x, h, z)), paint);
+    let (front, hind) = if form == 1 {
         (
-            &[(0.0, 0.05), (0.55, 0.34), (1.18, 0.12), (0.95, -0.06), (0.45, -0.16), (0.0, -0.12)],
-            &[(0.0, -0.05), (0.42, -0.10), (0.56, -0.34), (0.34, -0.44), (0.0, -0.20)],
+            [(0.0, 0.05), (0.55, 0.34), (1.18, 0.12), (0.95, -0.06), (0.45, -0.16), (0.0, -0.12)],
+            [(0.0, -0.05), (0.42, -0.10), (0.56, -0.34), (0.45, -0.42), (0.30, -0.44), (0.0, -0.20)],
         )
     } else {
         (
-            &[(0.0, 0.05), (0.40, 0.48), (0.86, 0.52), (0.98, 0.20), (0.72, -0.10), (0.0, -0.12)],
-            &[(0.0, -0.05), (0.62, -0.06), (0.74, -0.40), (0.48, -0.66), (0.18, -0.52), (0.0, -0.20)],
+            [(0.0, 0.05), (0.40, 0.48), (0.86, 0.52), (0.98, 0.20), (0.72, -0.10), (0.0, -0.12)],
+            [(0.0, -0.05), (0.62, -0.06), (0.74, -0.40), (0.48, -0.66), (0.18, -0.52), (0.0, -0.20)],
         )
     };
     let mut wing = wing(front, upper, 0.0).and(wing(hind, lower, -0.03));
