@@ -1,8 +1,9 @@
-// The menu: heroes and forms, how the run is set up, talents and the daily run.
-import { $, ask, fill, h, number, open, plural, share } from "./util.js";
+// The menu: heroes with their forms and looks, how the run is set up, talents, the daily run and the trials.
+import { $, ask, clock, fill, h, number, open, plural, share, tabs } from "./util.js";
 import { icon } from "./icons.js";
-import { cat, hero, numbers, place, rich, stop } from "./text.js";
+import { artForms, artsOf, cat, hero, numbers, omen, place, rich, stop } from "./text.js";
 import * as keep from "./keep.js";
+import { TRIALS, openTrials, pays, trial } from "./trials.js";
 import * as sound from "./sound.js";
 import { app, order } from "./app.js";
 
@@ -16,13 +17,20 @@ export function choice() {
   const kind = hero(c.hero) ? c.hero : "Ember";
   const form = Math.min(Math.max(c.forms?.[kind] | 0, 0), 2);
   const bots = [0, 1].map((i) => (hero(c.bots?.[i]) && keep.heroOpen(c.bots[i]) ? c.bots[i] : null));
-  return { kind, form, bots, depth: Math.min(c.depth | 0, progress().depth) };
+  return { kind, form, bots, skin: skinOf(kind), depth: Math.min(c.depth | 0, progress().depth) };
 }
+/** The look a hero was last given. */
+function skinOf(kind) {
+  const s = progress().choice.skins?.[kind];
+  return [1, 2].includes(s) && keep.skinOpen(kind, s) ? s : 0;
+}
+/** Shows the chosen hero behind the menu. */
+export const showHero = () => order({ t: "menu", hero: choice().kind, form: choice().form, skin: choice().skin });
 const choose = (how) => change((p) => how(p.choice));
 
 export const canPlay = () => keep.heroOpen(choice().kind) && keep.formOpen(choice().kind, choice().form);
 
-export const myPick = () => ({ kind: choice().kind, form: choice().form, talents: progress().talents, skill: 2 });
+export const myPick = () => ({ kind: choice().kind, form: choice().form, talents: progress().talents, skill: 2, skin: choice().skin });
 export const botPick = (kind) => ({ kind, form: 0, talents: Array(12).fill(0), skill: 2 });
 
 // ---- heroes and forms ----
@@ -74,6 +82,35 @@ function details(kind, form) {
   ];
 }
 
+/** What the dialog of a hero has beyond the menu: its arts and its looks. */
+function more(kind) {
+  if (!keep.played()) return [];
+  const k = hero(kind);
+  const now = choice().skin;
+  const asks = ["", `Win with ${k.name}`, `Win with ${k.name} at depth ${keep.GILDED} or deeper`];
+  return [
+    h("h3", null, "Looks"),
+    h("fieldset.forms.skins", { onchange: (e) => pickSkin(+e.target.value) },
+      h("legend.off", null, "Look"),
+      cat.skins.map((name, i) => {
+        const open = keep.skinOpen(kind, i);
+        return h("label", { className: open ? "" : "shut" },
+          h("input", { type: "radio", name: "skin-pick", value: i, checked: i === now, disabled: !open, ariaLabel: open ? name : `${name}. ${asks[i]}` }),
+          h("b", null, name), open ? null : h("small", null, asks[i]));
+      })),
+    h("h3", null, "Arts"),
+    h("p.soft", null, `Behind some doors ${k.name} learns one of these, for one run. Four at most.`),
+    h("ul.list", null, artsOf(kind).map((a) =>
+      h("li.item", { "--tint": k.color }, icon("art"), h("div", null, h("b", null, a.name), h("p", null, rich(a.text, a.value), "."), artForms(a) ? h("p.soft", null, artForms(a)) : null)))),
+  ];
+}
+function pickSkin(skin) {
+  const { kind } = choice();
+  choose((c) => (c.skins = { ...c.skins, [kind]: skin }));
+  sound.play("button");
+  picked();
+}
+
 /** Draws everything that depends on the hero, in the menu and in a room. */
 export function drawChoice() {
   const { kind, form, depth, bots } = choice();
@@ -99,6 +136,12 @@ export function drawChoice() {
   $("hero-title").textContent = `${k.name}, ${f.name}`;
   $("inline-details").replaceChildren(...details(kind, form));
   $("hero-dialog").querySelector(".details").replaceChildren(...details(kind, form));
+  // Drawing the looks again would take the keyboard's focus from them.
+  const looks = [kind, keep.played(), progress().echoes, ...[1, 2].map((i) => keep.skinOpen(kind, i))].join();
+  if ($("hero-more").dataset.key !== looks) fill($("hero-more"), more(kind));
+  $("hero-more").dataset.key = looks;
+  document.documentElement.classList.toggle("played", keep.played());
+  $("daily").lastElementChild.textContent = keep.played() ? "Runs" : "Daily";
   for (const e of document.querySelectorAll(".echoes")) e.replaceChildren(icon("echo"), number.format(progress().echoes));
 
   const heroShut = !keep.heroOpen(kind);
@@ -141,9 +184,8 @@ function pickForm(form) {
   picked();
 }
 function picked() {
-  const { kind, form } = choice();
   drawChoice();
-  if (app.view === "menu" || app.view === "room") order({ t: "menu", hero: kind, form });
+  if (app.view === "menu" || app.view === "room") showHero();
   if (canPlay()) app.lobby?.choose(myPick());
 }
 export const refresh = picked;
@@ -221,7 +263,7 @@ function drawTalents() {
   );
 }
 
-// ---- the daily run ----
+// ---- the daily run and the trials ----
 
 const DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", timeZone: "UTC" });
 const dateOf = (d) => DATE.format(new Date(d * 86_400_000));
@@ -232,7 +274,14 @@ export function dailyText(d, r) {
 }
 export const dailyShare = (button, d, r) => share(button, { text: dailyText(d, r), url: "https://heart-of-the-titan.henare.dev/" });
 
-function drawDaily() {
+let turnRuns;
+const RUNS = { Daily: dailyPage, Trials: trialsPage };
+function drawRuns(name = "Daily") {
+  $("daily-title").textContent = keep.played() ? "Runs" : "Daily run";
+  turnRuns(keep.played() ? ["Daily", "Trials"] : ["Daily"], name);
+}
+
+function dailyPage() {
   const today = day();
   const setup = JSON.parse(app.game.daily(today));
   const pick = setup.picks[0];
@@ -241,8 +290,7 @@ function drawDaily() {
   const running = mine && mine.score === undefined;
   const left = Math.ceil(((today + 1) * 86_400_000 - Date.now()) / 60_000);
   const last = Array.from({ length: 7 }, (_, i) => today - i).map((d) => [d, progress().daily[d]]);
-  fill(
-    $("daily-body"),
+  return [
     h("p", null, "Everyone gets the same Titan, the same hero and the same doors today, and talents are off. The first try counts, the ones after it are practice."),
     h("div.today", { "--hero": k.color },
       icon(k.id),
@@ -262,14 +310,50 @@ function drawDaily() {
     h("table", null, h("tbody", null, last.map(([d, r]) =>
       h("tr", null, h("th", { scope: "row" }, dateOf(d)), h("td", null, r ? hero(r.hero)?.name ?? "" : ""), h("td", null, r?.score !== undefined ? howFar(r) : r ? "Begun" : ""),
         h("td", null, r?.score !== undefined ? number.format(r.score) : r ? "" : "Not played"))))),
-  );
+  ];
+}
+
+function trialsPage() {
+  const all = progress().trials;
+  const done = keep.trialsDone();
+  const open = openTrials(done);
+  return [
+    h("p.soft.count", null, `${done} of ${TRIALS.length} finished`),
+    h("p", null, "Prepared runs with a set hero, form, depth and omen. The rooms are the same each time and talents are off. Winning a run finishes its trial."),
+    h("ol.trials", null, TRIALS.slice(0, open).map((t, n) => {
+      const k = hero(t.hero);
+      const r = all[t.id];
+      return h("li.today", { "--hero": k.color },
+        icon(k.id),
+        h("div", null,
+          h("b", null, `${n + 1}. ${t.name}`),
+          h("p", null, t.text),
+          h("p.soft", null, `${k.name}, ${k.forms[t.form].name}. Depth ${t.depth}. ${omen(t.omen).name}: ${stop(omen(t.omen).text)}`),
+          r ? h(r.won ? "p.best.did" : "p.best", null, r.won ? icon("check") : null,
+            `${r.won ? `Finished. Shortest win: ${clock(r.fastest)} of fighting` : `Furthest room: ${r.rooms}`}. Best: ${plural(r.score, "point")}`) : null,
+        ),
+        h("button", { onclick: () => startTrial(t.id), ariaLabel: `Go in: ${t.name}` }, h("span", null, "Go in"),
+          r?.won ? null : h("small", null, icon("echo"), String(pays(n)))));
+    })),
+    open < TRIALS.length ? h("p.soft", null, `${plural(TRIALS.length - open, "more trial")}. Each one you finish opens the next.`) : null,
+  ];
+}
+
+export async function startTrial(id) {
+  if (!(await mayStart())) return;
+  $("daily-dialog").close();
+  const t = trial(id);
+  const pick = { kind: t.hero, form: t.form, talents: Array(12).fill(0), skill: 2, skin: skinOf(t.hero) };
+  const setup = { seed: t.seed, picks: [pick, null, null], depth: t.depth, song: keep.songKnown(), omen: t.omen };
+  sound.play("button");
+  app.begin({ id: `trial-${id}-${newSeed()}`, mode: "trial", trial: id, setup, me: 0, leader: 0, people: [true, false, false] });
 }
 
 async function startDaily(d, setup) {
   if (!(await mayStart())) return;
   $("daily-dialog").close();
   const practice = !!progress().daily[d];
-  const pick = setup.picks[0];
+  setup.picks[0].skin = skinOf(setup.picks[0].kind);
   app.begin({
     id: practice ? `daily-${d}-${newSeed()}` : `daily-${d}`,
     mode: "daily", practice, day: d, setup, me: 0, leader: 0, people: [true, false, false],
@@ -315,7 +399,8 @@ export function setupMenu() {
   }
   $("talents").addEventListener("click", () => (drawTalents(), open("talents-dialog")));
   $("talents-dialog").addEventListener("close", () => refresh());
-  $("daily").addEventListener("click", () => (drawDaily(), open("daily-dialog")));
+  turnRuns = tabs($("runs-tabs"), $("daily-body"), (name) => RUNS[name]());
+  $("daily").addEventListener("click", () => (open("daily-dialog"), drawRuns()));
 }
 
 /** What the one who opened a room decides for everybody. */

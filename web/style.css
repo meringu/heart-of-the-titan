@@ -936,7 +936,7 @@ progress::-moz-progress-bar {
   transform-origin: left;
 }
 
-#hud:has(#boss:not([hidden])) #friends-bars {
+#hud:has(:is(#boss, #task):not([hidden])) #friends-bars {
   top: calc(var(--pad-t) + 108px);
 }
 
@@ -948,6 +948,76 @@ progress::-moz-progress-bar {
   width: min(54vw, 420px);
   text-align: center;
   text-shadow: 0 1px 4px #000;
+}
+
+#task {
+  position: absolute;
+  top: calc(var(--pad-t) + 60px);
+  left: 50%;
+  translate: -50% 0;
+  width: min(100% - 24px, 340px);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  text-shadow: 0 1px 4px #000;
+  line-height: 1.15;
+}
+
+#task > b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#task > b .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--amber);
+}
+
+#task > b span:not(:empty) {
+  min-width: 2.2em;
+  color: var(--amber);
+}
+
+#task .bar,
+#lantern {
+  width: 190px;
+  height: 9px;
+  overflow: hidden;
+  border: 1px solid #f6ead699;
+  border-radius: 5px;
+  background: #0d060acc;
+}
+
+#task .bar i,
+#lantern i {
+  display: block;
+  height: 100%;
+  background: var(--amber);
+  transform-origin: left;
+}
+
+#task.near .bar i {
+  background: var(--lit);
+}
+
+#lantern {
+  height: 7px;
+}
+
+#lantern i {
+  background: var(--good);
+}
+
+#task p:not(:empty) {
+  margin-top: 2px;
+  padding: 5px 11px;
+  border-radius: 12px 10px 13px 9px;
+  background: #1c0d16e0;
+  font-size: 0.98rem;
+  text-wrap: balance;
 }
 
 #boss > b {
@@ -1047,6 +1117,20 @@ progress::-moz-progress-bar {
 
 .toast.gone {
   opacity: 0;
+}
+
+#broken {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: #170b13f2;
+  text-align: center;
+  text-wrap: balance;
 }
 
 #notice {
@@ -1381,6 +1465,20 @@ progress::-moz-progress-bar {
 }
 
 /* A place in the room leaves the space above it free for walking away. */
+/* An omen stands above every other choice of a run, so it has the middle of the screen. */
+#offer.omen {
+  background: linear-gradient(#37214a, #1c0d1e 45%);
+}
+
+#offer.omen .card {
+  align-items: flex-start;
+  padding-block: 14px;
+}
+
+#offer.omen .name > b {
+  font: 600 1.45rem/1 var(--title);
+}
+
 #offer.station {
   max-height: 60%;
 }
@@ -1679,8 +1777,41 @@ progress::-moz-progress-bar {
   color: var(--amber);
 }
 
-.item.memory > .icon {
+.item.memory > .icon,
+.item.omen > .icon {
   color: #cdbcff;
+}
+
+.item.omen {
+  padding: 9px 12px;
+  border-radius: 13px 10px 14px 9px;
+  background: #cdbcff1a;
+}
+
+/* What an omen gives and what it takes. */
+.parts {
+  display: grid;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+:is(.gives, .takes) {
+  display: flex;
+  gap: 7px;
+}
+
+:is(.gives, .takes) .icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--good);
+  color: #170b13;
+}
+
+.takes .icon {
+  background: var(--lit);
 }
 
 .item .price {
@@ -1747,7 +1878,7 @@ dialog::backdrop {
 
 dialog > * + *,
 dialog section > * + *,
-:is(#daily-body, #pack-body, #page) > * + * {
+:is(#daily-body, #pack-body, #page, #hero-more) > * + * {
   margin-top: 12px;
 }
 
@@ -1775,7 +1906,7 @@ dialog .big {
   width: 100%;
 }
 
-:is(#daily-body, #pack-body, #page) > h3 {
+:is(#daily-body, #pack-body, #page, #hero-more) > h3 {
   margin-top: 20px;
 }
 
@@ -1850,6 +1981,61 @@ dialog dl:not(.numbers) dt {
   text-transform: uppercase;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.skins label {
+  padding-block: 7px;
+}
+
+.skins small {
+  display: block;
+  line-height: 1.1;
+}
+
+#hero-more:empty {
+  display: none;
+}
+
+.trials {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.trials button {
+  flex-direction: column;
+  align-self: center;
+  gap: 0;
+  padding-inline: 12px;
+  line-height: 1.15;
+  background: linear-gradient(#e23e4c, #a11c33);
+}
+
+.trials button small {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.trials button small .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.trials .best {
+  color: var(--amber);
+}
+
+.trials .best .icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.trials .did {
+  color: var(--good);
 }
 
 .today {
@@ -1949,7 +2135,7 @@ dialog dl:not(.numbers) dt {
   flex-direction: column;
 }
 
-#tabs {
+.tabs {
   display: flex;
   gap: 2px;
   margin: 0 -16px;
@@ -1959,7 +2145,7 @@ dialog dl:not(.numbers) dt {
   border-bottom: 1px solid var(--line);
 }
 
-#tabs button {
+.tabs button {
   position: relative;
   flex: 1 0 auto;
   padding: 0 11px;
@@ -1969,18 +2155,18 @@ dialog dl:not(.numbers) dt {
   color: var(--soft);
 }
 
-#tabs [aria-selected="true"] {
+.tabs [aria-selected="true"] {
   color: var(--bone);
 }
 
-#tabs [aria-selected="true"]::after {
+.tabs [aria-selected="true"]::after {
   content: "";
   position: absolute;
   inset: auto 8px 0;
   border-bottom: 3px solid var(--vein);
 }
 
-#tabs button:focus-visible {
+.tabs button:focus-visible {
   outline-offset: -3px;
 }
 
@@ -2300,7 +2486,7 @@ details[open] > summary .way {
     padding-block: 6px;
   }
 
-  #about {
+  html:not(.played) #about {
     display: none;
   }
 

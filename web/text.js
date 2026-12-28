@@ -7,12 +7,15 @@ const maps = {};
 
 export function setCatalog(c) {
   cat = c;
-  for (const k of ["heroes", "gifts", "relics", "foes", "spirits"]) maps[k] = new Map(c[k].map((x) => [x.id, x]));
+  for (const k of ["heroes", "gifts", "relics", "foes", "spirits", "arts", "omens", "goals"]) maps[k] = new Map((c[k] ?? []).map((x) => [x.id, x]));
 }
 export const hero = (id) => maps.heroes.get(id);
 export const gift = (id) => maps.gifts.get(id);
 export const relic = (id) => maps.relics.get(id);
 export const foe = (id) => maps.foes.get(id);
+export const art = (id) => maps.arts.get(id);
+export const omen = (id) => maps.omens.get(id);
+export const goal = (id) => maps.goals.get(id);
 export const spirit = (id) => maps.spirits.get(id);
 
 export const RARITY = ["Common", "Rare", "Epic"];
@@ -54,15 +57,33 @@ export function needs(g) {
   return "";
 }
 
-/** What each stage does. The catalogue's own words, where it has them. */
-const STAGE_TEXT = [
-  "The plain rules",
-  "Creatures are faster",
-  "One more creature comes in every wave, and stones fall from above",
-  "Creatures hit harder, and elites come more often",
-  "Antibodies come for you in every room",
-];
-export const stageText = (n) => cat.stage_texts?.[n] ?? STAGE_TEXT[n];
+/** What each stage does. */
+export const stageText = (n) => cat.stage_texts[n];
+
+/** The arts of a hero, and which forms can learn one when not all can. */
+export const artsOf = (kind) => cat.arts.filter((a) => a.hero === kind);
+export function artForms(a) {
+  const names = hero(a.hero).forms.map((f) => f.name).filter((_, i) => a.forms & (1 << i));
+  return names.length < 3 ? `For ${names.join(" and ")}` : "";
+}
+
+/** For each omen, which parts of its text give (+), take (-) or do neither (=), in their order. */
+const SIGNS = {
+  ClosedDoors: "-+", PackedChests: "-+", HalfAwake: "-+", TwoVoices: "-+", GlassBones: "+-", ShallowSleep: "-+", Crowds: "-+",
+  Giants: "+-", DryWounds: "-+", QuickBlood: "+-", IdleHands: "+-", BareHands: "+-", LoudHearts: "+-", NoRest: "-+",
+  HeavyPockets: "+-", ThinShells: "+-", ThickShells: "-+", ManyTasks: "=+-", UneasyGround: "-+-", OwnWay: "+-",
+};
+/** The text of an omen in parts: [sign, text]. In one part without a sign when it reads differently than expected. */
+export function omenParts(o) {
+  const signs = SIGNS[o.id] ?? "";
+  const big = (s) => s[0].toUpperCase() + s.slice(1);
+  for (const cut of [/\. /, /\. |, and /, /,? and /]) {
+    const parts = o.text.split(cut);
+    if (parts.length === signs.length) return parts.map((p, i) => [signs[i], stop(big(p))]);
+  }
+  return [["=", stop(o.text)]];
+}
+
 
 export const ROOMS = { fight: "Fight", elite: "Elite", rest: "Rest", shop: "Merchant", event: "Event", boss: "Boss" };
 
@@ -78,6 +99,8 @@ export function reward(m) {
       return "More health";
     case "improve":
       return "Improve a gift";
+    case "art":
+      return "Art";
   }
   return "";
 }
@@ -98,6 +121,9 @@ export function numbers(kind, form) {
     ["Skill ready", `every ${tidy(f.skill)} seconds`],
   ];
 }
+
+/** How a run in the history ended. */
+export const HOW = { stopped: "Stopped the heart", sang: "Sang to the heart", fell: "Fell", left: "Turned back" };
 
 export const stop = (s) => (/[.!?]$/.test(s) ? s : s + ".");
 

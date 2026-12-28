@@ -6,7 +6,7 @@ import { AUTO, ULT, controls } from "./controls.js";
 import { cleanCode } from "./lobby.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
-import { choice, drawChoice, refresh, setupMenu } from "./menu.js";
+import { drawChoice, refresh, setupMenu, showHero, startTrial } from "./menu.js";
 import { backToRoom, enter, leaveRoom, setupRoom } from "./room.js";
 import { drawNumbers, drawRun, resetRun, resize, toast } from "./run.js";
 import { offerKey, offerOpen } from "./offer.js";
@@ -15,7 +15,7 @@ import { drawEnd } from "./end.js";
 import { setupBook } from "./book.js";
 import { app, order, post } from "./app.js";
 
-const QUALITY = "heart-of-the-titan/quality";
+const QUALITY = "heart-of-the-titan/quality-chosen";
 const url = new URLSearchParams(location.search);
 
 // ---- screens ----
@@ -29,7 +29,7 @@ app.show = (name) => {
 
 app.menu = () => {
   app.show("menu");
-  order({ t: "menu", hero: choice().kind, form: choice().form });
+  showHero();
   drawChoice();
 };
 
@@ -45,13 +45,15 @@ let run = null;
 let ending = 0;
 let paid = null;
 
-/** `r` has id, mode, setup, me, leader, people, and `back` after a reload among friends. */
+/** `r` has id, mode, setup, me, leader, people, `trial` for a trial, and `back` after a reload among friends. */
 app.begin = (r) => {
   closeDialogs();
   const p = r.setup.picks[r.me];
   run = r;
-  keep.freshSave();
-  keep.startRun({ id: r.id, mode: r.mode, code: r.code, me: r.me, hero: p.kind, form: p.form, depth: r.setup.depth, day: r.day });
+  keep.startRun({ id: r.id, mode: r.mode, code: r.code, me: r.me, hero: p.kind, form: p.form, depth: r.setup.depth, day: r.day, trial: r.trial });
+  // What this phone still knows of the run helps when nobody else has more of it.
+  const saved = r.back && keep.savedRun();
+  if (saved) app.game.remember(saved.bytes);
   order({ t: "play", setup: r.setup, me: r.me, people: r.people, leader: r.leader, back: !!r.back });
   enterRun();
 };
@@ -66,7 +68,7 @@ app.resume = () => {
     return toast("echo", "The saved run could not be opened", `It paid ${plural(r?.echoes ?? 0, "echo", "echoes")}.`);
   }
   run = { ...r, resumed: true };
-  keep.freshSave(saved.tick);
+  keep.resumeRun(saved.tick);
   enterRun();
 };
 
@@ -87,7 +89,7 @@ app.finish = (gaveUp) => {
   closeDialogs();
   drawEnd(hud, paid, { gaveUp, practice: run.mode === "daily" && !paid?.scored });
   if (gaveUp && app.lobby) leaveRoom();
-  if (gaveUp) order({ t: "menu", hero: choice().kind, form: choice().form });
+  if (gaveUp) showHero();
   app.show("end");
   awake?.release();
   $("again").focus({ preventScroll: true });
@@ -118,7 +120,7 @@ function runFrame(now) {
   }
   if (ending) return void (now > ending && app.finish(false));
   if (now > saveAt && hud.phase !== "fight") {
-    saveAt = now + 4000;
+    saveAt = now + (hud.tick < 20 ? 300 : 4000);
     keep.saveRun(app.game, hud);
   }
 }
@@ -131,7 +133,10 @@ function saveNow() {
 
 let awake;
 async function stayAwake() {
-  awake = await navigator.wakeLock?.request("screen").catch(() => undefined);
+  const lock = await navigator.wakeLock?.request("screen").catch(() => undefined);
+  if (app.view !== "hud") return void lock?.release();
+  awake?.release();
+  awake = lock;
 }
 
 const thumb = controls($("touch"), $("stick"), (m) => {
@@ -166,12 +171,19 @@ $("stop-here").addEventListener("click", () => app.finish(true));
 $("again").addEventListener("click", () => {
   if (app.lobby) return backToRoom();
   app.menu();
-  if (run.mode === "daily") $("daily").click();
+  if (run.mode === "trial") startTrial(run.trial);
+  else if (run.mode === "daily") $("daily").click();
   else $("play").click();
 });
 $("done").addEventListener("click", () => {
   if (app.lobby) leaveRoom();
   app.menu();
+});
+
+// Keys and thumbs that are let go while another window is in front are never heard of.
+addEventListener("blur", () => {
+  thumb.stop();
+  thumb.push();
 });
 
 document.addEventListener("pointerup", () => sound.wake());
@@ -231,31 +243,48 @@ addEventListener("pagehide", () => {
 // A page brought back from the browser's memory has lost its connections.
 addEventListener("pageshow", (e) => e.persisted && app.lobby && location.reload());
 
+// A link to a room opened in the tab the game is already in.
+addEventListener("hashchange", () => {
+  const code = cleanCode(location.hash);
+  if (!app.game || code.length !== 5 || code === app.lobby?.code) return;
+  saveNow();
+  closeDialogs();
+  enter(code, false);
+});
+
+// The browser can take the picture away, for example when memory is short. Only a new page gets it back.
+$("game").addEventListener("webglcontextlost", () => {
+  saveNow();
+  if (app.view === "hud" && !hud?.replaying) order({ t: "pause", on: true });
+  $("broken").firstElementChild.textContent = `The browser has closed the picture. A new page brings it back${app.view === "hud" ? ", and the run is saved" : ""}.`;
+  $("broken").hidden = false;
+});
+$("reload").addEventListener("click", () => location.reload());
+
 // ---- picture quality ----
 
 const RATIOS = [1, 1.5, 2];
-const asked = url.get("quality") ?? box.get(QUALITY + "-chosen");
-let quality = Number(asked ?? box.get(QUALITY) ?? 2);
+const asked = url.get("quality") ?? box.get(QUALITY);
+let quality = Number(asked ?? 2);
 let fixed = asked !== null;
 let slow = 0;
 function setQuality(q) {
   quality = q;
   order({ t: "look", quality: q, ratio: Math.min(devicePixelRatio, RATIOS[q]) });
 }
-/** Steps down when frames take too long for a few seconds. */
+/** Steps down when frames take too long for a few seconds. Lasts until the page is loaded again. */
 function watchSpeed(ms) {
   if (fixed || quality === 0 || document.hidden) return;
   slow = ms > 21 ? slow + 1 : 0;
   if (slow < 40) return;
   slow = 0;
   setQuality(quality - 1);
-  box.set(QUALITY, quality);
 }
 $("picture").value = fixed ? String(quality) : "auto";
 $("picture").addEventListener("change", (e) => {
   fixed = e.target.value !== "auto";
-  if (fixed) box.set(QUALITY + "-chosen", e.target.value);
-  else box.remove(QUALITY + "-chosen");
+  if (fixed) box.set(QUALITY, e.target.value);
+  else box.remove(QUALITY);
   setQuality(fixed ? +e.target.value : 2);
 });
 

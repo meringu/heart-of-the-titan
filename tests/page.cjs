@@ -1,10 +1,11 @@
-// Checks the page around the game with a stand-in for the game: node tests/page.cjs [folder for pictures]. Needs Playwright.
+// Checks the page around the game with a stand-in for the game: node tests/page.cjs. Needs Playwright.
+// With a folder and part of a name it takes pictures of those screens. With - in place of the folder it runs the checks of that name.
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path"), assert = require("assert");
 const mock = require("./mock.cjs");
 const pictures = process.argv[2];
 const only = process.argv[3];
-if (pictures) fs.mkdirSync(pictures, { recursive: true });
+if (pictures && pictures !== "-") fs.mkdirSync(pictures, { recursive: true });
 const root = path.join(__dirname, "..");
 const TYPES = { js: "text/javascript", html: "text/html", css: "text/css", svg: "image/svg+xml", woff2: "font/woff2" };
 const server = http.createServer((q, s) => {
@@ -101,6 +102,15 @@ async function page(size, stored, still = true) {
   await p.waitForFunction(() => document.getElementById("loading").hidden);
   return p;
 }
+/** One more page in a context, which shares its storage and can talk to the others. */
+async function tab(c, url) {
+  const p = await c.newPage();
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.addInitScript({ content: mock.script() });
+  await p.goto(url);
+  await p.waitForFunction(() => document.getElementById("loading").hidden);
+  return p;
+}
 const progress = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("heart-of-the-titan/progress")));
 
 const RUN = { id: "solo-1", mode: "solo", me: 0, hero: "Ember", form: 1, depth: 3, world: 1, step: 2, rooms: 9, echoes: 36, memories: 0, found: [], feats: [] };
@@ -126,7 +136,7 @@ function faults(touch) {
     // Text wider than what holds it.
     if (text && css.overflowX !== "auto" && e.scrollWidth > e.clientWidth + 1 && css.display !== "inline") out.push(`${name(e)} is cut off: ${e.scrollWidth} in ${e.clientWidth}`);
     if (text && !["auto", "scroll"].includes(css.overflowY) && css.display !== "inline" && e.scrollHeight > e.clientHeight + 6 && css.overflowY === "hidden") out.push(`${name(e)} is cut off below`);
-    const inScroller = e.parentElement.closest("#tabs, .table");
+    const inScroller = e.parentElement.closest(".tabs, .table");
     if (text && !inScroller && (r.left < -1 || r.right > innerWidth + 1)) out.push(`${name(e)} leaves the screen sideways: ${Math.round(r.left)} to ${Math.round(r.right)}`);
     let held = e.parentElement;
     while (held && !["auto", "scroll"].includes(getComputedStyle(held).overflowY)) held = held.parentElement;
@@ -360,7 +370,9 @@ async function daily() {
   };
   await p.tap("#daily");
   await go();
-  assert.deepEqual(await p.evaluate(() => mock.setup), JSON.parse(await p.evaluate(() => window.wasmBindings.daily(Math.floor(Date.now() / 86_400_000)))), "the setup is used as it is");
+  const asked = JSON.parse(await p.evaluate(() => window.wasmBindings.daily(Math.floor(Date.now() / 86_400_000))));
+  asked.picks[0].skin = 0;
+  assert.deepEqual(await p.evaluate(() => mock.setup), asked, "the setup is used as it is");
   await p.evaluate((o) => mock.set({ ...o, phase: "lost", tally: { score: 900 } }), FIGHT);
   await p.waitForFunction(() => !document.getElementById("end").hidden);
   const day = Math.floor(Date.now() / 86_400_000);
@@ -376,21 +388,227 @@ async function daily() {
   console.log("the daily run is scored once");
 }
 
-async function friends() {
+/** The table of a room, with phones that vanish, come back and disagree. No connections are needed for this. */
+async function tables() {
+  const p = await page(PHONE, { progress: PLAYED });
+  const wrong = await p.evaluate(async () => {
+    const { Lobby, isTable } = await import("/web/lobby.js");
+    const out = [];
+    const check = (ok, what) => ok || out.push(what);
+    const pick = (kind) => ({ kind, form: 0, talents: Array(12).fill(0), skill: 2, skin: 0 });
+    const plan = { depth: 0, bots: [], song: false };
+    const net = new Map();
+    const queue = [];
+    const run = () => {
+      while (queue.length) {
+        const [from, to, m] = queue.shift();
+        if (net.get(to)?.known.has(from)) net.get(to).lobby.hear(structuredClone(m), from);
+      }
+    };
+    const phone = (id, token, hosting) => {
+      const l = new Lobby();
+      Object.assign(l, { token, hosting, plan, me: { token, pick: pick("Gale"), version: "" }, peers: new Map(), began: [], calls: [] });
+      l.table = { seats: [null, null, null], host: null, plan, match: null };
+      if (hosting) (l.table.host = token), (l.table.seats[0] = { token, pick: pick("Ember") });
+      l.events = { table() {}, start: (r) => l.began.push(r), left: (n) => l.calls.push("left " + n), joined: (n) => l.calls.push("joined " + n) };
+      l.room = { leave() {} };
+      l.sendTalk = (m, to) => [...net.get(id).known].filter((x) => !to || x === to).forEach((x) => queue.push([id, x, structuredClone(m)]));
+      net.set(id, { lobby: l, known: new Set() });
+      return l;
+    };
+    const meet = (a, b) => {
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const { lobby, known } = net.get(x);
+        known.add(y);
+        lobby.sendTalk({ hello: lobby.me }, y);
+        if (lobby.hosting) lobby.sendTalk({ table: lobby.table }, y);
+      }
+      run();
+    };
+
+    // The host's tab dies and is opened again before anyone notices.
+    let a = phone("a1", "ta", true);
+    const g = phone("b1", "tb", false);
+    meet("a1", "b1");
+    a.start();
+    run();
+    check(g.began.length === 1 && g.slot() === 1, "the guest is in the run");
+    net.delete("a1");
+    a = phone("a2", "ta", false);
+    meet("a2", "b1");
+    check(g.hosting && !a.hosting, "the guest decides now");
+    check(a.began.length === 1 && a.began[0].back && a.slot() === 0, "the reopened host is back in its seat");
+    check(g.calls.join() === "left 0,joined 0", "the guest's game hears of both: " + g.calls);
+    check(g.peerAt(0) === "a2", "messages go to the new connection");
+
+    // Someone waits at a full room, and gets the first seat that is free after the run.
+    const c = phone("c1", "tc", false);
+    const d = phone("d1", "td", false);
+    for (const x of ["a2", "b1"]) meet(x, "c1"), meet(x, "d1");
+    meet("c1", "d1");
+    check(c.slot() < 0 && d.slot() < 0 && !c.began.length, "newcomers wait while a run is on");
+    g.again();
+    run();
+    check([c, d].filter((x) => x.slot() === 2).length === 1, "one of them gets the third seat");
+    const waits = c.slot() < 0 ? c : d;
+    const gone = waits === c ? "d1" : "c1";
+    net.delete(gone);
+    for (const { lobby } of [...net.values()]) if (lobby.peers.has(gone)) lobby.gone(gone);
+    run();
+    check(waits.slot() === 2, "the other gets it when it is free again");
+
+    // Everyone with a seat goes: whoever waited begins a new table, with a seat.
+    net.clear();
+    const h1 = phone("h1", "ha", true);
+    const w = phone("w1", "wa", false);
+    h1.table.seats = ["ha", "x", "y"].map((token) => ({ token, pick: pick("Ember") }));
+    h1.table.match = { setup: { seed: 5, picks: [pick("Ember"), pick("Ember"), pick("Ember")], depth: 0, song: false }, people: [true, true, true], leader: 0 };
+    meet("h1", "w1");
+    check(w.slot() < 0 && w.table.host === "ha", "the room is full");
+    w.gone("h1");
+    check(w.hosting && w.slot() === 0 && !w.table.match, "a new table begins");
+    w.start();
+    check(w.began.length === 1, "and a run can start at it");
+    w.table.seats = [null, null, null];
+    w.start();
+    check(w.began.length === 1, "without a seat nothing starts");
+
+    // A slow reload makes a second table. The one with the run counts, whatever the tokens are.
+    for (const [mine, theirs] of [["a", "z"], ["z", "a"]]) {
+      net.clear();
+      const host = phone("h", theirs, true);
+      host.table.seats[1] = { token: mine, pick: pick("Gale") };
+      host.connected = () => true;
+      host.start();
+      delete host.connected;
+      const late = phone("l", mine, true);
+      meet("h", "l");
+      check(host.hosting && !late.hosting, "the run's host stays");
+      check(late.began.length === 1 && late.began[0].back && late.slot() === 1, "the late phone goes back into the run");
+      check(host.table.match && host.began.length === 1, "the run is still on");
+    }
+
+    // Tables that no phone would send.
+    const good = { seats: [{ token: "a", pick: pick("Ember") }, null, null], host: "a", plan, match: { setup: { seed: 1, picks: [pick("Ember"), null, null], depth: 0, song: false }, people: [true, false, false], leader: 0 } };
+    check(isTable(good) && isTable({ ...good, match: null }), "a good table is fine");
+    const bad = [null, 3, {}, { ...good, seats: [null] }, { ...good, seats: [{ token: "a", pick: { kind: "X" } }, null, null] }, { ...good, plan: null }, { ...good, plan: { ...plan, bots: ["X"] } },
+      ...[{ leader: 3 }, { leader: 1 }, { people: [true] }, { setup: null }, { setup: { ...good.match.setup, picks: [] } }, { setup: { ...good.match.setup, seed: -1 } }, { setup: { ...good.match.setup, depth: 99 } },
+        { setup: { ...good.match.setup, picks: [{ ...pick("Ember"), talents: [1, 2] }, null, null] } }].map((x) => ({ ...good, match: { ...good.match, ...x } }))];
+    bad.forEach((t, i) => check(!isTable(t), "a bad table counts: " + i));
+    return out;
+  });
+  assert.deepEqual(wrong, []);
+  await p.context().close();
+
+  // The same through real pages: no goodbye from the host.
   const c = await b.at.newContext({ viewport: { width: 390, height: 844 } });
-  const open = async (url) => {
-    const p = await c.newPage();
-    p.on("pageerror", (e) => errors.push(e.message));
-    await p.addInitScript({ content: mock.script() });
-    await p.goto(url);
-    await p.waitForFunction(() => document.getElementById("loading").hidden);
-    return p;
-  };
-  const host = await open(`http://localhost:${server.address().port}/?net=local`);
+  const home = `http://localhost:${server.address().port}/?net=local`;
+  const host = await tab(c, home);
   await host.click("#friends");
   await host.click("#host");
   await host.waitForFunction(() => document.querySelector("#seats li:not(.empty)"));
-  const guest = await open(host.url());
+  // A link opened in a tab that shows the game already.
+  const guest = await tab(c, home);
+  await guest.evaluate((hash) => (location.hash = hash), new URL(host.url()).hash);
+  await guest.waitForFunction(() => document.querySelector("#net-status").textContent.includes("2 phones"));
+  await host.click("#start");
+  await guest.waitForFunction(() => !document.getElementById("hud").hidden);
+  await host.evaluate((o) => mock.set({ ...o, tick: 700 }), CLEAR);
+  await host.waitForFunction(() => localStorage.getItem("heart-of-the-titan/run"));
+  await host.evaluate(() => {
+    const say = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (m) {
+      if (!m.bye) say.call(this, m);
+    };
+  });
+  await host.reload();
+  await host.waitForFunction(() => window.mock.last("play")?.back === true);
+  assert(await host.evaluate(() => mock.remembered > 0), "the game gets the saved run before it goes back");
+  await guest.waitForFunction(() => mock.orders.some((o) => o.t === "left" && o.slot === 0) && mock.orders.some((o) => o.t === "joined" && o.slot === 0));
+
+  // Leaving while the room is still opening.
+  await guest.goto(home + "&again");
+  await guest.waitForFunction(() => document.getElementById("loading").hidden);
+  await guest.evaluate((code) => {
+    document.getElementById("join-code").value = code;
+    document.getElementById("join").requestSubmit();
+    document.getElementById("leave").click();
+  }, new URL(host.url()).hash.slice(1));
+  await guest.waitForTimeout(600);
+  assert(await guest.evaluate(() => !document.getElementById("menu").hidden && !mock.last("play")), "a room left early stays closed");
+  await c.close();
+  console.log("rooms survive lost connections");
+}
+
+/** What the browser does to a page, and two tabs with one storage. */
+async function browser() {
+  const c = await b.at.newContext({ viewport: { width: 1280, height: 800 } });
+  const home = `http://localhost:${server.address().port}/?net=local`;
+  const p = await tab(c, home);
+  await p.click("#play");
+  await p.evaluate((o) => mock.set({ ...o, tick: 900, tally: { echoes: 30, feats: [] } }), CLEAR);
+  await p.waitForTimeout(200);
+  await p.keyboard.down("KeyW");
+  assert.equal(await p.evaluate(() => mock.last("input").my), 1);
+  await p.evaluate(() => dispatchEvent(new Event("blur")));
+  assert.equal(await p.evaluate(() => mock.last("input").my), 0, "a key that is held when the window loses the focus lets go");
+  await p.keyboard.up("KeyW");
+
+  await p.waitForFunction(() => localStorage.getItem("heart-of-the-titan/run"));
+
+  // Two tabs with a run each.
+  const q = await tab(c, home);
+  assert(await q.isVisible("#resume"));
+  await q.click("#play");
+  await q.click("#ask-yes");
+  await q.waitForFunction(() => !document.getElementById("hud").hidden);
+  assert.equal((await progress(q)).echoes, 30, "the other tab's run is paid when a new one begins");
+  await q.evaluate((o) => mock.set({ ...o, tick: 500, tally: { echoes: 7, feats: [] } }), CLEAR);
+  await p.evaluate(() => mock.set({ tick: 5000, rooms: 12, tally: { echoes: 99 } }));
+  await q.waitForTimeout(150);
+  const other = (await progress(q)).run.id;
+  await p.evaluate(() => mock.set({ phase: "lost" }));
+  await p.waitForTimeout(150);
+  let k = await progress(q);
+  assert.deepEqual([k.echoes, k.run.id, k.run.echoes], [30, other, 7], "a run is only paid as itself");
+  assert.equal(await q.evaluate(() => JSON.parse(localStorage.getItem("heart-of-the-titan/run")).id), other, "and only saved as itself");
+  await p.close();
+
+  // Going back to an earlier point of the run takes nothing away.
+  await q.evaluate(() => mock.set({ tick: 200, rooms: 3, tally: { echoes: 2 } }));
+  await q.waitForTimeout(150);
+  await q.evaluate(() => dispatchEvent(new Event("pagehide")));
+  k = await progress(q);
+  assert.deepEqual([k.run.echoes, k.run.rooms], [7, 9]);
+  assert((await q.evaluate(() => JSON.parse(localStorage.getItem("heart-of-the-titan/run")).tick)) >= 500, "the longer save stays");
+
+  // The picture is lost.
+  await q.evaluate(() => document.getElementById("game").dispatchEvent(new Event("webglcontextlost")));
+  assert(await q.isVisible("#reload"));
+  assert(await q.evaluate(() => mock.hud.paused));
+  await q.close();
+
+  // Storage that can be read but takes nothing new.
+  await c.addInitScript(() => (Storage.prototype.setItem = () => { throw new Error("full"); }));
+  const full = await tab(c, home);
+  const has = +(await full.textContent("#menu .echoes")).trim();
+  await full.click("#talents");
+  await full.locator("#talent-list button:enabled").first().click();
+  assert(+(await full.textContent("#menu .echoes")).trim() < has, "echoes are spent");
+  await full.keyboard.press("Escape");
+  await full.click("#talents");
+  assert.equal(await full.evaluate(() => document.querySelectorAll("#talent-list .pips .on").length), 1, "and what they bought stays while the page is open");
+  await c.close();
+  console.log("the page copes with the browser");
+}
+
+async function friends() {
+  const c = await b.at.newContext({ viewport: { width: 390, height: 844 } });
+  const host = await tab(c, `http://localhost:${server.address().port}/?net=local`);
+  await host.click("#friends");
+  await host.click("#host");
+  await host.waitForFunction(() => document.querySelector("#seats li:not(.empty)"));
+  const guest = await tab(c, host.url());
   await guest.waitForFunction(() => document.querySelector("#net-status").textContent.includes("2 phones"));
   await guest.locator("#room-heroes input[value=Gale]").check({ force: true });
   await host.waitForFunction(() => document.getElementById("seats").textContent.includes("Gale"));
@@ -440,8 +658,9 @@ async function friends() {
 
 (async () => {
   b.at = await chromium.launch();
-  if (pictures) await screens();
-  else for (const check of [thumbs, keys, paying, buying, daily, friends, screens]) await check();
+  if (pictures === "-") for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends].filter((f) => f.name.match(only ?? ""))) await check();
+  else if (pictures) await screens();
+  else for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends, screens]) await check();
   assert.deepEqual([...new Set(errors)], [], "errors in the page");
   process.exit(0);
 })().catch((e) => (console.error(e.message ?? e, [...new Set(errors)]), process.exit(1)));

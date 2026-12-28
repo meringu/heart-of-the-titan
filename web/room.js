@@ -5,19 +5,23 @@ import { cat, hero } from "./text.js";
 import { Lobby, cleanCode, newCode } from "./lobby.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
-import { choice, drawChoice, myPick, plan } from "./menu.js";
+import { choice, drawChoice, myPick, plan, showHero } from "./menu.js";
 import { app, order, post } from "./app.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** Counts the rooms that were entered or left, so a room that opens too late can tell. */
+let visit = 0;
+
 export async function enter(code, hosting) {
+  const now = ++visit;
   for (const id of ["friends-dialog"]) $(id).close();
   app.lobby?.leave();
   app.lobby = null;
   $("code").textContent = code;
   $("invite-title").textContent = `Room ${code}`;
   app.show("room");
-  order({ t: "menu", hero: choice().kind, form: choice().form });
+  showHero();
   history.replaceState(null, "", location.pathname + location.search + "#" + code);
   const link = location.href;
   drawRoom();
@@ -25,7 +29,7 @@ export async function enter(code, hosting) {
   let mine;
   try {
     const pick = keep.heroOpen(choice().kind) && keep.formOpen(choice().kind, choice().form) ? myPick() : { ...myPick(), kind: "Ember", form: 0 };
-    mine = app.lobby = await Lobby.open(code, hosting, pick, plan(), {
+    mine = await Lobby.open(code, hosting, pick, plan(), {
       table: drawRoom,
       start: (m) => {
         sound.play("enter", 0.6);
@@ -36,9 +40,12 @@ export async function enter(code, hosting) {
       joined: (slot) => app.view === "hud" && (order({ t: "joined", slot }), post()),
     });
   } catch (e) {
+    if (now !== visit) return;
     console.error(e);
     return say("Could not connect. Check the internet connection and open the link again.");
   }
+  if (now !== visit) return mine.leave();
+  app.lobby = mine;
   drawRoom();
   import("./vendor/net.js").then(({ qrcode }) => {
     const qr = qrcode(0, "M");
@@ -51,11 +58,11 @@ export async function enter(code, hosting) {
   while (app.lobby === mine) {
     const others = mine.peers.size;
     const waited = Date.now() - since > 15_000;
-    let now = others ? `${plural(others + 1, "phone")} connected` : hosting || mine.hosting ? "Waiting for friends to join" : "Looking for the room";
-    if (!mine.room.relays()) now = waited ? "Still trying to reach the internet. Check the connection." : "Connecting";
-    else if (!others && !hosting && !mine.hosting && waited) now = "This room is still empty. Check the letters, keep the page open on your friend's phone, and try Wi-Fi if one of you is on mobile data.";
-    if (mine.otherVersion) now = "The phones have different versions of the game. Reload the page on all of them.";
-    say(now);
+    let text = others ? `${plural(others + 1, "phone")} connected` : hosting || mine.hosting ? "Waiting for friends to join" : "Looking for the room";
+    if (!mine.room.relays()) text = waited ? "Still trying to reach the internet. Check the connection." : "Connecting";
+    else if (!others && !hosting && !mine.hosting && waited) text = "This room is still empty. Check the letters, keep the page open on your friend's phone, and try Wi-Fi if one of you is on mobile data.";
+    if (mine.otherVersion) text = "The phones have different versions of the game. Reload the page on all of them.";
+    say(text);
     await wait(500);
   }
 }
@@ -94,6 +101,7 @@ export function drawRoom() {
 }
 
 export function leaveRoom() {
+  visit++;
   app.lobby?.leave();
   app.lobby = null;
   sessionStorage.removeItem("heart-of-the-titan/room");
@@ -104,7 +112,7 @@ export function leaveRoom() {
 export function backToRoom() {
   if (app.lobby.table.match) app.lobby.again();
   app.show("room");
-  order({ t: "menu", hero: choice().kind, form: choice().form });
+  showHero();
   drawChoice();
   drawRoom();
 }

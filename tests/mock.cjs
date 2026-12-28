@@ -7,11 +7,11 @@ function mock(catalog, still) {
   const nobody = { kind: "Ember", form: 0, empty: true, person: false, hp: 0, max: 100, shield: 0, down: true, helped: 0, choosing: false, kills: 0, falls: 0, damage: 0, taken: 0, healing: 0, best_hit: 0 };
   const base = () => ({
     playing: false, replaying: 0, phase: "", room: "", rooms: 0, world: 0, step: 0, wake: 0, stage: 0, depth: 0, beat: 0, pulse: 60, waves: 0, me: 0, heroes: [],
-    ult: 0, skill: 0, skill_seconds: 0, marrow: 0, rerolls: 0, gifts: [], relics: [], offer: null, boss: null, marks: [], leaving: 0,
+    ult: 0, skill: 0, skill_seconds: 0, marrow: 0, rerolls: 0, gifts: [], relics: [], arts: [], omen: null, task: null, offer: null, boss: null, marks: [], leaving: 0,
     tally: { fought: 0, kills: 0, elites: 0, nerves: 0, flawless: 0, memories: 0, ending: 0, echoes: 0, score: 0, feats: [], met: [] },
     news: [], sounds: [], numbers: [], waiting: false, lost: false, paused: false, leader: true, desyncs: 0, tick: 0, at: [0, 0], ms: 16, quality: 2,
   });
-  const card = (o) => ({ t: "gift", gift: null, rarity: 0, level: 0, value: 0, now: 0, replaces: null, relic: null, amount: 0, choice: null, price: 0, can: true, ...o });
+  const card = (o) => ({ t: "gift", gift: null, rarity: 0, level: 0, value: 0, now: 0, replaces: null, relic: null, art: null, omen: null, amount: 0, choice: null, price: 0, can: true, ...o });
   const first = { kind: "first", spirit: null, event: null, station: false, leave: false, reroll: false, cards: [
     card({ gift: "CinderAttack", value: 20 }), card({ gift: "StormAttack", rarity: 1, value: 49 }), card({ gift: "RotSkill", rarity: 2, value: 14 })] };
   const m = (window.mock = {
@@ -23,9 +23,10 @@ function mock(catalog, still) {
       Object.assign(m.hud.tally, tally);
     },
   });
+  const omens = { kind: "omen", spirit: null, event: null, station: false, leave: false, reroll: false, cards: [card({ t: "omen", omen: "GlassBones" }), card({ t: "omen", omen: "ManyTasks" })] };
   const play = (setup, me, people, leader) => {
     m.setup = setup;
-    m.hud = { ...base(), playing: true, phase: "begin", room: "fight", rooms: 1, me, leader: leader === me, depth: setup.depth, skill: 1, offer: structuredClone(first), marrow: setup.picks[me].talents[4] * 25 };
+    m.hud = { ...base(), playing: true, phase: "begin", room: "fight", rooms: 1, me, leader: leader === me, depth: setup.depth, skill: 1, omen: setup.omen ?? null, offer: m.omens && !setup.omen ? (leader === me ? omens : null) : structuredClone(first), marrow: setup.picks[me].talents[4] * 25 };
     m.hud.heroes = setup.picks.map((p, i) => {
       if (!p) return { ...nobody };
       const max = catalog.heroes.find((k) => k.id === p.kind).forms[p.form].health;
@@ -43,9 +44,11 @@ function mock(catalog, still) {
         const c = m.hud.offer.cards[o.pick - 1];
         if (c?.gift && o.pick < 9) m.hud.gifts.push({ id: c.gift, rarity: c.rarity, level: c.level, value: c.value });
         if (c?.relic) m.hud.relics.push(c.relic);
+        if (c?.art) m.hud.arts.push(c.art);
+        if (c?.omen) (m.hud.omen = c.omen), m.hud.news.push({ t: "omen", omen: c.omen });
         if (c?.gift || c?.relic) m.hud.news.push({ t: "took", hero: m.hud.me, gift: c.gift, relic: c.relic, improved: false });
-        m.hud.offer = null;
-        if (m.hud.phase === "begin") m.hud.phase = "fight";
+        m.hud.offer = c?.omen ? structuredClone(first) : null;
+        if (!c?.omen && m.hud.phase === "begin") m.hud.phase = "fight";
       }
       if (o.t === "input" && o.act & 3) (m.hud.skill = 0), (m.hud.skill_seconds = 4);
     },
@@ -71,6 +74,7 @@ function mock(catalog, still) {
         return false;
       }
     },
+    remember: (bytes) => (m.remembered = bytes.length),
     receive: (from, bytes) => m.received.push([from, ...bytes]),
     outbox: () => (m.out ? m.out.splice(0) : []),
   };

@@ -139,6 +139,12 @@
       <b></b>
       <div role="img"><i></i><i class="over"></i></div>
     </div>
+    <div id="task" hidden>
+      <b></b>
+      <div class="bar" role="img"><i></i></div>
+      <div id="lantern" role="img"><i></i></div>
+      <p role="status"></p>
+    </div>
     <div id="card" hidden>
       <small></small>
       <strong></strong>
@@ -178,6 +184,11 @@
 
   <div id="toasts" role="log" aria-live="polite"></div>
 
+  <div id="broken" role="alert" hidden>
+    <p></p>
+    <button id="reload" type="button">Load the page again</button>
+  </div>
+
   <section id="end" class="screen" aria-labelledby="end-title" hidden>
     <div class="grow"></div>
     <div class="panel">
@@ -195,6 +206,7 @@
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
     <div class="details"></div>
+    <div id="hero-more"></div>
   </dialog>
 
   <dialog id="setup-dialog" closedby="any" aria-labelledby="setup-title">
@@ -252,7 +264,8 @@
       <h2 id="daily-title">Daily run</h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <div id="daily-body"></div>
+    <div id="runs-tabs" class="tabs" role="tablist" aria-label="Runs"></div>
+    <div id="daily-body" role="tabpanel"></div>
   </dialog>
 
   <dialog id="talents-dialog" closedby="any" aria-labelledby="talents-title">
@@ -261,7 +274,7 @@
       <p class="purse"><b class="echoes"></b><span class="off">echoes</span></p>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p class="soft">Talents work for every hero you play, in every run but the daily one.</p>
+    <p class="soft">Talents work for every hero you play, in every run but the daily run and the trials.</p>
     <ul id="talent-list"></ul>
   </dialog>
 
@@ -270,7 +283,7 @@
       <h2 id="book-title">Book</h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <div id="tabs" role="tablist" aria-label="Book"></div>
+    <div id="tabs" class="tabs" role="tablist" aria-label="Book"></div>
     <div id="page" role="tabpanel" tabindex="0"></div>
   </dialog>
 
@@ -311,7 +324,9 @@
     </dl>
     <ul>
       <li>Shapes on the ground show where a hit will land. Walk out of them.</li>
-      <li>Each fight pays a gift, a relic, marrow or health. The doors say what comes next.</li>
+      <li>A run begins with an omen: one rule for the whole run, which gives something and takes something.</li>
+      <li>Each fight pays a gift, an art, a relic, marrow or health. The doors say what comes next. Some fights have a goal,
+        shown at the top.</li>
       <li>Time and noise wake the Titan. The heart at the top left shows how far it is. A fire or the merchant can calm it.</li>
       <li>Every run pays echoes, also a lost one. They buy heroes, forms and talents.</li>
     </ul>

@@ -1,10 +1,11 @@
 // The end of a run: how far it went, what it paid and what is new.
 import { $, clock, fill, h, number, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { ENDINGS, cat, hero, place, stop } from "./text.js";
+import { ENDINGS, cat, hero, omen, place, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 import { dailyShare } from "./menu.js";
+import { trial } from "./trials.js";
 import { app } from "./app.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -18,7 +19,10 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
   const feats = (paid?.feats ?? []).map((name) => cat.feats.find((f) => f.name === name)).filter(Boolean);
   const found = paid?.found ?? [];
   const heroes = hud.heroes.map((x, i) => [x, i]).filter(([x]) => !x.empty);
+  const prepared = trial(paid?.trial);
   const today = paid?.scored ? keep.progress().daily[paid.day] : null;
+
+  const skins = (paid?.skins ?? []).map((i) => cat.skins[i]);
 
   $("end").dataset.how = won ? (t.ending === 2 ? "sang" : "stopped") : "lost";
   fill(
@@ -32,6 +36,12 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
       h("dl.numbers", null,
         [["Rooms", hud.rooms], ["Time fighting", clock(t.fought)], ["Creatures", number.format(t.kills)], ["Elites", t.elites], ["Rooms unhurt", t.flawless], ["Depth", hud.depth]]
           .map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, String(b))))),
+      hud.omen ? h("div.item.omen", null, icon("omen"), h("div", null, h("b", null, `Omen: ${omen(hud.omen).name}`), h("p", null, stop(omen(hud.omen).text)))) : null,
+      prepared ? h("div.result", null, h("p", null, `Trial “${prepared.name}”. Points: `, h("b", null, number.format(t.score)))) : null,
+      paid?.finished
+        ? h("div.item.new", null, icon("check"), h("div", null, h("b", null, "Trial finished"), h("p", null, paid.next ? `“${paid.next}” is open now.` : `${keep.trialsDone()} trials are finished.`)), h("span.price", null, icon("echo"), `+${paid.finished}`))
+        : null,
+      ...skins.map((name) => h("div.item.new", null, icon("skin"), h("div", null, h("b", null, `New look: ${name}`), h("p", null, `For ${hero(paid.hero).name}, under Details in the menu.`)))),
       today || practice
         ? h("div.result", null,
             h("p", null, practice ? "Practice. Points: " : "Daily run. Points: ", h("b", null, number.format(t.score))),

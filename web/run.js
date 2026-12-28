@@ -1,7 +1,7 @@
 // What shows while a run is on: the Titan's heart, health, buttons, labels in the room, numbers, news and hints.
 import { $, changes, h, number } from "./util.js";
 import { icon } from "./icons.js";
-import { ROOMS, cat, foe, gift, hero, plain, relic, reward, stageText, stop } from "./text.js";
+import { ROOMS, art, cat, foe, gift, goal, hero, omen, plain, relic, reward, stageText, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 import { drawOffer, forgetOffer, offerOpen, wasMine } from "./offer.js";
@@ -22,7 +22,7 @@ export function resetRun() {
   hint = null;
   live.length = 0;
   for (const id of ["marks", "toasts", "friends-bars"]) $(id).replaceChildren();
-  for (const id of ["card", "memory", "notice", "boss"]) $(id).hidden = true;
+  for (const id of ["card", "memory", "notice", "boss", "task"]) $(id).hidden = true;
   toastsEnd = 0;
   $("hint").textContent = "";
   $("fade").classList.remove("on");
@@ -93,10 +93,11 @@ export function drawRun(hud, thumb) {
   button("ult", hud.ult, hud.ult >= 1 ? "" : `${Math.floor(hud.ult * 100)}%`, hud.ult >= 1);
   put("ult-full", hud.ult >= 1, (v) => v && sound.play("ready", 0.7));
   put("build", (hud.phase === "clear" || hud.phase === "begin") && !hud.offer, (v) => ($("build").hidden = !v));
-  put("gifts", hud.gifts.length + hud.relics.length, (v) => ($("build").lastElementChild.textContent = `Gifts ${v}`));
+  put("gifts", hud.gifts.length + hud.relics.length + (hud.arts?.length ?? 0), (v) => ($("build").lastElementChild.textContent = `Gifts ${v}`));
 
   drawFriends(hud);
   drawBoss(hud);
+  drawTask(hud, now);
   drawOffer(hud, thumb);
   put("choosing", offerOpen(), (v) => $("hud").classList.toggle("choosing", v));
   drawMarks(hud);
@@ -141,6 +142,46 @@ function drawBoss(hud) {
   put("boss-shield", Math.ceil(Math.min(b.shield, 1) * 100), (v) => (over.style.scale = `${v / 100} 1`));
 }
 
+/** What this room asks for, in the place where a boss's health would be. */
+function drawTask(hud, now) {
+  const t = hud.task?.fate === "open" && !hud.boss ? hud.task : null;
+  const [name, bar, , text] = $("task").children;
+  put("task", t?.goal ?? "", (id) => {
+    $("task").hidden = !id;
+    text.textContent = "";
+    if (!id) return;
+    $("task").className = id;
+    name.replaceChildren(icon(id), goal(id).name, h("span"));
+    // What to do, the first times a goal comes up.
+    const known = "goal " + id;
+    if (keep.progress().hints.includes(known)) return;
+    text.textContent = stop(goal(id).text);
+    since.goal = now + 12_000;
+    keep.change((p) => p.hints.push(known));
+  });
+  if (!t) return;
+  if (text.textContent && now > since.goal) text.textContent = "";
+  put("task-seconds", t.seconds ?? "", (v) => (name.lastElementChild.textContent = v === "" ? "" : `${v} s`));
+  put("task-part", Math.round(t.part * 100), (v) => {
+    bar.firstElementChild.style.scale = `${v / 100} 1`;
+    bar.ariaLabel = t.goal === "Quiet" ? `${v}% of the noise allowed` : `${v}% done`;
+    $("task").classList.toggle("near", t.goal === "Quiet" && v >= 75);
+  });
+  put("task-hp", typeof t.hp === "number" ? Math.ceil(t.hp * 100) : "", (v) => {
+    $("lantern").hidden = v === "";
+    if (v === "") return;
+    $("lantern").ariaLabel = `Lantern: ${v}% health`;
+    $("lantern").lastElementChild.style.scale = `${v / 100} 1`;
+  });
+}
+
+/** Among friends one of them chooses the omen first. */
+function omenChooser(hud) {
+  if (hud.phase !== "begin" || hud.omen || hud.offer) return "";
+  const x = hud.heroes.find((x, i) => i !== hud.me && !x.empty && x.choosing);
+  return x ? `${hero(x.kind).name} chooses the omen for this run` : "";
+}
+
 function drawNotice(hud) {
   const again = hud.replaying > 0;
   const text = hud.lost
@@ -149,7 +190,7 @@ function drawNotice(hud) {
       ? "Playing the run again up to where you left it"
       : hud.waiting
         ? "Waiting for the others"
-        : "";
+        : omenChooser(hud);
   put("notice", text, (v) => {
     $("notice").hidden = !v;
     $("notice").firstElementChild.textContent = v;
@@ -166,11 +207,13 @@ function drawNotice(hud) {
 
 const marks = new Map();
 const SIGNS = { fire: "rest", merchant: "shop", shrine: "event", nerve: "nerve" };
-const REWARDS = { relic: "relic", marrow: "marrow", life: "heart", improve: "improve" };
+const REWARDS = { art: "art", relic: "relic", marrow: "marrow", life: "heart", improve: "improve" };
 
 function markText(m, hud) {
   switch (m.t) {
     case "door":
+      if (m.hidden) return ["Hidden", ""];
+      if (m.goal && m.room === "fight") return [goal(m.goal).name, reward(m)];
       return m.room === "boss" ? [foe(m.foe)?.name ?? ROOMS.boss, reward(m)] : [ROOMS[m.room], reward(m)];
     case "fire":
       return ["Fire", ""];
@@ -200,16 +243,18 @@ function drawMarks(hud) {
     const away = m.x < 0 || m.x > 1 || m.y < 0 || m.y > 1;
     // A friend is labelled while they need help or are out of sight.
     if (friend && !friend.down && !away) continue;
+    // What a goal is about can be seen in the room, so its sign is only for finding it.
+    if (m.t === "goal" && !away) continue;
     const [a, b] = markText(m, hud);
     const same = `${m.t} ${m.hero ?? ""} ${a} ${b}`;
     const key = `${same} ${(counts[same] = (counts[same] ?? 0) + 1)}`;
     seen.add(key);
     let e = marks.get(key);
     if (!e) {
-      const sign = m.t === "door" ? (m.spirit ?? REWARDS[m.reward] ?? m.room) : friend ? friend.kind : SIGNS[m.t];
+      const sign = m.hidden ? "event" : m.t === "goal" ? (m.goal ?? hud.task?.goal) : m.t === "door" ? (m.spirit ?? REWARDS[m.reward] ?? m.room) : friend ? friend.kind : SIGNS[m.t];
       const tint = friend ? hero(friend.kind).color : m.spirit ? cat.spirits.find((s) => s.id === m.spirit).color : null;
       const box = h(`div.mark.${m.t}${m.room ? "." + m.room : ""}`, tint ? { "--tint": tint } : null,
-        h("i.held"), icon(sign), h("div", null, h("b", null, a), b ? h("small", null, b) : null), icon("down", "way"));
+        h("i.held"), icon(sign), a ? h("div", null, h("b", null, a), b ? h("small", null, b) : null) : null, icon("down", "way"));
       $("marks").append(box);
       e = { box, w: box.offsetWidth, h: box.offsetHeight };
       marks.set(key, e);
@@ -303,6 +348,14 @@ function titleCard(small, title, text) {
 function news(n, hud) {
   const who = (i) => hero(hud.heroes[i].kind).name;
   switch (n.t) {
+    case "goal": {
+      const g = goal(n.goal);
+      return toast(n.goal, n.reached ? "Goal reached" : "Goal missed", g ? `${g.name}.` : "", n.reached ? "good" : "bad");
+    }
+    case "omen":
+      return void (wasMine(n) || titleCard("Omen", omen(n.omen).name, stop(omen(n.omen).text)));
+    case "stolen":
+      return toast("marrow", `${n.amount} marrow stolen`, "", "bad");
     case "stage":
       if (n.calmed) return toast("calm", `Calmer: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "good");
       navigator.vibrate?.([60, 80, 60]);
@@ -334,11 +387,12 @@ function news(n, hud) {
 
 /** Tells what friends took and what came by chance. What this player just chose needs no news. */
 function took(n, hud, who) {
-  const what = n.gift ? gift(n.gift) : n.relic ? relic(n.relic) : null;
+  const what = n.gift ? gift(n.gift) : n.relic ? relic(n.relic) : n.art ? art(n.art) : null;
   if (!what) return;
-  const sign = n.relic ? "relic" : what.spirit;
+  const sign = n.relic ? "relic" : n.art ? "art" : what.spirit;
   if (n.hero !== hud.me) return void (hud.heroes[n.hero].person && toast(sign, `${who(n.hero)}: ${what.name}`));
   if (wasMine(n)) return;
+  if (n.art) return toast(sign, `Art: ${what.name}`, stop(plain(what.text, what.value)), "good");
   if (n.relic) return toast(sign, `Relic: ${what.name}`, stop(what.text), "good");
   const own = hud.gifts.find((g) => g.id === n.gift);
   toast(sign, `${n.improved ? "Improved" : "Gift"}: ${what.name}`, own ? stop(plain(what.text, own.value)) : "", "good");
@@ -363,7 +417,8 @@ function drawMemory(hud, now) {
 
 /** Name, text for a thumb, text for a keyboard, when to show it, and when it has done its work. */
 const HINTS = [
-  ["choose", "Choose a gift. It is yours until the run ends", "Choose a gift with a click or with 1, 2 and 3", (d) => d.offer && !d.offer.station, () => false],
+  ["omen", "Take the omen that suits you", "Take an omen with a click or with 1 and 2", (d) => d.offer?.kind === "omen", () => false],
+  ["choose", "Choose a gift. It is yours until the run ends", "Choose a gift with a click or with 1, 2 and 3", (d) => d.offer && d.offer.kind !== "omen" && !d.offer.station, () => false],
   ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", (d) => d.phase === "fight", () => since.walked > 1500],
   ["attack", "Let go to attack. You stand still while you do", "Stand still to attack the nearest creature", (d) => d.phase === "fight" && since.walked > 1500, (d) => d.heroes[d.me].damage > 150],
   ["skill", "Flick, or tap, for your skill", "Click for your skill, or press Space", (d) => d.phase === "fight" && d.heroes[d.me].damage > 150, (d) => d.skill < 1],
@@ -388,7 +443,7 @@ function drawHints(hud, thumb, now) {
     return;
   }
   const known = keep.progress().hints;
-  if (known.length >= HINTS.length || now < (since.rest ?? 0)) return;
+  if (now < (since.rest ?? 0)) return;
   const next = HINTS.find(([id, , , when]) => !known.includes(id) && when(hud));
   if (!next) return;
   hint = { of: next, least: now + 1800, until: now + 9000 };

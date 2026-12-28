@@ -166,6 +166,20 @@ const SOUNDS = {
     thud(84, 0.2, v * 0.6, 0.21);
     hiss("lowpass", 220, 80, 0.12, v * 0.35, 1, 0.21);
   },
+  // Ground and goals.
+  crack: (v) => [0, 0.07, 0.11].forEach((d, i) => (hiss("bandpass", 2600 - i * 500, 900, 0.05, v * 0.5, 2, d), tone("triangle", 240 - i * 40, 120, 0.06, v * 0.3, d))),
+  fall: (v) => (hiss("lowpass", 900, 90, 0.7, v * 0.7), thud(95, 0.6, v * 0.7, 0.05)),
+  wind: (v) => (hiss("bandpass", 320, 1100, 1.5, v * 0.55, 0.9), hiss("bandpass", 900, 400, 1.6, v * 0.25, 2, 0.4)),
+  tide: (v) => (hiss("lowpass", 240, 620, 1.1, v * 0.45), [0.1, 0.35, 0.6].forEach((d, i) => tone("sine", 210 + i * 60, 420 + i * 60, 0.09, v * 0.2, d))),
+  drum: (v) => (thud(92, 0.45, v), hiss("lowpass", 420, 90, 0.16, v * 0.6), thud(62, 0.5, v * 0.5, 0.06)),
+  goal: (v) => chord([392, 494, 587, 784], v * 0.28, 0.09, 1),
+  missed: (v) => chord([330, 294, 220], v * 0.26, 0.16, 0.7),
+  stolen: (v) => (tone("triangle", 1500, 700, 0.12, v * 0.25), tone("triangle", 1180, 520, 0.14, v * 0.22, 0.09)),
+  web: (v) => (hiss("bandpass", 3600, 1100, 0.16, v * 0.35, 3), tone("sine", 620, 240, 0.14, v * 0.18)),
+  splash: (v) => (hiss("lowpass", 2600, 380, 0.3, v * 0.5), tone("sine", 300, 640, 0.1, v * 0.22, 0.04)),
+  stone: (v) => (tone("triangle", 260, 130, 0.09, v * 0.5), hiss("bandpass", 1200, 500, 0.07, v * 0.4, 2)),
+  blast: (v) => (hiss("lowpass", 3000, 110, 0.5, v * 0.8), thud(140, 0.4, v * 0.8), tone("sawtooth", 180, 50, 0.2, v * 0.14)),
+  veil: (v) => hiss("bandpass", 1400, 3000, 0.35, v * 0.3, 1.5),
   // The page's own.
   button: (v) => tone("sine", 480, 640, 0.06, v * 0.18),
   buy: (v) => chord([392, 523, 784], v * 0.28, 0.06, 0.6),

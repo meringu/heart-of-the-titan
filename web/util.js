@@ -30,6 +30,37 @@ export function changes() {
   return put;
 }
 
+/** Tabs: a row of buttons, of which one shows what `draw(name)` puts into the page below. Returns how to turn to one. */
+export function tabs(row, page, draw) {
+  const turn = (name, focus) => {
+    for (const t of row.children) {
+      const on = t.textContent === name;
+      t.ariaSelected = String(on);
+      t.tabIndex = on ? 0 : -1;
+      if (on) {
+        t.scrollIntoView({ block: "nearest", inline: "center" });
+        if (focus) t.focus();
+      }
+    }
+    page.ariaLabel = name;
+    fill(page, draw(name));
+    page.scrollTop = 0;
+  };
+  row.addEventListener("keydown", (e) => {
+    const all = [...row.children];
+    const at = all.indexOf(document.activeElement);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    turn(all[(to + all.length) % all.length].textContent, true);
+  });
+  return (names, name = names[0]) => {
+    row.hidden = names.length < 2;
+    row.replaceChildren(...names.map((n) => h("button", { role: "tab", ariaSelected: "false", onclick: () => turn(n) }, n)));
+    turn(name);
+  };
+}
+
 /** Opens a dialog at its top. */
 export function open(id) {
   const d = $(id);
@@ -64,10 +95,12 @@ export async function share(button, data) {
 const memory = new Map();
 export const box = {
   get(key) {
+    // What could not be written is newer than what is stored.
+    if (memory.has(key)) return memory.get(key);
     try {
-      return localStorage.getItem(key) ?? memory.get(key) ?? null;
+      return localStorage.getItem(key);
     } catch {
-      return memory.get(key) ?? null;
+      return null;
     }
   },
   /** Returns whether it will still be there after the page closes. */
@@ -85,7 +118,9 @@ export const box = {
     memory.delete(key);
     try {
       localStorage.removeItem(key);
-    } catch {}
+    } catch {
+      memory.set(key, null);
+    }
   },
 };
 

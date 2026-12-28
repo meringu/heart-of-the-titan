@@ -1,13 +1,15 @@
 // What the hero is offered: cards at the bottom of the screen for rewards, a sheet for places in the room.
 import { $, fill, h, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { RARITY, cat, family, gift, placeName, relic, rich, spirit, stop } from "./text.js";
+import { RARITY, art, cat, family, gift, hero, omen, omenParts, placeName, relic, rich, spirit, stop } from "./text.js";
 import * as sound from "./sound.js";
 
 export const LEAVE = 14, REROLL = 15;
 /** Cards don't listen right after they come up, so a thumb that is still fighting can't choose. */
 const GUARD = 650, GUARD_NEXT = 350;
 const TITLES = {
+  omen: ["Choose an omen", "One rule for this whole run. It gives something and takes something"],
+  art: ["Learn an art", "It is yours until the run ends"],
   first: ["Choose your first gift", ""],
   relics: ["Choose a relic", "It stays until the run ends"],
   boss: ["Choose a relic", "The boss leaves one behind"],
@@ -35,7 +37,7 @@ export function forgetOffer() {
 
 /** Whether a piece of news is about the card this player just took. */
 export function wasMine(n) {
-  const id = n.gift ?? n.relic;
+  const id = n.gift ?? n.relic ?? n.art ?? n.omen;
   const at = chosen.indexOf(id);
   if (at < 0) return false;
   chosen.splice(at, 1);
@@ -49,7 +51,7 @@ function take(pick) {
   const card = now.cards[pick - 1];
   if (pick === LEAVE ? !now.leave : pick === REROLL ? !now.reroll : !card?.can) return;
   sent = shown.key;
-  if (card) chosen = [...chosen, card.gift ?? card.relic].filter(Boolean).slice(-3);
+  if (card) chosen = [...chosen, card.gift ?? card.relic ?? card.art ?? card.omen].filter(Boolean).slice(-3);
   push({ pick });
   sound.play(pick === LEAVE ? "marrow" : "button");
   $("offer").classList.add("taken");
@@ -98,6 +100,10 @@ function describe(c, hud) {
     }
     case "relic":
       return { sign: "relic", name: relic(c.relic).name, text: relic(c.relic).text, label: now.kind === "shop" ? "Relic" : "" };
+    case "art":
+      return { sign: "art", tint: hero(hud.heroes[hud.me].kind).color, name: art(c.art).name, text: rich(art(c.art).text, art(c.art).value), tags: ["Art", hero(hud.heroes[hud.me].kind).name] };
+    case "omen":
+      return { sign: "omen", tint: "#cdbcff", name: omen(c.omen).name, parts: omenParts(omen(c.omen)) };
     case "heal":
       return { sign: "heart", name: "Heal", text: rich("Heal {}% of your health", c.amount) };
     case "life":
@@ -130,7 +136,10 @@ function card(c, i, hud) {
         h("span.name", null, h("b", null, d.name),
           d.label ? h("span.rarity", null, d.label) : null,
           d.rarity === undefined ? null : h("span.rarity", null, h("span.gems", { ariaHidden: "true" }, [0, 1, 2].map((n) => h(n <= d.rarity ? "i.on" : "i"))), RARITY[d.rarity])),
-        h("span.text", null, d.text),
+        d.parts
+          ? h("span.parts", null, d.parts.map(([sign, text]) => (sign === "=" ? h("span", null, text)
+            : h(sign === "+" ? "span.gives" : "span.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text)))))
+          : h("span.text", null, d.text),
         d.note ? h("span.note", null, d.note) : null,
         d.tags ? h("span.tags", null, d.tags.filter(Boolean).join(" · ")) : null,
       ),

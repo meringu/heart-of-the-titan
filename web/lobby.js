@@ -3,7 +3,7 @@
 // Public Nostr relays introduce the phones to each other. After that they talk directly over WebRTC.
 // The phone that opened the room decides the table; if it leaves, the next one in the table does.
 
-import { VERSION } from "./keep.js";
+import { MOST_DEPTH, VERSION } from "./keep.js";
 import { botPick, newSeed } from "./menu.js";
 import { hero } from "./text.js";
 
@@ -28,7 +28,7 @@ function localRoom(code) {
   const handlers = {};
   let open = true;
   const meet = (id) => {
-    if (known.has(id)) return;
+    if (!open || known.has(id)) return;
     known.add(id);
     channel.postMessage({ from: me, to: id, hi: true });
     onJoin?.(id);
@@ -39,7 +39,7 @@ function localRoom(code) {
     if (m.bye) return known.delete(m.from) && onLeave?.(m.from);
     handlers[m.name]?.(m.data, m.from);
   };
-  setTimeout(() => channel.postMessage({ from: me, hi: true }));
+  setTimeout(() => open && channel.postMessage({ from: me, hi: true }));
   return {
     onJoin: (f) => (onJoin = f),
     onLeave: (f) => (onLeave = f),
@@ -48,7 +48,7 @@ function localRoom(code) {
       return (data, to) => open && channel.postMessage({ from: me, to, name, data });
     },
     relays: () => 1,
-    leave: () => ((open = false), channel.postMessage({ from: me, bye: true }), channel.close()),
+    leave: () => open && ((open = false), channel.postMessage({ from: me, bye: true }), channel.close()),
   };
 }
 
@@ -74,7 +74,22 @@ async function realRoom(code) {
 export const SEATS = 3;
 
 /** Whether something another phone sent is a hero that exists. */
-const isPick = (p) => !!hero(p?.kind) && [0, 1, 2].includes(p.form) && Array.isArray(p.talents) && p.talents.length === 12;
+const isWhole = (n, most) => Number.isInteger(n) && n >= 0 && n <= most;
+const isPick = (p) =>
+  !!hero(p?.kind) && isWhole(p.form, 2) && isWhole(p.skill ?? 0, 2) && isWhole(p.skin ?? 0, 2) &&
+  Array.isArray(p.talents) && p.talents.length === 12 && p.talents.every((t) => isWhole(t, 9));
+const three = (x, good) => Array.isArray(x) && x.length === SEATS && x.every(good);
+const isPlan = (p) => !!p && isWhole(p.depth, MOST_DEPTH) && Array.isArray(p.bots) && p.bots.length <= SEATS && p.bots.every((b) => !!hero(b));
+const isMatch = (m) =>
+  isWhole(m.leader, SEATS - 1) && three(m.people, (x) => typeof x === "boolean") && !!m.setup && isWhole(m.setup.seed, Number.MAX_SAFE_INTEGER) &&
+  isWhole(m.setup.depth, MOST_DEPTH) && typeof m.setup.song === "boolean" && !m.setup.omen &&
+  three(m.setup.picks, (p) => p === null || isPick(p)) && !!m.setup.picks[m.leader];
+/** Whether a table from another phone can be used. */
+export const isTable = (t) =>
+  !!t && typeof t.host === "string" && isPlan(t.plan) && three(t.seats, (s) => s === null || (typeof s?.token === "string" && isPick(s.pick))) &&
+  (t.match === null || (typeof t.match === "object" && isMatch(t.match)));
+/** Of two tables that don't agree, the one with a run counts, then the one whose host has the lower token. */
+const beats = (a, b) => (!!a.match !== !!b.match ? !!a.match : a.host < b.host);
 
 /**
  * `events` has `table()` when the table changed, `start(run)`, `bytes(slot, data)`, `left(slot)`, `joined(slot)` and
@@ -143,12 +158,16 @@ export class Lobby {
   }
 
   hear(m, from) {
+    if (this.closed || !m || typeof m !== "object") return;
+    if (m.hello && (typeof m.hello.token !== "string" || m.hello.token === this.token)) return;
     if (m.hello && m.hello.version !== VERSION) {
       this.otherVersion = true;
       return this.events.table();
     }
     if (m.hello) {
       const again = this.peers.get(from) === m.hello.token;
+      // The same person on a new connection: the old one is dead, even if nobody has noticed yet.
+      for (const [old, token] of [...this.peers]) if (token === m.hello.token && old !== from) this.gone(old);
       this.peers.set(from, m.hello.token);
       if (this.hosting) this.seat(m.hello);
       const slot = this.slotOf(from);
@@ -156,18 +175,22 @@ export class Lobby {
     }
     // A table only counts from someone who has said hello.
     if (!this.peers.has(from)) return;
-    if (m.table && !this.hosting) {
-      const before = this.table.match;
-      this.table = m.table;
-      if (this.table.match && this.table.match.setup.seed !== before?.setup.seed && this.slot() >= 0) this.begin(m.now !== true);
-    }
-    // Two phones that both think they decide: the one earlier in the table does.
-    if (m.table && this.hosting && m.table.host !== this.token && m.table.host < this.token) {
-      this.hosting = false;
-      this.table = m.table;
-      this.sendTalk({ hello: this.me });
-    }
+    if (m.table && isTable(m.table)) this.take(m.table, m.now === true);
     this.events.table();
+  }
+
+  /** Uses the table of another phone, unless this phone's own is the one that counts. */
+  take(table, now) {
+    const { host, match } = this.table;
+    const rival = host && host !== table.host && (this.hosting || [...this.peers.values()].includes(host));
+    if ((rival && !beats(table, this.table)) || table.host === this.token) return;
+    const yields = this.hosting;
+    this.hosting = false;
+    this.table = table;
+    const slot = this.slot();
+    const waits = slot < 0 && !table.match && table.seats.includes(null);
+    if (yields || waits) this.sendTalk({ hello: this.me });
+    if (slot >= 0 && table.match?.setup.picks[slot] && table.match.setup.seed !== match?.setup.seed) this.begin(!now);
   }
 
   /** Finds a seat for someone new, or updates what they said about themselves. */
@@ -210,11 +233,17 @@ export class Lobby {
       this.table.seats[slot] = null;
     }
     if (token === this.table.host) {
+      this.table.host = null;
       const first = this.table.seats.findIndex((s, i) => s && s.token !== token && this.connected(i));
-      if (first === this.slot()) {
+      if (first >= 0 && first === this.slot()) {
         this.hosting = true;
         this.table.host = this.token;
         if (!this.table.match && slot >= 0) this.table.seats[slot] = null;
+      } else if (first < 0 && [...this.peers.values()].every((t) => t > this.token)) {
+        // Everyone who had a seat is gone, so those who waited begin a new table.
+        this.hosting = true;
+        this.table = { seats: Array(SEATS).fill(null), host: this.token, plan: this.plan, match: null };
+        this.seat(this.me);
       }
     }
     if (this.hosting) this.tell();
@@ -233,6 +262,7 @@ export class Lobby {
 
   /** The host starts the run for everyone. */
   start() {
+    if (!this.hosting || this.slot() < 0) return;
     this.table.seats = this.table.seats.map((s, i) => (s && this.connected(i) ? s : null));
     const crew = this.crew();
     const { depth, song } = this.table.plan;
