@@ -2641,9 +2641,10 @@ fn watch_for_stuck(seed: u64, still: bool) -> Stuck {
                 }
             }
         }
-        // Each fight goes on: someone is hit, or something new comes.
+        // Each fight goes on, if there is still a bot in it: someone is hit, or something new comes.
+        let bot = (0..SEATS).any(|i| bots & (1 << i) != 0 && !s.heroes[i].empty && s.heroes[i].alive());
         let state = (s.foes.iter().map(|f| f.hp as i64).sum::<i64>(), s.foes.len(), s.heroes.iter().map(|h| h.hp as i64).sum::<i64>());
-        if state != last || !s.fighting() {
+        if state != last || !s.fighting() || !bot {
             (last, began) = (state, s.tick);
         }
         if s.tick - began > 600 && told.insert(u32::MAX) {

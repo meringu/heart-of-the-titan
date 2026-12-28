@@ -503,7 +503,7 @@ impl Sim {
             Trait::Armoured if beat == 0 => {
                 // Slow enough for someone alone with a weak weapon.
                 let f = self.foe_mut(t).unwrap();
-                f.shield = f.shield.max(max / 6);
+                f.shield = f.shield.max(max / 8);
             }
             Trait::Stormy if beat % 120 == 30 => {
                 if let Some((_, to)) = self.prey(at) {
