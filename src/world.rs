@@ -101,7 +101,10 @@ impl Shape {
 
     /// Height of the ground and the walls. Walls towards the camera stay low, so nobody hides behind them.
     fn height(&self, p: Vec2) -> f32 {
-        let d = self.depth(p);
+        self.height_at(p, self.depth(p))
+    }
+
+    fn height_at(&self, p: Vec2, d: f32) -> f32 {
         let floor = bumps(p.x, p.y);
         if d > 0.15 {
             return floor;
@@ -137,7 +140,10 @@ fn ground(shape: &Shape, look: &Look, lamps: &[(Vec3, f32, Paint)], dice: &mut D
             let mut d = Dice((i * 131 + j * 1_717 + 5) as u32 | 1);
             d.unit();
             p += vec2(d.range(-0.2, 0.2), d.range(-0.2, 0.2));
-            (vec3(p.x, shape.height(p), p.y), shape.depth(p))
+            let depth = shape.depth(p);
+            // Too far out to be a corner of anything.
+            let y = if depth < -BEYOND - 2.0 * STEP { 0.0 } else { shape.height_at(p, depth) };
+            (vec3(p.x, y, p.y), depth)
         })
         .collect();
     let tone = dice.range(0.0, 50.0);

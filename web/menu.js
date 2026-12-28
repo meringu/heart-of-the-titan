@@ -380,7 +380,7 @@ export async function mayStart() {
   return yes;
 }
 
-async function play() {
+export async function play() {
   if (!canPlay()) return buyChoice();
   if (!(await mayStart())) return;
   const { bots, depth } = choice();

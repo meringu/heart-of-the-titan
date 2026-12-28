@@ -18,7 +18,6 @@ const server = http.createServer((q, s) => {
   p.on("pageerror", (e) => console.log("page error:", e.message));
   await p.goto(`http://localhost:${server.address().port}/?quality=0`);
   await p.waitForFunction(() => window.titan && document.getElementById("loading").hidden);
-  await p.tap("#play");
   await p.tap("#tale-skip");
   await p.waitForFunction(() => window.titan.playing && window.titan.tick > 20);
   assert(!(await p.isVisible("#offer")), "nothing is in the way before the first steps");

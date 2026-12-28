@@ -44,6 +44,9 @@ const PAST = [
 const TRIED = { tinder: { tries: 2, won: true, score: 5120, rooms: 24, fastest: 655 }, garden: { tries: 1, won: false, score: 1240, rooms: 11 } };
 
 
+/** Has seen the opening and left before the first run was over. */
+const NEW = { v: 2, hints: ["opening"] };
+
 const PHONE = [390, 844];
 const b = { at: null };
 async function page(size, stored, still = true) {
@@ -84,4 +87,4 @@ const SAVE = (hud = {}) => ({ id: "solo-1", version: "", me: 0, tick: 900, data:
   heroes: [{ kind: "Ember", form: 1, empty: false, person: true, hp: 410, max: 520, shield: 0, down: false, helped: 0, choosing: false, kills: 20, falls: 0, damage: 9000, taken: 200, healing: 40, best_hit: 160 }], ...hud } })).toString("base64") });
 
 
-module.exports = { chromium, assert, mock, catalog, errors, server, b, page, tab, progress, SIZES, PHONE, PLAYED, GIFTS, FIGHT, CLEAR, mark, door, task, GOALS, PAST, TRIED, RUN, SAVE };
+module.exports = { chromium, assert, mock, catalog, errors, server, b, page, tab, progress, SIZES, PHONE, PLAYED, NEW, GIFTS, FIGHT, CLEAR, mark, door, task, GOALS, PAST, TRIED, RUN, SAVE };

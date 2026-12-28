@@ -20,6 +20,7 @@ jobs:
       # The very files about to be published, each arriving late in turn.
       - run: npm install --no-save playwright@1.66.0 && npx playwright install --with-deps chromium
       - run: node tests/loading.cjs dist
+      - run: node tests/smooth.cjs dist
       - uses: crazy-max/ghaction-github-pages@v5
         with:
           target_branch: gh-pages

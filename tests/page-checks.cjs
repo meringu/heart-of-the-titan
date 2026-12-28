@@ -1,5 +1,5 @@
 // What the page does when it is used.
-const { assert, catalog, server, b, page, tab, progress, PHONE, PLAYED, FIGHT, CLEAR, PAST } = require("./page-kit.cjs");
+const { assert, catalog, server, b, page, tab, progress, PHONE, PLAYED, NEW, FIGHT, CLEAR, PAST, RUN, SAVE } = require("./page-kit.cjs");
 const fs = require("fs"), path = require("path");
 
 const spiritOffer = () => mock.set({ phase: "clear", offer: { ...structuredClone(mock.first), kind: "spirit", spirit: "Cinder", leave: true } });
@@ -473,9 +473,28 @@ async function friends() {
   console.log("friends play together");
 }
 
+/** The picture gets simpler when frames take long, in small steps, and not when that is no help. */
+async function speed() {
+  const p = await page(PHONE, { progress: PLAYED }, false);
+  const looks = () => p.evaluate(() => mock.orders.filter((o) => o.t === "look").map((o) => [o.quality, +o.ratio.toFixed(2)]));
+  const ms = (n) => p.evaluate((n) => (mock.hud.ms = n), n);
+  const until = (n) => p.waitForFunction((n) => mock.orders.filter((o) => o.t === "look").length >= n, n, { timeout: 15_000 });
+  assert.deepEqual(await looks(), [[2, 1]]);
+  await ms(24), await until(2);
+  assert.deepEqual((await looks())[1], [2, 0.8], "fewer dots first");
+  await ms(20), await until(3);
+  assert.deepEqual((await looks())[2], [1, 1], "then no glow");
+  await until(4), await until(5);
+  assert.deepEqual((await looks()).slice(3), [[1, 0.8], [1, 1]], "fewer dots were no help");
+  await p.waitForTimeout(5000);
+  assert.equal((await looks()).length, 5, "and it stays like that");
+  await p.context().close();
+  console.log("the picture follows the speed");
+}
+
 /** Omens, arts, looks, trials and the history, and that a new player sees none of them in the menu. */
 async function more() {
-  const calm = await page(PHONE, null, false);
+  const calm = await page(PHONE, { progress: NEW }, false);
   assert.equal((await calm.textContent("#daily")).trim(), "Daily");
   await calm.tap("#about");
   assert.equal((await calm.textContent("#hero-more")).trim(), "", "a first-time player sees no looks and arts");
@@ -487,7 +506,6 @@ async function more() {
   assert.doesNotMatch(await calm.textContent("#tabs"), /Arts|Omens|Rooms/);
   await calm.keyboard.press("Escape");
   await calm.tap("#play");
-  await calm.tap("#tale-skip");
   await calm.waitForFunction(() => mock.setup);
   assert.equal(await calm.evaluate(() => mock.setup.first), true, "the first run has no omen");
   await calm.context().close();
@@ -660,7 +678,7 @@ async function more() {
   console.log("omens, arts, looks, trials and the history work");
 }
 
-/** The story: the opening once before the first run alone, the endings after a win, and all of them from the book. */
+/** The story: the opening once when the game is first opened, the endings after a win, and all of them from the book. */
 async function tales() {
   const at = (p, tale, shot) => p.waitForFunction(([tale, shot]) => mock.tale?.join() === `${tale},${shot}` && !document.getElementById("tale").classList.contains("turning"), [tale, shot]);
   const inRun = (p) => p.waitForFunction(() => !document.getElementById("hud").hidden && mock.last("play"));
@@ -668,7 +686,6 @@ async function tales() {
   // Skip works at every picture, and what follows is the run.
   for (let shot = 0; shot < 5; shot++) {
     const p = await page(PHONE, null, false);
-    await p.tap("#play");
     assert(await p.isVisible("#tale-skip"), "Skip is there from the first moment");
     for (let n = 0; n <= shot; n++) {
       await at(p, "opening", n);
@@ -683,18 +700,14 @@ async function tales() {
     await p.context().close();
   }
 
-  // A reload in the middle begins again from the menu. Seen to its end, the opening never comes back.
+  // A reload in the middle begins again. Seen to its end, the opening never comes back.
   const p = await page(PHONE, null, false);
-  await p.tap("#play");
   await at(p, "opening", 0);
   await p.waitForTimeout(400);
   await p.keyboard.press("Enter");
   await at(p, "opening", 1);
   await p.reload();
   await p.waitForFunction(() => document.getElementById("loading").hidden);
-  assert(await p.isVisible("#play"));
-  assert(!(await p.isVisible("#resume")), "no run has begun");
-  await p.tap("#play");
   for (let n = 0; n < 5; n++) {
     await at(p, "opening", n);
     await p.waitForTimeout(400);
@@ -759,9 +772,10 @@ async function tales() {
   await p.context().close();
 
   // Pictures go on by themselves, but the last one waits.
-  const w = await page(PHONE, { progress: { ...PLAYED, hints: [] } }, false);
+  const w = await page(PHONE, { progress: PLAYED }, false);
   await w.clock.install();
-  await w.tap("#play");
+  await w.tap("nav [data-open=how]");
+  await w.tap("#watch-opening");
   const turned = [];
   for (let s = 0; s < 80; s += 0.5) {
     await w.clock.runFor(500);
@@ -772,6 +786,18 @@ async function tales() {
   for (let n = 1; n < 5; n++) assert(turned[n] - turned[n - 1] > 4 && turned[n] - turned[n - 1] < 12, `time to read: ${turned}`);
   assert(await w.isVisible("#tale"));
   await w.context().close();
+
+  // Who has played before the opening was there sees it once and comes to the menu. A saved run or a link to a room goes first.
+  const o = await page(PHONE, { progress: { ...PLAYED, hints: [] } }, false);
+  await at(o, "opening", 0);
+  await o.tap("#tale-skip");
+  await o.waitForFunction(() => !document.getElementById("menu").hidden);
+  assert(!(await o.evaluate(() => mock.last("play"))) && (await progress(o)).hints.includes("opening"));
+  await o.context().close();
+  const saved = await page(PHONE, { progress: { ...PLAYED, hints: [], run: RUN }, run: SAVE() }, false);
+  await saved.waitForTimeout(400);
+  assert(!(await saved.isVisible("#tale")) && (await saved.isVisible("#resume")));
+  await saved.context().close();
 
   // An ending comes before the end screen, and the book keeps it.
   const e = await page(PHONE, { progress: { ...PLAYED, feats: [], endings: [] } }, false);
@@ -793,4 +819,4 @@ async function tales() {
   console.log("the story is told once, and only to those who want it");
 }
 
-module.exports = { tales, thumbs, keys, paying, buying, daily, tables, browser, friends, more };
+module.exports = { speed, tales, thumbs, keys, paying, buying, daily, tables, browser, friends, more };

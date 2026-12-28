@@ -48,6 +48,8 @@ async function choose(p) {
     pages.push(p);
   }
   const [host, guest] = pages;
+  // The host knows the opening. A guest who is new comes straight into the room.
+  await host.addInitScript(() => (localStorage["heart-of-the-titan/progress"] ??= JSON.stringify({ v: 2, hints: ["opening"] })));
   await host.goto(base);
   await until(host, "the menu", () => !document.getElementById("menu").hidden && document.getElementById("loading").hidden);
   await host.click("#friends");

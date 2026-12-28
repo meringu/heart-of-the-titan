@@ -1,4 +1,4 @@
-// Scenes: the game draws the pictures, the page tells what they show. The opening comes before a player's first run.
+// Scenes: the game draws the pictures, the page tells what they show. The opening plays when the game is first opened.
 import { $, h } from "./util.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
@@ -14,8 +14,8 @@ export const TALES = {
     lines: [
       "This is the Hill. The village has stood in its shade for as long as anyone remembers.",
       "This winter the ground began to shake. Roofs fell in, and nobody knew why.",
-      "A well-digger broke through a layer of shell. Under it something was beating.",
-      "The Hill is a Titan. It lay down long ago, and now it is waking up.",
+      "A well-digger dug deeper than anyone before and hit something hard. It cracked, and under it something was beating.",
+      "The Hill is a Titan, and the hard layer is its shell. It lay down here long ago, and now it is waking up.",
       "If it gets up, the village is gone. So you climb down the well, to find its heart and stop it.",
     ],
   },
@@ -127,10 +127,10 @@ export function playTale(tale, last = TALES[tale].last) {
   });
 }
 
-/** Before a run alone: the opening, once. Gives false when the player went somewhere else instead. */
-export async function opening() {
+/** The opening, once. Gives false when the player went somewhere else instead. */
+export async function opening(last) {
   if (keep.knows("opening")) return true;
-  if (!(await playTale("opening"))) return false;
+  if (!(await playTale("opening", last))) return false;
   keep.learn("opening");
   return true;
 }

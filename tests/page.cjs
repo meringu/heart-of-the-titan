@@ -12,7 +12,7 @@ const PARTS = [
   (c, s) => s.screens(SMALL),
   (c, s) => s.screens(WIDE),
   async (c) => { for (const check of [c.thumbs, c.keys, c.paying, c.buying, c.daily, c.browser, c.tales]) await check(); },
-  async (c) => { for (const check of [c.tables, c.friends, c.more]) await check(); },
+  async (c) => { for (const check of [c.tables, c.friends, c.more, c.speed]) await check(); },
 ];
 
 async function all() {

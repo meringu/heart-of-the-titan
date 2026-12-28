@@ -6,6 +6,7 @@ mod catalog;
 mod creatures;
 mod game;
 mod hud;
+mod moving;
 mod props;
 mod shapes;
 mod sparks;
@@ -35,6 +36,13 @@ thread_local! {
 
 fn now() -> u64 {
     web_sys::window().and_then(|w| w.performance()).map_or(0, |p| p.now() as u64)
+}
+
+/// When this frame began, in milliseconds. The browser counts it evenly, while the moment at which the drawing gets its
+/// turn moves to and fro, and with it everything that walks.
+fn frame_time() -> f64 {
+    let timeline = web_sys::window().and_then(|w| w.document()).map(|d| d.timeline());
+    timeline.and_then(|t| t.current_time()).unwrap_or(now() as f64)
 }
 
 /// An order from the page, as JSON. Returns what was wrong with it, if anything.
@@ -175,6 +183,9 @@ look!(Solid, SOLID, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0001", "look/solid.wesl", [
 look!(Ground, GROUND, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0002", "look/ground.wesl", ["look/common.wesl", "look/body.wesl"], AlphaMode::Opaque, false, false);
 look!(Spark, SPARK, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0005", "look/spark.wesl", ["look/common.wesl"], AlphaMode::Add, false, false);
 
+const STAGE: Handle<Mesh> = uuid_handle!("6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0011");
+const SPARKS: Handle<Mesh> = uuid_handle!("6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0012");
+
 #[derive(Resource)]
 struct Moving {
     stage: Handle<Mesh>,
@@ -185,7 +196,15 @@ struct Moving {
     solid: Handle<Solid>,
 }
 
+unsafe extern "C" {
+    /// Sets up what the program needs before it starts. The linker makes this.
+    fn __wasm_call_ctors();
+}
+
 fn main() {
+    // Without this call the linker puts it in front of every call from the page, hundreds of times for each frame.
+    // SAFETY: called once, before anything else runs.
+    unsafe { __wasm_call_ctors() };
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -205,6 +224,7 @@ fn main() {
     Solid::load(&mut app);
     Ground::load(&mut app);
     Spark::load(&mut app);
+    moving::load(&mut app, [STAGE.id(), SPARKS.id()]);
     app.add_systems(Startup, setup).add_systems(Update, (frame, quality)).run();
 }
 
@@ -216,8 +236,8 @@ fn setup(
     mut sparks: ResMut<Assets<Spark>>,
 ) {
     let moving = Moving {
-        stage: meshes.add(shapes::mesh_of(&[], 3)),
-        sparks: meshes.add(sparks::Sparks::default().mesh()),
+        stage: STAGE,
+        sparks: SPARKS,
         still: meshes.add(shapes::mesh_of(&[], 3)),
         floor: meshes.add(shapes::mesh_of(&[], 3)),
         ground: grounds.add(Ground::default()),
@@ -252,7 +272,7 @@ fn setup(
 
 #[allow(clippy::too_many_arguments)]
 fn frame(
-    time: Res<Time<Real>>,
+    mut last: Local<f64>,
     moving: Res<Moving>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut camera: Single<&mut Transform, With<Camera3d>>,
@@ -263,15 +283,23 @@ fn frame(
 ) {
     let aspect = (window.width() / window.height().max(1.0)).clamp(0.2, 5.0);
     GAME.with_borrow_mut(|g| {
-        let dt = time.delta_secs();
+        let time = frame_time();
+        let dt = ((time - *last).max(0.0) / 1000.0) as f32;
+        *last = time;
         if dt < 0.2 {
             g.ms += (dt * 1000.0 - g.ms) * 0.05;
         }
-        g.frame(now(), dt.min(0.1), aspect);
+        g.frame(time as u64, dt.min(0.1), aspect);
         **camera = Transform::from_translation(g.eye.0).looking_at(g.eye.1, Vec3::Y);
-        let room = g.stage.corners.len().max(1).next_multiple_of(6144);
-        let _ = meshes.insert(moving.stage.id(), shapes::mesh_of(&g.stage.corners, room));
-        let _ = meshes.insert(moving.sparks.id(), g.sparks.mesh());
+        let mut stage = |out: &mut Vec<u8>| moving::pack(&g.stage.corners, out);
+        let mut sparks = |out: &mut Vec<u8>| out.extend_from_slice(&g.sparks.bytes);
+        let [stage, sparks] = moving::fill([&mut stage, &mut sparks], [6144, 1536], g.place.is_some());
+        if let Some(room) = stage {
+            let _ = meshes.insert(moving.stage.id(), shapes::mesh_of(&[], room));
+        }
+        if let Some(room) = sparks {
+            let _ = meshes.insert(moving.sparks.id(), sparks::mesh_for(room));
+        }
         if let Some((floor, still)) = g.place.take() {
             let _ = meshes.insert(moving.floor.id(), floor.mesh());
             let _ = meshes.insert(moving.still.id(), still.mesh());

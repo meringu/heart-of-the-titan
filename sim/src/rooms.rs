@@ -272,6 +272,24 @@ impl Room {
         self.steps = (0..SIDE * SIDE).map(|n| around(n).filter(|(_, (m, _))| step(n, *m)).map(|(k, _)| 1 << k).sum()).collect();
     }
 
+    /// Adds a pillar. The grid becomes what `connect` would make of it, but only the cells close by are looked at.
+    fn block(&mut self, d: Disc) {
+        self.pillars.push(d);
+        let near: Vec<usize> = (0..SIDE * SIDE).filter(|n| middle(*n).within(d.at, d.r + 520 + 2 * CELL)).collect();
+        for n in &near {
+            self.walkable[*n] &= !middle(*n).within(d.at, d.r + 520);
+        }
+        for n in near {
+            let a = middle(n);
+            for (k, (m, _)) in around(n) {
+                let free = |i: i32| !(a + (middle(m) - a).scale(i, 8)).within(d.at, d.r + NEEDS);
+                if !(self.walkable[n] && self.walkable[m] && (1..8).all(free)) {
+                    self.steps[n] &= !(1 << k);
+                }
+            }
+        }
+    }
+
     /// Whatever can't be reached from the start is no place to stand on.
     fn cut_off(&mut self) {
         let mut field = vec![];
@@ -347,7 +365,10 @@ pub fn fight(rng: &mut Rng) -> Room {
     for c in &pillars {
         room.pillars.push(Disc { at: v(c.at.x * flip, c.at.y), r: c.r + rng.range(-200, 200) });
     }
-    finish(&mut room);
+    room.connect();
+    // The grid before anything is cut off from it.
+    let mut grid = (room.walkable.clone(), room.steps.clone());
+    settle(&mut room);
     // More pillars, only where the room stays in one piece with space to pass.
     let more = if pillars.is_empty() { 3 + rng.below(4) } else { rng.below(3) };
     for _ in 0..more * 3 {
@@ -363,10 +384,12 @@ pub fn fight(rng: &mut Rng) -> Room {
             && room.doors.iter().all(|p| !at.within(*p, r + 2_600));
         if clear {
             let mut with = room.clone();
-            with.pillars.push(Disc { at, r });
-            finish(&mut with);
+            (with.walkable, with.steps) = grid.clone();
+            with.block(Disc { at, r });
+            let more = (with.walkable.clone(), with.steps.clone());
+            settle(&mut with);
             if with.whole() {
-                room = with;
+                (room, grid) = (with, more);
             }
         }
     }
@@ -423,6 +446,10 @@ fn find_spots(room: &mut Room, rng: &mut Rng) {
 
 fn finish(room: &mut Room) {
     room.connect();
+    settle(room);
+}
+
+fn settle(room: &mut Room) {
     // Come in at the bottom, leave at the top.
     let low = room.chambers.iter().copied().min_by_key(|c| c.at.y - c.r).unwrap();
     let high = room.chambers.iter().copied().max_by_key(|c| c.at.y + c.r).unwrap();
@@ -460,6 +487,10 @@ mod tests {
             assert!(r.whole(), "room {n}");
             assert!(!r.spots.is_empty() && r.spots.iter().all(|s| r.inside(*s, 450)), "room {n}");
             assert!(r.start.dist(r.doors[1]) > 9_000, "room {n}");
+            // Pillars came one by one, and the grid is as if they had all been there.
+            let mut again = r.clone();
+            finish(&mut again);
+            assert!(again.walkable == r.walkable && again.steps == r.steps && again.lost == r.lost && again.start == r.start, "room {n}");
             assert!(r.chambers.iter().all(|c| c.at.x.abs() + c.r < HALF && c.at.y.abs() + c.r < HALF), "room {n}");
         }
         for _ in 0..100 {

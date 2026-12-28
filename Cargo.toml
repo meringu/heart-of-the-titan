@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sim = { path = "sim" }
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Performance", "Window"] }
+web-sys = { version = "0.3", features = ["AnimationTimeline", "Document", "DocumentTimeline", "Performance", "Window"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
@@ -35,3 +35,9 @@ opt-level = 3
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+# The game's own part is small, so it can be fast. For the engine that makes the download a quarter bigger and gains little.
+[profile.release.package.sim]
+opt-level = 3
+[profile.release.package.heart-of-the-titan]
+opt-level = 3

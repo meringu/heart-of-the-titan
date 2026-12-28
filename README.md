@@ -28,7 +28,8 @@ with bots or with friends.
 | `sim/src/bot.rs` | Bots. They are part of the rules, so every phone works out the same moves |
 | `sim/src/net.rs` | Keeps phones in step. One leads and numbers everyone's inputs; all play the same frames |
 | `src/world.rs`, `creatures.rs`, `beasts.rs`, `props.rs`, `shapes.rs` | Every model, made in code from flat triangles. There are no art files |
-| `src/story.rs` | The scenes: the opening before a first run, and the two endings |
+| `src/story.rs` | The scenes: the opening, which plays on the first visit, and the two endings |
+| `src/moving.rs` | Writes everything that moves into buffers that stay, because phones stutter when buffers come and go |
 | `src/look/` | Shaders: light for each world, veins that pulse with the heartbeat, warnings on the ground |
 | `src/game.rs`, `sparks.rs` | Turns the state of a run into animation, particles and sounds |
 | `src/hud.rs`, `catalog.rs` | What the page is told: the state of the run, and all texts |
@@ -40,7 +41,7 @@ run is the same list.
 
 `sim` must stay deterministic: no floating-point numbers, no hash maps, no clock.
 
-The page lowers the picture quality by itself when frames take too long. `?quality=0`, `1` or `2` sets it by hand.
+The page lowers the picture quality by itself when frames take too long: fewer dots first, then no glow. `?quality=0`, `1` or `2` sets it by hand.
 
 ## Development
 
@@ -53,6 +54,7 @@ tests/balance.sh                     # bots play whole runs; prints how often ea
 node tests/page.cjs                  # the page alone, with a stand-in for the game; needs Playwright. 1/4 runs a quarter
 trunk build && node tests/touch.cjs  # thumb controls
 node tests/loading.cjs               # starts however slowly each file arrives; try it on a release build too
+node tests/smooth.cjs                # nothing large is made anew while playing
 node tests/rooms.cjs local           # a run between two pages
 node tests/rooms.cjs real            # the same through the public relays
 ```

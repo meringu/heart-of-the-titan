@@ -6,13 +6,13 @@ import { AUTO, ULT, controls } from "./controls.js";
 import { cleanCode } from "./lobby.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
-import { drawChoice, refresh, setupMenu, showHero, startTrial } from "./menu.js";
+import { drawChoice, play, refresh, setupMenu, showHero, startTrial } from "./menu.js";
 import { backToRoom, enter, leaveRoom, setupRoom } from "./room.js";
 import { drawNumbers, drawRun, resetRun, resize, toast } from "./run.js";
 import { offerKey, offerOpen, placeOpen } from "./offer.js";
 import { openPack, setupPack } from "./pack.js";
 import { drawEnd } from "./end.js";
-import { dropTale, playTale, setupTale, taleMusic, watch } from "./tale.js";
+import { dropTale, opening, playTale, setupTale, taleMusic, watch } from "./tale.js";
 import { setupBook } from "./book.js";
 import { app, order, post } from "./app.js";
 
@@ -280,26 +280,42 @@ const asked = url.get("quality") ?? box.get(QUALITY);
 let quality = Number(asked ?? 2);
 let fixed = asked !== null;
 let slow = 0;
+/** Fewer dots, which nobody sees at once and which costs no pause. `before` is what a frame took without. */
+let coarse = false;
+let before = 0;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let side = false;
 /** Tells the game how to draw. With `side` the right half of the picture is covered, and `calm` keeps the camera still. */
-const sendLook = () => order({ t: "look", quality, ratio: Math.min(devicePixelRatio, RATIOS[quality]), side, calm: still.matches });
+const sendLook = () => order({ t: "look", quality, ratio: Math.min(devicePixelRatio, RATIOS[quality]) * (coarse ? 0.8 : 1), side, calm: still.matches });
 still.addEventListener("change", () => app.game && sendLook());
 function setQuality(q) {
   quality = q;
+  coarse = false;
+  slow = before = 0;
   sendLook();
 }
 function lookBeside() {
   const now = app.view === "hud" && placeOpen() && innerWidth >= innerHeight;
   if (now !== side) (side = now), sendLook();
 }
-/** Steps down when frames take too long for a few seconds. Lasts until the page is loaded again. */
+/**
+ * Steps down when frames take too long for a few seconds: fewer dots first, then less light. Lasts until the page is
+ * loaded again. When fewer dots don't help, the picture isn't what takes the time, and it stays as it is.
+ */
 function watchSpeed(ms) {
-  if (fixed || quality === 0 || document.hidden) return;
-  slow = ms > 21 ? slow + 1 : 0;
+  if (fixed || quality === 0 || before < 0 || document.hidden) return;
+  slow = ms > 18.5 ? slow + 1 : 0;
   if (slow < 40) return;
   slow = 0;
-  setQuality(quality - 1);
+  if (!coarse) {
+    before = ms;
+    coarse = true;
+    sendLook();
+  } else if (ms > before * 0.93) {
+    coarse = false;
+    before = -1;
+    sendLook();
+  } else setQuality(quality - 1);
 }
 $("picture").value = fixed ? String(quality) : "auto";
 $("picture").addEventListener("change", (e) => {
@@ -355,7 +371,11 @@ async function ready() {
   payLeftovers(code);
   requestAnimationFrame(tick);
   // A reload during a run goes back to it. The others know this phone by its token.
-  if (code.length === 5) await enter(code, false);
+  if (code.length === 5) return enter(code, false);
+  // The first visit begins with the story, and goes from there straight into the first run.
+  if (keep.knows("opening") || keep.savedRun()) return;
+  if (!keep.played()) play();
+  else if (await opening("Go to the menu")) app.menu();
 }
 if (window.gameLoaded) ready();
 else addEventListener("TrunkApplicationStarted", ready, { once: true });

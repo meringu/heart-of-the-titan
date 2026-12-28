@@ -1,10 +1,10 @@
 // Every screen of the page, and whether what is on it fits.
 const path = require("path");
-const { assert, page, PLAYED, FIGHT, CLEAR, mark, door, task, GOALS, PAST, TRIED, RUN, SAVE } = require("./page-kit.cjs");
+const { assert, page, PLAYED, NEW, FIGHT, CLEAR, mark, door, task, GOALS, PAST, TRIED, RUN, SAVE } = require("./page-kit.cjs");
 
 /** Every screen: how to get there from the menu. In the page, `mock.set` changes what the game says. */
 const SCREENS = {
-  "menu-first": { fresh: true },
+  "menu-first": { progress: NEW },
   menu: {},
   "menu-locked": { go: (p) => p.locator("#heroes input[value=Thorn]").check({ force: true }) },
   "menu-saved": { saved: true },
@@ -75,7 +75,8 @@ const SCREENS = {
     }
   } }])),
   "book-endings": { more: { endings: ["stopped", "sang"] }, go: async (p) => (await p.click("#book"), await p.click('#tabs button:text-is("Memories")')) },
-  "entrance-first": { fresh: true, opening: true, run: {} },
+  "opening-first": { fresh: true, go: (p) => p.waitForTimeout(700) },
+  "entrance-first": { fresh: true, start: (p) => p.click("#tale-skip"), run: {} },
   "entrance-guest": { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, omen: null }, then: () => mock.set({ me: 1 }) },
   "entrance-wait": { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, omen: "GlassBones", gifts: [{ id: "CinderAttack", rarity: 0, level: 0, value: 20 }] } },
   entrance: { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, marks: [door(0.5, "fight", { y: 0.16, reward: "gift", spirit: "Cinder" }), mark({ t: "gift", x: 0.62, y: 0.4 }), mark({ t: "omen", x: 0.35, y: 0.5 })] } },
@@ -136,13 +137,12 @@ async function screens(sizes, only, pictures) {
   // Most of the time goes into waiting for the page, so a few are looked at side by side.
   const look = async (size, lane) => {
     for (const [name, s] of wanted.filter((_, i) => i % LANES === lane)) {
-      const stored = s.fresh ? null : { progress: { ...PLAYED, ...s.more, ...(s.saved ? { run: RUN } : {}) }, ...(s.saved ? { run: SAVE() } : {}) };
+      const stored = s.fresh ? null : { progress: s.progress ?? { ...PLAYED, ...s.more, ...(s.saved ? { run: RUN } : {}) }, ...(s.saved ? { run: SAVE() } : {}) };
       const p = await page(size, stored);
       if (s.run) {
         if (s.party) await p.evaluate(() => (document.getElementById("setup").click(), (document.getElementById("bot-2").value = "Knell"), document.getElementById("bot-2").dispatchEvent(new Event("change")), document.getElementById("setup-dialog").close()));
         if (s.omens) await p.evaluate(() => (mock.omens = true));
         await (s.start ? s.start(p) : p.click("#play"));
-        if (s.opening) await p.click("#tale-skip");
         await p.waitForFunction(() => !document.getElementById("hud").hidden);
         await p.evaluate((o) => mock.set(o), s.run);
         await p.waitForTimeout(60);
