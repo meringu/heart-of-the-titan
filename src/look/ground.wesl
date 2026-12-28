@@ -38,7 +38,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let v = veins(p);
     let ripple = exp(-abs(length(p - mood.focus.xz) - mood.beat.z * 16.0) * 0.45);
     let glow = v.x * mood.vein.a * (0.16 + 0.50 * mood.beat.x + 0.95 * ripple * mood.beat.x);
-    var out = haze(film(color), in.world_position.xyz);
-    out += mood.vein.rgb * glow * (0.55 + 0.9 * mood.beat.y) * (1.0 - in.color.a);
+    // `uv.x` is how far a wall has gone into the dark.
+    let dark = 1.0 - smoothstep(0.0, 1.0, in.uv.x);
+    var out = mix(mood.haze.rgb, haze(film(color), in.world_position.xyz), dark);
+    out += mood.vein.rgb * glow * (0.55 + 0.9 * mood.beat.y) * (1.0 - in.color.a) * dark;
     return vec4<f32>(out, 1.0);
 }

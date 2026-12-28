@@ -7,9 +7,9 @@ import bevy_pbr::render::{
 };
 
 fn hash2(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(0.1031, 0.1030) + 0.07);
-    let r = q + dot(q, q.yx + 33.33);
-    return fract((r.x + r.y) * r.x);
+    var q = fract(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
 }
 
 fn noise(p: vec2<f32>) -> f32 {

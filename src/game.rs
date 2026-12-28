@@ -542,6 +542,9 @@ impl Game {
             want += (mid - want).with_y(0.0) * 0.22;
         }
         want.z += 0.9;
+        // Not further down than the room goes.
+        let low = s.room.chambers.iter().map(|c| len(c.r - c.at.y)).fold(f32::MIN, f32::max);
+        want.z = want.z.min(low - 5.0);
         if self.snap {
             self.focus = want;
         }
@@ -823,7 +826,7 @@ impl Game {
             let k = w.age / w.life;
             let r = w.radius * (1.0 - (1.0 - k).powi(3));
             let fade = (1.0 - k) * (1.0 - k);
-            self.sparks.lying(w.at, r, Vec3::NEG_Z, Shape::Ring(0.08 + 0.2 * (1.0 - k)), w.paint.map(|c| c * fade));
+            self.sparks.lying(w.at, r, Vec3::NEG_Z, Shape::Ring(((0.12 + 0.35 * (1.0 - k)) / r.max(0.2)).min(0.5)), w.paint.map(|c| c * fade));
             self.waves.push(w);
         }
         for z in std::mem::take(&mut self.zaps) {

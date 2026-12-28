@@ -27,9 +27,9 @@ struct Look {
 
 const LOOKS: [Look; 4] = [
     Look {
-        floor: [rgb(0x6d7362), rgb(0x5a8048), rgb(0x867a66)],
-        wall: [rgb(0x8d7f74), rgb(0x5f5560)],
-        rim: rgb(0x6f9a4e),
+        floor: [rgb(0x7a7468), rgb(0x5f7a58), rgb(0x6c6478)],
+        wall: [rgb(0x8f8078), rgb(0x584e62)],
+        rim: rgb(0x6a8a58),
         pillar: rgb(0x9a8c80),
         lamp: rgb(0x7fe8c8),
     },
@@ -41,16 +41,16 @@ const LOOKS: [Look; 4] = [
         lamp: rgb(0xbfe0ff),
     },
     Look {
-        floor: [rgb(0x8c7c40), rgb(0x73803a), rgb(0xa08048)],
+        floor: [rgb(0x7c6c4c), rgb(0x68704a), rgb(0x8a6c50)],
         wall: [rgb(0x9a5a48), rgb(0x5e3a3c)],
         rim: rgb(0xc88a58),
         pillar: rgb(0xb0785c),
-        lamp: rgb(0xc4f04a),
+        lamp: rgb(0xa8d850),
     },
     Look {
-        floor: [rgb(0x7c2c3a), rgb(0x933040), rgb(0x5c2238)],
-        wall: [rgb(0xa8384a), rgb(0x5a1e30)],
-        rim: rgb(0xd8505a),
+        floor: [rgb(0x57344a), rgb(0x68384a), rgb(0x3f2a48)],
+        wall: [rgb(0x96404e), rgb(0x4c2238)],
+        rim: rgb(0xa8485a),
         pillar: rgb(0xb04452),
         lamp: rgb(0xff7a5a),
     },
@@ -63,13 +63,13 @@ pub fn mood(world: usize, wake: f32) -> Mood {
         vec4(c[0] * k, c[1] * k, c[2] * k, a)
     };
     let (sun, sky, low, haze, vein) = match world {
-        0 => (v(0xffe6bc, 1.25, 1.0), v(0x8fb0b8, 0.42, 1.0), v(0x4a3a44, 0.40, 1.0), v(0x1a2026, 0.75, 0.35), v(0xff9a4a, 1.0, 0.35)),
-        1 => (v(0xe8ecff, 1.15, 1.0), v(0x9fa8e0, 0.48, 1.0), v(0x5a4a78, 0.45, 1.0), v(0x24224a, 0.80, 0.55), v(0xc08aff, 1.0, 0.50)),
-        2 => (v(0xffe08a, 1.10, 1.0), v(0xa8b060, 0.36, 1.0), v(0x5a3428, 0.50, 1.0), v(0x20200c, 0.80, 1.00), v(0xe0c040, 1.0, 0.45)),
-        _ => (v(0xffb8a0, 1.15, 1.0), v(0xb05878, 0.38, 1.0), v(0x5a1830, 0.55, 1.0), v(0x260812, 0.90, 0.80), v(0xff4a50, 1.0, 0.95)),
+        0 => (v(0xffdca8, 0.80, 1.0), v(0x7fa0c0, 0.26, 1.0), v(0x4a3a54, 0.30, 1.0), v(0x12141e, 0.8, 0.45), v(0xff9a4a, 1.0, 0.34)),
+        1 => (v(0xdfe4ff, 0.78, 1.0), v(0x8f98e0, 0.32, 1.0), v(0x5a4080, 0.36, 1.0), v(0x1a1638, 0.8, 0.70), v(0xc08aff, 1.0, 0.65)),
+        2 => (v(0xffe0a8, 0.78, 1.0), v(0x98a070, 0.24, 1.0), v(0x6a3428, 0.36, 1.0), v(0x1a1a08, 0.8, 1.20), v(0xe8c040, 1.0, 0.55)),
+        _ => (v(0xffd0c0, 0.80, 1.0), v(0x9070b0, 0.28, 1.0), v(0x702848, 0.36, 1.0), v(0x22060f, 0.9, 1.00), v(0xff4a50, 1.0, 0.70)),
     };
     // Awake, everything turns towards red.
-    let red = vec4(1.0 + 0.25 * wake, 1.0 - 0.18 * wake, 1.0 - 0.18 * wake, 1.0);
+    let red = vec4(1.0 + 0.12 * wake, 1.0 - 0.12 * wake, 1.0 - 0.12 * wake, 1.0);
     Mood { sun: sun * red, sky: sky * red, low, haze, vein, beat: Vec4::ZERO, focus: Vec4::ZERO }
 }
 
@@ -126,7 +126,7 @@ pub fn build(room: &Room, world: usize, seed: u32, doors: &[Vec3]) -> (Clay, Cla
 
 fn ground(shape: &Shape, look: &Look, lamps: &[(Vec3, f32, Paint)], dice: &mut Dice) -> Clay {
     const STEP: f32 = 0.62;
-    const BEYOND: f32 = 5.5;
+    const BEYOND: f32 = 7.0;
     let low = shape.chambers.iter().fold(Vec2::MAX, |m, (c, r)| m.min(*c - *r)) - BEYOND;
     let high = shape.chambers.iter().fold(Vec2::MIN, |m, (c, r)| m.max(*c + *r)) + BEYOND;
     let (cols, rows) = (((high.x - low.x) / STEP) as usize, ((high.y - low.y) / STEP) as usize);
@@ -155,6 +155,13 @@ fn ground(shape: &Shape, look: &Look, lamps: &[(Vec3, f32, Paint)], dice: &mut D
                 let depth = (f[0].1 + f[1].1 + f[2].1) / 3.0;
                 let paint = ground_paint(shape, look, mid, depth, tone, lamps, dice);
                 out.tri(f[0].0, f[1].0, f[2].0, paint);
+                // The wall fades into the dark behind it.
+                let n = out.corners.len();
+                if n >= 3 {
+                    for (c, p) in out.corners[n - 3..].iter_mut().zip(f) {
+                        c.sway = ((-p.1 - 0.9) / 3.6).clamp(0.0, 1.0);
+                    }
+                }
             }
         }
     }
@@ -175,8 +182,6 @@ fn ground_paint(shape: &Shape, look: &Look, p: Vec3, depth: f32, tone: f32, lamp
     if depth < -0.12 {
         let stripe = 0.5 + 0.5 * (p.y * 5.0 + (x + z) * 0.8).sin();
         c = mix(look.wall[0], look.wall[1], stripe * 0.6 + dice.range(0.0, 0.35));
-        // Darker the further it goes from the room.
-        c = shade(c, 1.0 - 0.9 * ((-depth - 0.6) / 4.0).clamp(0.0, 1.0));
         veins = 0.45;
     }
     // Contact shade at the foot of walls and pillars.
@@ -392,7 +397,7 @@ fn wall_piece(world: usize, look: &Look, dice: &mut Dice) -> Clay {
 
 fn small_light(world: usize, look: &Look, dice: &mut Dice) -> Clay {
     let l = look.lamp;
-    let bright = [l[0], l[1], l[2], 1.6];
+    let bright = [l[0], l[1], l[2], 0.9];
     match world {
         // Mushrooms.
         0 => lathe(&[(0.0, 0.05), (0.24, 0.04)], 5, rgb(0xe8dccc))

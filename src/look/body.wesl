@@ -36,5 +36,5 @@ fn lit(base: vec3<f32>, world: vec4<f32>, normal: vec3<f32>, frag: vec2<f32>) ->
 /// The far parts of a room lie in the dark.
 fn haze(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let d = length((world.xz - mood.focus.xz) * vec2<f32>(1.0, 0.8));
-    return mix(color, mood.haze.rgb, smoothstep(9.0, 24.0, d) * 0.85);
+    return mix(color, mood.haze.rgb, smoothstep(5.5, 17.0, d) * 0.88);
 }
