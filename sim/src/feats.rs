@@ -111,7 +111,7 @@ pub fn score(s: &Sim) -> i32 {
 pub fn daily(day: u32) -> Setup {
     let mut rng = Rng::new(day as u64 * 7_919 + 77);
     let kind = KINDS[rng.below(8) as usize];
-    let pick = Pick { kind, form: rng.below(3) as u8, talents: [0; TALENTS], skill: 2 };
+    let pick = Pick { kind, form: rng.below(3) as u8, skin: 0, talents: [0; TALENTS], skill: 2 };
     let depth = rng.below(4) as u8;
     let seed = (rng.roll() as u64) << 20 | day as u64;
     Setup { seed, picks: [Some(pick), None, None], depth, song: false, omen: None }

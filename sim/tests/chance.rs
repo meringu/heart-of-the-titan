@@ -11,7 +11,7 @@ fn setup(rng: &mut Rng, seed: u64) -> Setup {
         let mut talents = [0; TALENTS];
         talents.iter_mut().for_each(|t| *t = rng.below(6) as u8);
         let kind = KINDS[rng.below(8) as usize];
-        picks[(i + shift) % SEATS] = Some(Pick { kind, form: rng.below(4) as u8, talents, skill: rng.below(3) as u8 });
+        picks[(i + shift) % SEATS] = Some(Pick { kind, form: rng.below(4) as u8, skin: 0, talents, skill: rng.below(3) as u8 });
     }
     Setup { seed, picks, depth: rng.below(21) as u8, song: rng.below(2) == 0, omen: None }
 }

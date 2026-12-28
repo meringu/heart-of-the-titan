@@ -4,7 +4,7 @@ use crate::{events::*, feats::*, foes::*, gifts::*, heroes::*, math::*, run::*, 
 use std::collections::BTreeSet;
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
-    let hero = Pick { kind, form, talents: [0; TALENTS], skill: 2 };
+    let hero = Pick { kind, form, skin: 0, talents: [0; TALENTS], skill: 2 };
     let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth, song: false, omen: None });
     s.heroes[0].offers.clear();
     s.run.phase = Phase::Fight;

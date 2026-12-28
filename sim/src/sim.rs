@@ -65,6 +65,9 @@ pub struct Pick {
     pub kind: Kind,
     #[serde(default)]
     pub form: u8,
+    /// 0 to 2: which colours to draw. The rules never read it.
+    #[serde(default)]
+    pub skin: u8,
     #[serde(default)]
     pub talents: [u8; TALENTS],
     /// How well a bot plays this hero when no person does: 0 to 2.
@@ -165,7 +168,7 @@ pub struct Hero {
 
 impl Hero {
     fn new(pick: Option<Pick>) -> Self {
-        let p = pick.unwrap_or(Pick { kind: Kind::Ember, form: 0, talents: [0; TALENTS], skill: 1 });
+        let p = pick.unwrap_or(Pick { kind: Kind::Ember, form: 0, skin: 0, talents: [0; TALENTS], skill: 1 });
         let mut talents = p.talents;
         for (t, info) in talents.iter_mut().zip(&TALENT_INFO) {
             *t = (*t).min(info.ranks);
@@ -376,6 +379,14 @@ impl Creature {
     /// Whether it can be hit.
     pub fn here(&self) -> bool {
         self.hp > 0 && !matches!(self.act, Act::Appear(_) | Act::Under { .. })
+    }
+    /// Whether a clam's lid is up. It can only be hurt well then.
+    pub fn open(&self) -> bool {
+        matches!(self.kind.info().mind, Mind::Shut(_)) && (matches!(self.act, Act::Warn { .. }) || self.boss.left > 0)
+    }
+    /// The marrow a pilferer has in its pouch.
+    pub fn pouch(&self) -> i32 {
+        if self.kind == Foe::Pilferer { self.boss.index as i32 } else { 0 }
     }
     pub fn big(&self) -> bool {
         self.kind.boss() || self.elite.is_some()
@@ -617,7 +628,10 @@ pub struct Sim {
 }
 
 impl Sim {
-    pub fn new(setup: Setup) -> Self {
+    pub fn new(mut setup: Setup) -> Self {
+        for p in setup.picks.iter_mut().flatten() {
+            p.skin = p.skin.min(2);
+        }
         let mut s = Sim {
             tick: 0,
             rng: Rng::new(setup.seed),

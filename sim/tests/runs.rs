@@ -3,7 +3,7 @@
 use sim::{heroes::*, run::*, *};
 
 fn pick(kind: Kind, skill: u8) -> Option<Pick> {
-    Some(Pick { kind, form: 0, talents: [0; TALENTS], skill })
+    Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill })
 }
 
 type Sources = std::collections::BTreeMap<String, i32>;
