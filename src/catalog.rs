@@ -14,7 +14,7 @@ pub fn all() -> Value {
             json!({
                 "id": k, "name": i.name, "role": i.role, "attack": i.attack, "skill": i.skill, "ultimate": i.ultimate,
                 "price": i.price, "color": hex(crate::game::kind_hex(k)),
-                "forms": [0u8, 1, 2].map(|f| {
+                "forms": (0..3u8).map(|f| {
                     let s = k.stats(f);
                     json!({
                         "name": i.forms[f as usize][0], "text": i.forms[f as usize][1], "price": FORM_PRICE[f as usize],
@@ -23,7 +23,7 @@ pub fn all() -> Value {
                         "speed": (s.speed * TICKS_PER_SECOND as i32) as f32 / 1000.0,
                         "skill": s.skill_every as f32 / TICKS_PER_SECOND as f32,
                     })
-                }),
+                }).collect::<Vec<_>>(),
             })
         }),
         "talents": TALENT_INFO.iter().map(|t| json!({

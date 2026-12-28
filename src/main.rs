@@ -6,6 +6,7 @@ mod catalog;
 mod creatures;
 mod game;
 mod hud;
+mod props;
 mod shapes;
 mod sparks;
 mod world;

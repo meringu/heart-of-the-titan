@@ -9,6 +9,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup show
-      - run: cargo test -p sim
+      - run: cargo test --release -p sim
       - run: cargo clippy -p sim --all-targets -- -D warnings
       - run: cargo clippy --target wasm32-unknown-unknown -- -D warnings

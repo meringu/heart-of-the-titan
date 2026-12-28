@@ -3,7 +3,7 @@
 use crate::game::Game;
 use bevy::math::{Vec2, Vec3};
 use serde::Serialize;
-use sim::{events::EVENTS, feats, foes::*, gifts::*, run::*, *};
+use sim::{events::EVENTS, feats, foes::*, gifts::*, run::{Place, *}, *};
 
 #[derive(Serialize, Default, Clone)]
 pub struct Hud {
