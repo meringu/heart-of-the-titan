@@ -1741,11 +1741,6 @@ progress::-moz-progress-bar {
 [data-how="stopped"] h2 { color: var(--lit); }
 [data-how="sang"] h2 { color: #cdbcff; }
 
-.story {
-  display: grid;
-  gap: 6px;
-}
-
 .earned {
   display: flex;
   align-items: center;
@@ -2671,4 +2666,102 @@ details[open] > summary .way {
 #offer .waits {
   margin-top: 4px;
   color: var(--amber);
+}
+
+/* ---- scenes ---- */
+
+#tale {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#tale-skip {
+  position: absolute;
+  top: var(--pad-t);
+  right: var(--pad-r);
+  min-width: 72px;
+  min-height: 46px;
+  background: #23111be6;
+  font-weight: 800;
+}
+
+#tale .caption {
+  display: grid;
+  align-content: end;
+  gap: 12px;
+  min-height: 30%;
+  padding: 34px max(var(--pad-r), 18px) calc(var(--pad-b) + 4px) max(var(--pad-l), 18px);
+  background: linear-gradient(#170b1300, #170b13d9 34px, #170b13f2);
+}
+
+#tale-text {
+  max-width: 34em;
+  min-height: 3.9em;
+  margin-inline: auto;
+  font-size: 1.28rem;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+  transition: opacity 0.28s;
+}
+
+#tale.turning #tale-text {
+  opacity: 0;
+}
+
+#tale .go {
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 34em;
+  margin-inline: auto;
+}
+
+#tale-dots {
+  display: flex;
+  gap: 5px;
+}
+
+#tale-dots i {
+  width: 24px;
+  height: 5px;
+  border-radius: 3px;
+  background: #f6ead640;
+}
+
+#tale-dots .done {
+  background: #f6ead699;
+}
+
+#tale-dots .here {
+  background: var(--amber);
+}
+
+#tale-next {
+  min-width: 96px;
+  min-height: 46px;
+  font-weight: 800;
+}
+
+#tale-next.last {
+  border-color: transparent;
+  background: linear-gradient(#dc3a4a, #a81d35);
+  color: #fff4e4;
+}
+
+@media (min-aspect-ratio: 1/1) {
+  #tale-text {
+    min-height: 2.6em;
+  }
+}
+
+.watch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.watch button,
+#watch-opening {
+  min-height: 44px;
 }

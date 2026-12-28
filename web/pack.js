@@ -1,7 +1,7 @@
 // The pause sheet, which is also where a hero's gifts and relics are read.
 import { $, ask, fill, h, open, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { PLACES, art, RARITY, cat, family, gift, hero, omen, placeName, relic, rich, spirit, stageText, stop } from "./text.js";
+import { PLACES, art, RARITY, cat, family, gift, hero, omen, place, placeName, relic, rich, spirit, stageText, stop } from "./text.js";
 import { app, order } from "./app.js";
 
 /** Alone, the run stands still while this is open. */
@@ -25,7 +25,7 @@ export function openPack(hud, paused) {
   fill(
     $("pack-body"),
     [
-      h("p.soft", null, `${k.name}, ${k.forms[me.form].name}. ${cat.worlds[hud.world]}, ${hud.step >= cat.rooms ? "the boss" : `room ${hud.step + 1} of ${cat.rooms}`}${hud.depth ? `. Depth ${hud.depth}` : ""}`),
+      h("p.soft", null, `${k.name}, ${k.forms[me.form].name}. ${hud.rooms ? place(hud.world, hud.step) : "The entrance"}${hud.depth ? `. Depth ${hud.depth}` : ""}`),
       hud.omen ? h("div.item.omen", null, icon("omen"), h("div", null, h("b", null, `Omen: ${omen(hud.omen).name}`), h("p", null, stop(omen(hud.omen).text)))) : null,
       h("h3", null, "Gifts"),
       sorted.length ? h("div.list", null, sorted.map(giftLine)) : h("p.soft", null, "None yet. Spirits give them after fights."),

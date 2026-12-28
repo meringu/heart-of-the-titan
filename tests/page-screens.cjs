@@ -63,12 +63,28 @@ const SCREENS = {
   broken: { run: FIGHT, go: (p) => p.evaluate(() => document.getElementById("game").dispatchEvent(new Event("webglcontextlost"))) },
   replaying: { run: { ...FIGHT, replaying: 3000, tick: 2200 } },
   lost: { run: { ...FIGHT, lost: true } },
-  hint: { run: FIGHT, more: { hints: [] } },
+  hint: { run: FIGHT, more: { hints: ["opening"] } },
+  ...Object.fromEntries([["opening", 0], ["opening", 4], ["sang", 3], ["stopped", 1]].map(([tale, shot]) => [`tale-${tale}-${shot}`, { more: { endings: ["stopped", "sang"] }, go: async (p) => {
+    await p.click("#book");
+    await p.click('#tabs button:text-is("Memories")');
+    await p.locator(".watch button").nth(["opening", "stopped", "sang"].indexOf(tale)).click();
+    for (let n = 0; n <= shot; n++) {
+      if (n) await p.click("#tale-next");
+      await p.waitForFunction(([tale, shot]) => mock.tale?.join() === [tale, shot].join(), [tale, n]);
+      await p.waitForTimeout(700);
+    }
+  } }])),
+  "book-endings": { more: { endings: ["stopped", "sang"] }, go: async (p) => (await p.click("#book"), await p.click('#tabs button:text-is("Memories")')) },
+  "entrance-first": { fresh: true, opening: true, run: {} },
+  "entrance-guest": { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, omen: null }, then: () => mock.set({ me: 1 }) },
+  "entrance-wait": { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, omen: "GlassBones", gifts: [{ id: "CinderAttack", rarity: 0, level: 0, value: 20 }] } },
+  entrance: { party: 3, run: { entrance: true, phase: "begin", rooms: 0, offer: null, marks: [door(0.5, "fight", { y: 0.16, reward: "gift", spirit: "Cinder" }), mark({ t: "gift", x: 0.62, y: 0.4 }), mark({ t: "omen", x: 0.35, y: 0.5 })] } },
+  "gift-first": { more: { hints: ["opening"] }, run: {} },
   "end-lost": { run: { ...FIGHT, tally: { ...FIGHT.tally, feats: [0, 1, 23], memories: 1 } }, then: () => mock.set({ phase: "lost" }), wait: 4600 },
-  "end-stopped": { party: 3, run: { ...FIGHT, world: 3, step: 5, rooms: 24, depth: 6 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 248, feats: [0, 1, 2, 3, 4, 8, 9] } }), wait: 5400 },
+  "end-stopped": { party: 3, run: { ...FIGHT, world: 3, step: 5, rooms: 24, depth: 6 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 248, feats: [0, 1, 2, 3, 4, 8, 9] } }), wait: 3900 },
   "end-felled": { more: { echoes: 200 }, run: { ...FIGHT, omen: "Giants" }, then: () => mock.set({ phase: "lost", tally: { felled: "Angler", feats: [0, 1] } }), wait: 4600 },
-  "end-trial": { more: { trials: { tinder: TRIED.tinder } }, start: async (p) => (await p.click("#daily"), await p.click('#runs-tabs button:text-is("Trials")'), await p.click(".trials li:nth-child(2) button")), run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 150, feats: [0, 1] } }), wait: 5400 },
-  "end-sang": { run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 2, echoes: 180, feats: [5] } }), wait: 5400 },
+  "end-trial": { more: { trials: { tinder: TRIED.tinder } }, start: async (p) => (await p.click("#daily"), await p.click('#runs-tabs button:text-is("Trials")'), await p.click(".trials li:nth-child(2) button")), run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 150, feats: [0, 1] } }), wait: 3900 },
+  "end-sang": { run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 2, echoes: 180, feats: [5] } }), wait: 3900 },
 };
 
 /** What is wrong with how the page is laid out right now. */
@@ -97,6 +113,8 @@ function faults(touch) {
     if (touch && e.matches("label:has(input[type=radio])") && (r.width < 41.5 || r.height < 43.5)) out.push(`${name(e)} is ${Math.round(r.width)}×${Math.round(r.height)}`);
   }
   // Things that stand still in a run must not lie on each other.
+  const picture = document.querySelector("#tale:not([hidden]) .caption")?.getBoundingClientRect();
+  if (picture && innerHeight > innerWidth && picture.top < innerHeight * 0.66) out.push(`the caption begins at ${Math.round((picture.top / innerHeight) * 100)}% of the screen`);
   const parts = [...document.querySelectorAll("#wake, #where, #pause, #friends-bars, #boss, #toasts > *, #mine, #skill, #ult, #hint, #memory, #offer, #task, .mark")].filter((e) => !top && e.closest("#hud, #toasts") && !document.getElementById("hud").hidden && seen(e));
   for (const [i, a] of parts.entries()) {
     for (const o of parts.slice(i + 1)) {
@@ -124,12 +142,14 @@ async function screens(sizes, only, pictures) {
         if (s.party) await p.evaluate(() => (document.getElementById("setup").click(), (document.getElementById("bot-2").value = "Knell"), document.getElementById("bot-2").dispatchEvent(new Event("change")), document.getElementById("setup-dialog").close()));
         if (s.omens) await p.evaluate(() => (mock.omens = true));
         await (s.start ? s.start(p) : p.click("#play"));
+        if (s.opening) await p.click("#tale-skip");
         await p.waitForFunction(() => !document.getElementById("hud").hidden);
         await p.evaluate((o) => mock.set(o), s.run);
         await p.waitForTimeout(60);
         if (s.then) await p.evaluate(s.then);
         await p.waitForTimeout(s.wait ?? 900);
       }
+      if (/^end-(stopped|sang|trial)/.test(name)) await p.click("#tale-skip"), await p.waitForTimeout(1600);
       if (s.go) await s.go(p);
       await p.waitForTimeout(350);
       const f = await p.evaluate(faults, size[0] !== 1280);

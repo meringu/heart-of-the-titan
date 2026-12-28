@@ -12,6 +12,7 @@ import { drawNumbers, drawRun, resetRun, resize, toast } from "./run.js";
 import { offerKey, offerOpen, placeOpen } from "./offer.js";
 import { openPack, setupPack } from "./pack.js";
 import { drawEnd } from "./end.js";
+import { dropTale, playTale, setupTale, taleMusic, watch } from "./tale.js";
 import { setupBook } from "./book.js";
 import { app, order, post } from "./app.js";
 
@@ -21,8 +22,9 @@ const url = new URLSearchParams(location.search);
 // ---- screens ----
 
 app.show = (name) => {
+  if (name !== "tale") dropTale();
   app.view = name;
-  for (const id of ["menu", "room", "hud", "end"]) $(id).hidden = id !== name;
+  for (const id of ["menu", "room", "hud", "tale", "end"]) $(id).hidden = id !== name;
   document.documentElement.dataset.view = name;
   if (name !== "hud") thumb.stop();
 };
@@ -86,9 +88,14 @@ function enterRun() {
 }
 
 /** The run is over, or given up. */
-app.finish = (gaveUp) => {
+app.finish = async (gaveUp) => {
   if (gaveUp) paid = keep.endRun(hud);
   closeDialogs();
+  if (!gaveUp && hud.phase === "won") {
+    awake?.release();
+    // The run stays on behind the scene and the end screen, so friends aren't left alone.
+    if (!(await playTale(hud.tally.ending === 2 ? "sang" : "stopped"))) return;
+  }
   drawEnd(hud, paid, { gaveUp, practice: run.mode === "daily" && !paid?.scored });
   if (gaveUp && app.lobby) leaveRoom();
   if (gaveUp) showHero();
@@ -98,6 +105,7 @@ app.finish = (gaveUp) => {
 };
 
 const music = () => {
+  if (app.view === "tale") return [taleMusic(), "tale", 0];
   if (app.view !== "hud" || !hud?.playing) return [3, "menu", 0];
   const fight = hud.phase === "fight";
   return [hud.world, hud.boss ? "boss" : fight ? "fight" : "peace", hud.stage];
@@ -198,6 +206,8 @@ setupMenu();
 setupRoom();
 setupPack();
 setupBook();
+setupTale();
+$("watch-opening").addEventListener("click", () => watch("opening"));
 for (const b of document.querySelectorAll("[data-open]")) {
   b.addEventListener("click", () => open($(b.dataset.open + "-dialog") ? b.dataset.open + "-dialog" : b.dataset.open));
 }

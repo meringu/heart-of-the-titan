@@ -93,8 +93,9 @@ export function reward(m) {
   return "";
 }
 
-export const place = (world, step) =>
-  step >= cat.rooms ? `${cat.worlds[world]}, the boss` : `${cat.worlds[world]}, room ${step + 1} of ${cat.rooms}`;
+/** A run begins in the entrance, which isn't one of the rooms. */
+export const place = (world, step, rooms) =>
+  rooms === 0 ? "the entrance" : step >= cat.rooms ? `${cat.worlds[world]}, the boss` : `${cat.worlds[world]}, room ${step + 1} of ${cat.rooms}`;
 
 /** The numbers of a hero's form, as pairs. */
 export function numbers(kind, form) {
@@ -114,19 +115,3 @@ export function numbers(kind, form) {
 export const HOW = { stopped: "Stopped the heart", sang: "Sang to the heart", fell: "Fell", left: "Turned back" };
 
 export const stop = (s) => (/[.!?]$/.test(s) ? s : s + ".");
-
-export const ENDINGS = {
-  1: [
-    "The ground lies still, and no more roofs fall in the village.",
-    "The climbers go home over the shell before evening. People stand in their doorways and count them.",
-    "In spring the birds nest in the crack again.",
-    "It is only a hill now. The village called it the Hill all along.",
-  ],
-  2: [
-    "You sing the song from the first line, past the place where it broke off, to the end.",
-    "The heart slows down. The dream of the sea is over, and Old Mother sleeps.",
-    "In the night she gets up without waking. She lifts each foot over each roof.",
-    "In the morning there is a valley where the Hill was, and her footprints lead north, after the others.",
-    "Hush is still singing.",
-  ],
-};

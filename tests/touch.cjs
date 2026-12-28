@@ -10,16 +10,6 @@ const server = http.createServer((q, s) => {
     s.end(b);
   });
 }).listen(0);
-/** Takes the first card until there is nothing more to choose. */
-async function choose(p) {
-  while (await p.evaluate(() => !!window.titan.offer)) {
-    // Cards don't listen right after they come up.
-    await p.waitForTimeout(900);
-    const card = p.locator("#offer .card:enabled").first();
-    if (await card.count()) await card.click().catch(() => {});
-    await p.waitForTimeout(500);
-  }
-}
 
 (async () => {
   const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -29,19 +19,16 @@ async function choose(p) {
   await p.goto(`http://localhost:${server.address().port}/?quality=0`);
   await p.waitForFunction(() => window.titan && document.getElementById("loading").hidden);
   await p.tap("#play");
+  await p.tap("#tale-skip");
   await p.waitForFunction(() => window.titan.playing && window.titan.tick > 20);
-  assert(await p.evaluate(() => !!window.titan.offer), "a run starts with a gift to choose");
-  await choose(p);
-  assert.equal((await p.evaluate(() => window.titan.gifts)).length, 1, "a tap takes a gift");
+  assert(!(await p.isVisible("#offer")), "nothing is in the way before the first steps");
   const cdp = await c.newCDPSession(p);
   const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
   const hud = () => p.evaluate(() => window.titan);
   const sleep = (ms) => p.waitForTimeout(ms);
 
-  /** The skill can be used again. A cleared room may bring cards up first. */
+  /** The skill can be used again. */
   const ready = async () => {
-    await p.waitForFunction(() => window.titan.offer || window.titan.skill_seconds === 0 || window.titan.phase === "lost");
-    await choose(p);
     await p.waitForFunction(() => window.titan.skill_seconds === 0);
     assert((await hud()).phase !== "lost", "the hero fell before the test was over");
   };

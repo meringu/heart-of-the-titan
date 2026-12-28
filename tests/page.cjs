@@ -11,7 +11,7 @@ const SMALL = [[360, 640], [390, 844]], WIDE = [[844, 390], [1280, 800]];
 const PARTS = [
   (c, s) => s.screens(SMALL),
   (c, s) => s.screens(WIDE),
-  async (c) => { for (const check of [c.thumbs, c.keys, c.paying, c.buying, c.daily, c.browser]) await check(); },
+  async (c) => { for (const check of [c.thumbs, c.keys, c.paying, c.buying, c.daily, c.browser, c.tales]) await check(); },
   async (c) => { for (const check of [c.tables, c.friends, c.more]) await check(); },
 ];
 

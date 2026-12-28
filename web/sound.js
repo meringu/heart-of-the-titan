@@ -221,7 +221,7 @@ const note = (m, degree, octave) => {
 
 /**
  * Call it with every frame: it writes down the notes of the next moment.
- * `mood` is menu, peace, fight or boss, `stage` how awake the Titan is, from 0 to 4.
+ * `mood` is menu, tale, peace, fight or boss, `stage` how awake the Titan is, from 0 to 4.
  */
 export function playMusic(world, mood, stage) {
   if (!ctx || ctx.state !== "running" || !volume.music) return;
@@ -246,7 +246,7 @@ export function playMusic(world, mood, stage) {
     tone("sine", note(m, chordRoot, 0), note(m, chordRoot, 0), length * 15, 0.2, delay, soft, length * 2);
   }
   // Single notes, by chance, more of them in peace.
-  if (at % 2 === 0 && Math.random() < m.busy * (1 - tension * 0.55)) {
+  if (at % 2 === 0 && Math.random() < m.busy * (mood === "tale" ? 0.45 : 1) * (1 - tension * 0.55)) {
     const d = chordRoot + [0, 2, 4, 6, 7, 9][Math.floor(Math.random() * 6)];
     tone("sine", note(m, d, 2), note(m, d, 2), 1.6, 0.07 + Math.random() * 0.05, delay, soft);
   }

@@ -3,6 +3,7 @@ import { $, ask, clock, h, number, open, plural, tabs } from "./util.js";
 import { icon } from "./icons.js";
 import { HOW, PLACES, art, artForms, artsOf, cat, family, gift, hero, needs, omen, omenParts, place, placeName, plain, relic, rich, spirit, stop } from "./text.js";
 import { trial } from "./trials.js";
+import { watch } from "./tale.js";
 import * as keep from "./keep.js";
 
 const { progress } = keep;
@@ -26,7 +27,7 @@ function pastRun(r) {
   return h("details", { "--tint": k.color },
     h("summary", null, icon(k.id),
       h("div", null, h("b", null, k.name, k.forms[r.form] ? `, ${k.forms[r.form].name}` : ""),
-        h("p", null, won ? HOW[r.how] : `${HOW[r.how] ?? HOW.left}: ${place(r.world ?? 0, r.step ?? 0)}`),
+        h("p", null, won ? HOW[r.how] : `${HOW[r.how] ?? HOW.left}: ${place(r.world ?? 0, r.step ?? 0, r.rooms)}`),
         h("p.soft", null, [r.mode === "daily" ? "Daily run" : name ? `Trial “${name}”` : "", r.depth ? `Depth ${r.depth}` : "", o?.name, `${clock(r.fought ?? 0)} of fighting`].filter(Boolean).join(". "))),
       icon("down", "way")),
     h("ul.list", null,
@@ -103,6 +104,10 @@ const PAGES = {
     return [
       of(n, cat.memories.length),
       n < cat.memories.length ? h("p.soft", null, "The bosses of the first three worlds each leave a memory, and some events hold one. They come in order.") : null,
+      h("div.watch", null,
+        h("button", { onclick: () => watch("opening") }, "Watch the opening"),
+        keep.reached("stopped") ? h("button", { onclick: () => watch("stopped") }, "Watch the ending: the heart stops") : null,
+        keep.reached("sang") ? h("button", { onclick: () => watch("sang") }, "Watch the ending: she sleeps") : null),
       h("ol.memories", null, cat.memories.slice(0, n).map((m) => h("li", null, h("b", null, m.name), h("p", null, m.text)))),
     ].filter(Boolean);
   },

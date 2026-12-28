@@ -21,7 +21,7 @@ const PLAYED = {
   feats: ["Inside", "Through the shell", "Out of breath", "Swallowed", "Stopped", "Untouched"],
   seen: { gifts: ["CinderAttack", "Bellows", "Pyre", "Steam"], relics: ["OldBoot", "Cork", "Lens"], foes: ["Mite", "Spitter", "Tusker", "Hermit", "Gnat", "Choir", "Antibody"] },
   records: { Ember: { runs: 14, wins: 3, rooms: 24, depth: 4, fastest: 702, hit: 1240, kills: 388 }, Gale: { runs: 3, wins: 0, rooms: 11, hit: 310, kills: 120 } },
-  hints: ["walk", "attack", "skill", "ground", "ult", "door", "waking"],
+  hints: ["opening", "gift", "walk", "attack", "skill", "ground", "ult", "door", "waking"],
   choice: { hero: "Ember", forms: { Ember: 1 }, depth: 3, bots: ["Fern", null] },
   paid: [],
 };
@@ -63,11 +63,14 @@ async function page(size, stored, still = true) {
   await p.waitForFunction(() => document.getElementById("loading").hidden);
   return p;
 }
-/** One more page in a context, which shares its storage and can talk to the others. */
+/** One more page in a context, which shares its storage and can talk to the others. Whoever plays there knows the opening. */
 async function tab(c, url) {
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
   await p.addInitScript({ content: mock.script() });
+  await p.addInitScript(() => {
+    if (!localStorage.getItem("heart-of-the-titan/progress")) localStorage.setItem("heart-of-the-titan/progress", JSON.stringify({ v: 2, hints: ["opening"] }));
+  });
   await p.goto(url);
   await p.waitForFunction(() => document.getElementById("loading").hidden);
   return p;

@@ -16,9 +16,17 @@ const launch = () => chromium.launch({ args: ["--use-angle=swiftshader", "--enab
 const hud = (p) => p.evaluate(() => window.titan);
 const until = (p, what, f, ms = 40_000) => p.waitForFunction(f, null, { timeout: ms }).catch(() => assert.fail("never happened: " + what));
 
-/** Takes the first card until nobody has anything left to choose. The guest gets cards after the host's omen. */
+/** Walks straight ahead until cards come up, as they do beside the omens and the first gift. */
+async function walk(p, what) {
+  await p.bringToFront();
+  await p.keyboard.down("KeyW");
+  await until(p, what, () => !!window.titan.offer);
+  await p.keyboard.up("KeyW");
+}
+
+/** Takes the first card until there is nothing more to choose. */
 async function choose(p) {
-  while (await p.evaluate(() => !!window.titan.offer || window.titan.phase === "begin")) {
+  while (await p.evaluate(() => !!window.titan.offer)) {
     // Cards don't listen right after they come up.
     await p.waitForTimeout(900);
     const card = p.locator("#offer .card:enabled").first();
@@ -54,8 +62,15 @@ async function choose(p) {
   await until(host, "the guest's hero", () => document.getElementById("seats").textContent.includes("Gale"));
   await host.click("#start");
   for (const p of pages) await until(p, "a run", () => window.titan.playing && window.titan.tick > 40);
-  await Promise.all(pages.map(choose));
-  for (const p of pages) await until(p, "the first gift", () => window.titan.gifts.length > 0 && window.titan.tick > 100);
+  assert((await Promise.all(pages.map(hud))).every((h) => h.entrance && !h.offer), "the run begins in the entrance, with nothing to choose yet");
+  await walk(host, "the omens");
+  await choose(host);
+  await until(guest, "the omen", () => !!window.titan.omen);
+  for (const p of pages) {
+    await walk(p, "the gifts");
+    await choose(p);
+  }
+  for (const p of pages) await until(p, "an open door", () => window.titan.gifts.length > 0 && window.titan.marks.some((m) => m.t === "door"));
   let [a, b] = [await hud(host), await hud(guest)];
   assert(a.leader && !b.leader && a.me !== b.me && b.heroes[b.me].kind === "Gale");
   assert(Math.abs(a.tick - b.tick) < 25, `ticks ${a.tick} and ${b.tick}`);

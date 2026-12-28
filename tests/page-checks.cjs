@@ -486,6 +486,8 @@ async function more() {
   assert.doesNotMatch(await calm.textContent("#tabs"), /Arts|Omens|Rooms/);
   await calm.keyboard.press("Escape");
   await calm.tap("#play");
+  await calm.tap("#tale-skip");
+  await calm.waitForFunction(() => mock.setup);
   assert.equal(await calm.evaluate(() => mock.setup.first), true, "the first run has no omen");
   await calm.context().close();
 
@@ -503,14 +505,11 @@ async function more() {
   assert.equal(await p.evaluate(() => mock.hud.omen), "ManyTasks");
   assert.equal((await p.textContent("#offer h2")).trim(), "Choose your first gift");
   assert.equal(await p.evaluate(() => mock.setup.first), false, "only the first run of all goes without an omen");
-  // The first room is laid out again when the omen is taken, and its name is shown once.
+  // Each world is named when its first room begins.
   await p.evaluate(() => mock.set({ news: [{ t: "world", world: 0 }] }));
   await p.waitForTimeout(60);
   assert.equal(await p.isVisible("#card"), true);
   await p.waitForFunction(() => document.getElementById("card").hidden, null, { timeout: 9000 });
-  await p.evaluate(() => mock.set({ news: [{ t: "world", world: 0 }] }));
-  await p.waitForTimeout(60);
-  assert.equal(await p.isVisible("#card"), false, "a world is named once");
   await p.evaluate(() => mock.set({ news: [{ t: "world", world: 1 }] }));
   await p.waitForTimeout(60);
   assert.equal(await p.isVisible("#card"), true);
@@ -563,6 +562,7 @@ async function more() {
   const l = await page(PHONE, { progress: { ...PLAYED, records: { ...PLAYED.records, Ember: { ...PLAYED.records.Ember, wins: 0, depth: 0 } } } }, false);
   const win = async (o) => {
     await l.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ...o.tally, ending: 1, feats: [] } }), { ...FIGHT, tick: 900, ...o });
+    await l.tap("#tale-skip");
     await l.waitForFunction(() => !document.getElementById("end").hidden);
   };
   await l.tap("#about");
@@ -643,6 +643,7 @@ async function more() {
   // 50 echoes for each run, and 20 for the first time it is won.
   for (const echoes of [70, 120]) {
     await r.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ...o.tally, ending: 1, echoes: 50, feats: [] } }), FIGHT);
+    await r.tap("#tale-skip");
     await r.waitForFunction(() => !document.getElementById("end").hidden);
     k = await progress(r);
     assert.equal(k.trials.tinder.won, true);
@@ -657,4 +658,137 @@ async function more() {
   console.log("omens, arts, looks, trials and the history work");
 }
 
-module.exports = { thumbs, keys, paying, buying, daily, tables, browser, friends, more };
+/** The story: the opening once before the first run alone, the endings after a win, and all of them from the book. */
+async function tales() {
+  const at = (p, tale, shot) => p.waitForFunction(([tale, shot]) => mock.tale?.join() === `${tale},${shot}` && !document.getElementById("tale").classList.contains("turning"), [tale, shot]);
+  const inRun = (p) => p.waitForFunction(() => !document.getElementById("hud").hidden && mock.last("play"));
+
+  // Skip works at every picture, and what follows is the run.
+  for (let shot = 0; shot < 5; shot++) {
+    const p = await page(PHONE, null, false);
+    await p.tap("#play");
+    assert(await p.isVisible("#tale-skip"), "Skip is there from the first moment");
+    for (let n = 0; n <= shot; n++) {
+      await at(p, "opening", n);
+      await p.waitForTimeout(400);
+      if (n < shot) await p.touchscreen.tap(195, 300);
+    }
+    assert.equal(await p.textContent("#tale-next"), shot === 4 ? "Climb down" : "Next");
+    if (shot % 2) await p.keyboard.press("Escape");
+    else await p.tap("#tale-skip");
+    await inRun(p);
+    assert.equal(await p.evaluate(() => mock.orders.filter((o) => o.t === "play").length), 1);
+    await p.context().close();
+  }
+
+  // A reload in the middle begins again from the menu. Seen to its end, the opening never comes back.
+  const p = await page(PHONE, null, false);
+  await p.tap("#play");
+  await at(p, "opening", 0);
+  await p.waitForTimeout(400);
+  await p.keyboard.press("Enter");
+  await at(p, "opening", 1);
+  await p.reload();
+  await p.waitForFunction(() => document.getElementById("loading").hidden);
+  assert(await p.isVisible("#play"));
+  assert(!(await p.isVisible("#resume")), "no run has begun");
+  await p.tap("#play");
+  for (let n = 0; n < 5; n++) {
+    await at(p, "opening", n);
+    await p.waitForTimeout(400);
+    await p.tap("#tale-next");
+  }
+  await inRun(p);
+
+  // The first run: nothing to choose and no title before the hero has moved.
+  await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => mock.setup.first), true);
+  for (const id of ["offer", "card", "task", "notice", "build"]) assert(!(await p.isVisible("#" + id)), id + " is out of the way");
+  assert.equal(await p.textContent("#hint"), "Drag anywhere to walk");
+  const cdp = await p.context().newCDPSession(p);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const hint = (text) => p.waitForFunction((text) => document.getElementById("hint").textContent.startsWith(text), text, { timeout: 9000 });
+  await p.waitForTimeout(1500);
+  assert.equal(await p.textContent("#hint"), "Drag anywhere to walk", "a hint waits until it is followed");
+  await touch("touchStart", 195, 600);
+  for (const y of [580, 560, 540]) await p.waitForTimeout(60), await touch("touchMove", 195, y);
+  await hint("Walk into a door");
+  await touch("touchEnd");
+  // Through the door: the world has its name now, and creatures come.
+  await p.evaluate(() => mock.set({ entrance: false, phase: "fight", marks: [], waves: 1, rooms: 1, news: [{ t: "world", world: 0 }] }));
+  await p.waitForFunction(() => !document.getElementById("card").hidden);
+  await hint("Let go to attack");
+  await p.evaluate(() => (mock.hud.heroes[0].damage = 300));
+  await p.waitForFunction(() => !document.getElementById("hint").textContent);
+  await p.evaluate(() => mock.set({ sounds: [["foe-warn", 1]] }));
+  await hint("Shapes on the ground");
+  await p.evaluate(() => mock.set({ waves: 0 }));
+  await hint("Flick in a direction");
+  // Cards come up, and the hint makes room for them. The first gift says what a gift is.
+  await p.evaluate(() => mock.set({ phase: "clear", offer: structuredClone(mock.first) }));
+  await p.waitForFunction(() => !document.getElementById("offer").hidden && !document.getElementById("hint").textContent);
+  assert.match(await p.textContent("#offer header"), /A gift changes how your hero fights/);
+  await p.waitForTimeout(900);
+  assert.equal(await p.textContent("#hint"), "", "no hint while choosing");
+  await p.locator("#offer .card").first().tap();
+  await p.waitForFunction(() => document.getElementById("offer").hidden);
+  await p.evaluate(() => mock.set({ phase: "fight", skill: 1, skill_seconds: 0 }));
+  await hint("Flick in a direction");
+  const known = (await progress(p)).hints;
+  assert(["opening", "walk", "attack", "ground", "gift"].every((x) => known.includes(x)) && !known.includes("skill"), known.join());
+
+  // Later runs begin without the opening, and it can be seen again from Help.
+  await p.evaluate(() => mock.set({ phase: "lost", offer: null }));
+  await p.waitForFunction(() => !document.getElementById("end").hidden);
+  await p.tap("#done");
+  await p.tap("#play");
+  await inRun(p);
+  assert.equal(await p.evaluate(() => mock.setup.first), false);
+  assert(!(await p.isVisible("#tale")));
+  await p.tap("#pause");
+  await p.tap("#give-up");
+  await p.tap("#ask-yes");
+  await p.tap("#done");
+  await p.tap("nav [data-open=how]");
+  await p.tap("#watch-opening");
+  await at(p, "opening", 0);
+  await p.tap("#tale-skip");
+  await p.waitForFunction(() => !document.getElementById("menu").hidden && mock.orders.at(-1).t === "menu");
+  await p.context().close();
+
+  // Pictures go on by themselves, but the last one waits.
+  const w = await page(PHONE, { progress: { ...PLAYED, hints: [] } }, false);
+  await w.clock.install();
+  await w.tap("#play");
+  const turned = [];
+  for (let s = 0; s < 80; s += 0.5) {
+    await w.clock.runFor(500);
+    const shot = await w.evaluate(() => mock.tale[1]);
+    turned[shot] ??= s;
+  }
+  assert.equal(turned.length, 5);
+  for (let n = 1; n < 5; n++) assert(turned[n] - turned[n - 1] > 4 && turned[n] - turned[n - 1] < 12, `time to read: ${turned}`);
+  assert(await w.isVisible("#tale"));
+  await w.context().close();
+
+  // An ending comes before the end screen, and the book keeps it.
+  const e = await page(PHONE, { progress: { ...PLAYED, feats: [], endings: [] } }, false);
+  const memories = async () => (await e.tap("#book"), await e.tap('#tabs button:text-is("Memories")'));
+  await memories();
+  assert.equal(await e.locator(".watch button").count(), 1, "endings are a surprise");
+  await e.keyboard.press("Escape");
+  await e.tap("#play");
+  await e.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ending: 2, echoes: 5, feats: [] } }), FIGHT);
+  await at(e, "sang", 0);
+  assert.equal((await progress(e)).echoes, PLAYED.echoes + 5, "the run is paid before the story");
+  await e.tap("#tale-skip");
+  await e.waitForFunction(() => !document.getElementById("end").hidden);
+  assert.match(await e.textContent("#end-title"), /She sleeps/);
+  await e.tap("#done");
+  await memories();
+  assert.equal(await e.locator(".watch button").count(), 2);
+  await e.context().close();
+  console.log("the story is told once, and only to those who want it");
+}
+
+module.exports = { tales, thumbs, keys, paying, buying, daily, tables, browser, friends, more };

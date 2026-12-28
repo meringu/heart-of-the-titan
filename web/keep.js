@@ -49,6 +49,8 @@ function complete(raw) {
     /** The last runs that were paid, so none is paid twice. */
     paid: list(p.paid),
     hints: list(p.hints),
+    /** Endings that were reached: stopped, sang. */
+    endings: list(p.endings),
     /** What was chosen in the menu last. */
     choice: { hero: "Ember", forms: {}, skins: {}, depth: 0, bots: [], ...obj(p.choice) },
   };
@@ -134,7 +136,7 @@ export function startRun(run) {
   change((p) => {
     if (p.run?.id === run.id || p.paid.includes(run.id)) return;
     if (p.run) settle(p, whole(p.run.echoes), "left");
-    p.run = { ...run, world: 0, step: 0, rooms: 1, echoes: 0, memories: 0, found: [], feats: [] };
+    p.run = { ...run, world: 0, step: 0, rooms: 0, echoes: 0, memories: 0, found: [], feats: [] };
     if (run.mode === "daily" && !p.daily[run.day]) {
       p.daily[run.day] = { run: run.id, hero: run.hero, form: run.form, depth: run.depth };
       const days = Object.keys(p.daily).sort((a, b) => b - a);
@@ -142,6 +144,12 @@ export function startRun(run) {
     }
   });
 }
+
+/** Hints and scenes that were shown. */
+export const knows = (id) => now.hints.includes(id);
+export const learn = (id) => knows(id) || change((p) => p.hints.includes(id) || p.hints.push(id));
+/** Whether an ending was reached. Its feat tells it for wins from before endings were kept. */
+export const reached = (ending) => now.endings.includes(ending) || now.feats.includes(cat.feats[ending === "sang" ? 5 : 4].name);
 
 /** What a run is remembered by. */
 const built = (hud) => ({
@@ -228,6 +236,8 @@ export function endRun(hud) {
     const echoes = Math.max(t.echoes, whole(p.run.echoes));
     const r = settle(p, echoes, won ? (t.ending === 2 ? "sang" : "stopped") : hud.phase === "lost" ? "fell" : "left");
     if (!r) return null;
+    const ending = t.ending === 2 ? "sang" : "stopped";
+    if (won && !p.endings.includes(ending)) p.endings.push(ending);
     const me = hud.heroes[hud.me];
     const old = obj(p.records[r.hero]);
     const looks = [1, 2].filter((i) => skinOpen(r.hero, i));

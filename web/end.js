@@ -1,7 +1,7 @@
 // The end of a run: how far it went, what it paid and what is new.
 import { $, clock, fill, h, number, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { ENDINGS, cat, foe, hero, omen, place, stop } from "./text.js";
+import { cat, foe, hero, omen, place, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 import { canOpen, dailyShare } from "./menu.js";
@@ -35,8 +35,8 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
     [
       h("h2", { id: "end-title" }, won ? (t.ending === 2 ? "She sleeps" : "The heart has stopped") : gaveUp ? "You turned back" : "You fell"),
       won
-        ? h("div.story", null, ENDINGS[t.ending === 2 ? 2 : 1].map((x) => h("p", null, x)))
-        : h("p", null, `${place(hud.world, hud.step)}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.${!gaveUp && foe(t.felled) ? ` ${a(foe(t.felled))} felled you.` : ""}`),
+        ? h("p", null, `${hero(hud.heroes[hud.me].kind).name} ${t.ending === 2 ? "sang to the heart" : "stopped the heart"}${hud.depth ? ` at depth ${hud.depth}` : ""}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.`)
+        : h("p", null, `${hud.rooms ? place(hud.world, hud.step) : "The entrance"}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.${!gaveUp && foe(t.felled) ? ` ${a(foe(t.felled))} felled you.` : ""}`),
       h("div.earned", null, icon("echo"), h("p", { ariaLabel: plural(echoes, "echo", "echoes") }, count, " echoes")),
       opens ? h("div.item.new", null, icon("echo"), h("div", null, h("p", null, opens.text)), h("button", { onclick: () => (app.lobby && leaveRoom(), opens.go()) }, "Go there")) : null,
       h("dl.numbers", null,

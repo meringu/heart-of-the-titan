@@ -3,6 +3,7 @@ import { $, fill, h, plural } from "./util.js";
 import { icon } from "./icons.js";
 import { RARITY, art, cat, family, gift, hero, omen, omenParts, placeName, relic, rich, spirit, stop, turnDown } from "./text.js";
 import { app } from "./app.js";
+import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 
 export const LEAVE = 14, REROLL = 15;
@@ -11,7 +12,7 @@ const GUARD = 650, GUARD_NEXT = 350;
 const TITLES = {
   omen: ["Choose an omen", "One rule for this whole run. It gives something and takes something"],
   art: ["Learn an art", "It is yours until the run ends"],
-  first: ["Choose your first gift", "It is yours until the run ends"],
+  first: ["Choose your first gift", ""],
   relics: ["Choose a relic", "It stays until the run ends"],
   boss: ["Choose a relic", "The boss leaves one behind"],
   improve: ["Improve a gift", ""],
@@ -26,6 +27,8 @@ let opened = 0;
 let armed = null;
 let sent = "";
 let chosen = [];
+/** This offer says what a gift is, because it is the first one. */
+let teaches = false;
 let push = () => {};
 let now = null;
 /** The cards in the order they are shown, by their place in the offer. */
@@ -36,6 +39,7 @@ export const offerOpen = () => !$("offer").hidden;
 export const placeOpen = () => offerOpen() && !!now?.station;
 export function forgetOffer() {
   shown = sent = "";
+  teaches = false;
   now = armed = null;
   $("offer").hidden = true;
 }
@@ -162,6 +166,8 @@ export function drawOffer(hud, thumb) {
   if (key === shown.key || (!key && !shown)) return;
   const box = $("offer");
   if (!o) {
+    if (teaches) keep.learn("gift");
+    teaches = false;
     now = null;
     shown = "";
     box.hidden = true;
@@ -181,6 +187,8 @@ export function drawOffer(hud, thumb) {
   const event = o.kind === "event" ? cat.events[o.event] : null;
   const from = o.kind === "spirit" ? spirit(o.spirit) : null;
   const [title, small] = event ? [event.name, event.text] : from ? [`${from.name}'s gifts`, from.about] : TITLES[o.kind];
+  teaches ||= !keep.knows("gift") && o.cards.some((c) => c.t === "gift") && o.kind !== "shop";
+  const about = teaches ? "A gift changes how your hero fights. It is yours until the run ends" : o.kind === "first" ? "It is yours until the run ends" : small;
   const scroll = same ? box.querySelector("ul").scrollTop : 0;
   box.className = `${o.station ? "station" : "reward"} ${o.kind}${same ? " same" : ""} many${Math.min(o.cards.length, 6)}`;
   box.style.setProperty("--tint", from?.color ?? "");
@@ -189,7 +197,7 @@ export function drawOffer(hud, thumb) {
     box,
     h("header", null,
       from || event ? icon(from ? from.id : "event") : null,
-      h("div", null, h("h2", { id: "offer-title" }, title), small ? h("p", null, stop(small)) : null,
+      h("div", null, h("h2", { id: "offer-title" }, title), about ? h("p", null, stop(about)) : null,
         waits ? h("p.waits", { role: "status" }, "Someone is waiting for you. After 45 seconds the first card is taken for you.") : null),
       h("span.purse", { ariaLabel: `${hud.marrow} marrow`, role: "img" }, icon("marrow"), String(hud.marrow))),
     h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Everything is sold.")),

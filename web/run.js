@@ -1,7 +1,7 @@
 // What shows while a run is on: the Titan's heart, health, buttons, labels in the room, numbers, news and hints.
 import { $, changes, h, number } from "./util.js";
 import { icon } from "./icons.js";
-import { ROOMS, art, cat, foe, gift, goal, hero, omen, plain, relic, reward, stageText, stop } from "./text.js";
+import { ROOMS, art, cat, foe, gift, goal, hero, omen, plain, relic, reward, spirit, stageText, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 import { drawOffer, forgetOffer, offerOpen, wasMine } from "./offer.js";
@@ -18,13 +18,12 @@ export function resetRun() {
   forgetOffer();
   marks.clear();
   memories = [];
-  since = { walked: 0, fight: 0, behind: 0 };
+  since = { walked: 0, behind: 0, room: -1, hits: 0, waves: 0, warned: -Infinity, cast: false, full: false };
   hint = null;
   live.length = 0;
   for (const id of ["marks", "toasts", "friends-bars"]) $(id).replaceChildren();
   for (const id of ["card", "memory", "notice", "boss", "task"]) $(id).hidden = true;
   toastsEnd = 0;
-  titled = -1;
   $("hint").textContent = "";
   $("fade").classList.remove("on");
 }
@@ -58,11 +57,11 @@ export function drawRun(hud, thumb) {
     $("world").textContent = cat.worlds[v];
     document.documentElement.dataset.world = v;
   });
-  put("step", `${hud.world} ${hud.step}`, () => {
+  put("step", `${hud.world} ${hud.step} ${hud.rooms > 0}`, () => {
     $("dots").replaceChildren(
-      ...Array.from({ length: cat.rooms + 1 }, (_, i) => h(`i${i < hud.step ? ".done" : i === hud.step ? ".here" : ""}${i === cat.rooms ? ".boss" : ""}`)),
+      ...Array.from({ length: cat.rooms + 1 }, (_, i) => h(`i${i < hud.step ? ".done" : i === hud.step && hud.rooms ? ".here" : ""}${i === cat.rooms ? ".boss" : ""}`)),
     );
-    $("dots").ariaLabel = hud.step >= cat.rooms ? "At the boss" : `Room ${hud.step + 1} of ${cat.rooms}`;
+    $("dots").ariaLabel = !hud.rooms ? "In the entrance" : hud.step >= cat.rooms ? "At the boss" : `Room ${hud.step + 1} of ${cat.rooms}`;
   });
   put("travel", hud.phase === "travel", (v) => $("fade").classList.toggle("on", v));
 
@@ -93,7 +92,7 @@ export function drawRun(hud, thumb) {
   button("skill", hud.skill, hud.skill_seconds > 0 ? String(Math.ceil(hud.skill_seconds)) : "", hud.skill >= 1);
   button("ult", hud.ult, hud.ult >= 1 ? "" : `${Math.floor(hud.ult * 100)}%`, hud.ult >= 1);
   put("ult-full", hud.ult >= 1, (v) => v && sound.play("ready", 0.7));
-  put("build", (hud.phase === "clear" || hud.phase === "begin") && !hud.offer, (v) => ($("build").hidden = !v));
+  put("build", (hud.phase === "clear" || hud.phase === "begin") && !hud.offer && !(hud.entrance && !hud.gifts.length && !hud.relics.length), (v) => ($("build").hidden = !v));
   put("gifts", hud.gifts.length + hud.relics.length + (hud.arts?.length ?? 0), (v) => ($("build").lastElementChild.textContent = `Bag ${v}`));
 
   drawFriends(hud);
@@ -184,11 +183,12 @@ function drawTask(hud, now) {
   });
 }
 
-/** Among friends one of them chooses the omen first. */
-function omenChooser(hud) {
-  if (hud.phase !== "begin" || hud.omen || hud.offer) return "";
-  const x = hud.heroes.find((x, i) => i !== hud.me && !x.empty && x.choosing);
-  return x ? `${hero(x.kind).name} chooses the omen for this run` : "";
+/** The door of the entrance opens when everyone has chosen: first the leader an omen for all, then each a gift. */
+function choosers(hud) {
+  if (hud.phase !== "begin" || hud.offer || hud.marks.some((m) => m.t !== "friend")) return "";
+  const first = hud.heroes.findIndex((x) => !x.empty);
+  if (!hud.omen) return first === hud.me ? "" : `${hero(hud.heroes[first].kind).name} chooses the omen for this run`;
+  return hud.gifts.length && hud.heroes.some((x, i) => i !== hud.me && !x.empty) ? "The door opens when everyone has a gift" : "";
 }
 
 function drawNotice(hud) {
@@ -199,7 +199,7 @@ function drawNotice(hud) {
       ? "Playing the run again up to where you left it"
       : hud.waiting
         ? "Waiting for the others"
-        : omenChooser(hud);
+        : choosers(hud);
   put("notice", text, (v) => {
     $("notice").hidden = !v;
     $("notice").firstElementChild.textContent = v;
@@ -215,7 +215,7 @@ function drawNotice(hud) {
 // ---- labels in the room ----
 
 const marks = new Map();
-const SIGNS = { fire: "rest", merchant: "shop", shrine: "event", nerve: "nerve" };
+const SIGNS = { fire: "rest", merchant: "shop", shrine: "event", nerve: "nerve", omen: "omen", gift: "gift" };
 const REWARDS = { art: "art", relic: "relic", marrow: "marrow", life: "heart", improve: "improve" };
 
 function markText(m, hud) {
@@ -232,6 +232,10 @@ function markText(m, hud) {
       return ["Event", ""];
     case "nerve":
       return ["Nerve", ""];
+    case "omen":
+      return ["Omen", ""];
+    case "gift":
+      return [m.spirit ? `${spirit(m.spirit).name}'s gift` : "Gift", ""];
     case "friend": {
       const x = hud.heroes[m.hero];
       return [hero(x.kind).name, x.down ? (x.helped > 0 ? "Getting up" : "Stand here to help") : ""];
@@ -296,7 +300,7 @@ function drawMarks(hud) {
     seen.add(key);
     let e = marks.get(key);
     if (!e) {
-      const sign = m.hidden ? "event" : m.t === "goal" ? (m.goal ?? hud.task?.goal) : m.t === "door" ? (m.spirit ?? REWARDS[m.reward] ?? m.room) : friend ? friend.kind : SIGNS[m.t];
+      const sign = m.hidden ? "event" : m.t === "goal" ? (m.goal ?? hud.task?.goal) : ["door", "gift"].includes(m.t) ? (m.spirit ?? REWARDS[m.reward] ?? m.room ?? SIGNS[m.t]) : friend ? friend.kind : SIGNS[m.t];
       const tint = friend ? hero(friend.kind).color : m.spirit ? cat.spirits.find((s) => s.id === m.spirit).color : null;
       const box = h(`div.mark.${m.t}${m.room ? "." + m.room : ""}`, tint ? { "--tint": tint } : null,
         h("i.held"), icon(sign), a ? h("div", null, h("b", null, a), b ? h("small", null, b) : null) : null, icon("down", "way"));
@@ -380,8 +384,6 @@ export function drawNumbers(now) {
 // ---- news ----
 
 /** Where the toasts end, so labels in the room can stay below them. */
-/** The world whose name was last shown. */
-let titled = -1;
 let toastsEnd = 0;
 const measure = () => (toastsEnd = $("toasts").childElementCount ? $("toasts").getBoundingClientRect().bottom + 6 : 0);
 
@@ -420,9 +422,6 @@ function news(n, hud) {
       navigator.vibrate?.([60, 80, 60]);
       return toast("heart", `The Titan: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "bad");
     case "world":
-      // The first room of a run is laid out again for its omen.
-      if (n.world === titled) return;
-      titled = n.world;
       return titleCard(`World ${n.world + 1} of ${cat.worlds.length}`, cat.worlds[n.world], "");
     case "boss":
       return titleCard("Boss", foe(n.foe).name, stop(foe(n.foe).text));
@@ -479,36 +478,53 @@ function drawMemory(hud, now) {
 
 // ---- hints in the first run ----
 
-/** Name, text for a thumb, text for a keyboard, when to show it, and when it has done its work. */
+const fighting = (d) => d.phase === "fight" && !d.heroes[d.me].down;
+const doors = (d) => d.marks.some((m) => m.t === "door");
+/**
+ * In their order: name, text for a thumb, text for a keyboard, when it is needed, when it has done its work, and for how
+ * many seconds it shows at most. A hint is known once it has done its work or had its time.
+ */
 const HINTS = [
-  ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", (d) => d.phase === "fight", () => since.walked > 1500],
-  ["attack", "Let go to attack. You stand still while you do", "Stand still to attack the nearest creature", (d) => d.phase === "fight" && since.walked > 1500, (d) => d.heroes[d.me].damage > 150],
-  ["skill", "Flick, or tap, for your skill", "Click for your skill, or press Space", (d) => d.phase === "fight" && d.heroes[d.me].damage > 150, (d) => d.skill < 1],
-  ["ground", "Shapes on the ground show where a hit will land. Walk out of them", null, (d) => d.phase === "fight" && since.fight > 9000, () => false],
-  ["ult", "The star button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => d.phase === "fight" && d.ult >= 1, (d) => d.ult < 1],
-  ["door", "Walk into a door to go on. It says what is behind it", null, (d) => d.phase === "clear" && !d.offer && d.marks.some((m) => m.t === "door"), () => false],
-  ["waking", "The heart at the top left fills while you fight. Each fifth makes the run harder", null, (d) => d.phase === "fight" && d.stage >= 1, () => false],
+  ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", () => true, () => since.walked > 1200, Infinity],
+  ["door", "Walk into a door to go on. Its sign says what is behind it", null, doors, (d) => d.phase === "travel", 30],
+  ["attack", "Let go to attack. Your hero stands still while attacking", "Stand still to attack the nearest creature", fighting, (d) => d.heroes[d.me].damage > 100, 30],
+  ["ground", "Shapes on the ground show where a hit will land. Walk out of them", null, (d, now) => fighting(d) && now - since.warned < (hint ? 9000 : 2500), () => false, 5],
+  ["skill", "Flick in a direction, or tap, for your skill", "Click for your skill, or press Space", (d) => fighting(d) && (d.waves < since.waves || d.rooms > 1), () => since.cast, 20],
+  ["ult", "The star button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => fighting(d) && d.ult >= 1, (d) => since.full && d.ult < 1, 20],
+  ["waking", "The heart at the top left fills while you fight. Each fifth makes the run harder", null, (d) => d.stage >= 1, () => false, 7],
 ];
 let hint = null;
 
 function drawHints(hud, thumb, now) {
   const dt = Math.min(now - (since.last ?? now), 100);
   since.last = now;
-  if (thumb.walking()) since.walked += dt;
-  if (hud.phase === "fight") since.fight += dt;
+  if (thumb.walking() && !hud.offer) since.walked += dt;
+  // Waves count from the first hit in a room, when its first wave has come.
+  const hits = hud.heroes[hud.me].damage;
+  if (hud.rooms !== since.room) (since.room = hud.rooms), (since.hits = hits), (since.waves = -1);
+  if (since.waves < 0 && hits > since.hits) since.waves = hud.waves;
+  if (hud.sounds.some(([name]) => name === "foe-warn")) since.warned = now;
+  since.cast ||= hud.phase === "fight" && hud.skill < 1;
+  since.full ||= hud.ult >= 1;
+
+  const calm = !hud.offer && !["won", "lost", "song"].includes(hud.phase);
   if (hint) {
-    const [, , , when, done] = hint.of;
-    if (when(hud) && (now < hint.least || (now < hint.until && !done(hud)))) return;
+    const [id, , , when, done, most] = hint.of;
+    const over = done(hud) || now > hint.at + most * 1000;
+    if (calm && !over && when(hud, now)) return;
+    // What was just read stays for a moment, unless cards come up.
+    if (calm && over && now < hint.at + 1200) return;
+    if (over) keep.learn(id);
     hint = null;
     $("hint").textContent = "";
     since.rest = now + 900;
     return;
   }
-  const known = keep.progress().hints;
-  if (now < (since.rest ?? 0)) return;
-  const next = HINTS.find(([id, , , when]) => !known.includes(id) && when(hud));
+  if (!calm || now < (since.rest ?? 0)) return;
+  const next = HINTS.find(([id, , , when]) => !keep.knows(id) && when(hud, now));
   if (!next) return;
-  hint = { of: next, least: now + 1800, until: now + 9000 };
+  // Someone who found out alone needs no hint.
+  if (next[4](hud)) return void keep.learn(next[0]);
+  hint = { of: next, at: now };
   $("hint").textContent = (mouse.matches && next[2]) || next[1];
-  keep.change((p) => p.hints.push(next[0]));
 }

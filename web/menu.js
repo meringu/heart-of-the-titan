@@ -4,6 +4,7 @@ import { icon } from "./icons.js";
 import { artForms, artsOf, cat, hero, numbers, omen, place, rich, stop } from "./text.js";
 import * as keep from "./keep.js";
 import { TRIALS, openTrials, pays, trial } from "./trials.js";
+import { opening } from "./tale.js";
 import * as sound from "./sound.js";
 import { app, order } from "./app.js";
 
@@ -153,7 +154,7 @@ export function drawChoice() {
   const [name, small] = $("play").children;
   const saved = keep.savedRun() && progress().run;
   $("resume").hidden = !saved;
-  if (saved) $("resume").lastElementChild.textContent = `${hero(saved.hero).name}, ${place(saved.world, saved.step)}`;
+  if (saved) $("resume").lastElementChild.textContent = `${hero(saved.hero).name}, ${place(saved.world, saved.step, saved.rooms)}`;
   $("play").classList.toggle("plain", !!saved);
   $("play").disabled = price > progress().echoes;
   if (price) {
@@ -270,7 +271,7 @@ function drawTalents() {
 
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const dateOf = (d) => DATE.format(new Date(d * 86_400_000));
-const howFar = (r) => (r.won ? "Won" : `Room ${r.rooms ?? 1}`);
+const howFar = (r) => (r.won ? "Won" : r.rooms === 0 ? "Entrance" : `Room ${r.rooms ?? 1}`);
 
 export function dailyText(d, r) {
   return `Heart of the Titan, daily run of ${dateOf(d)}\n${hero(r.hero).name}, ${howFar(r).toLowerCase()}, ${number.format(r.score)} points`;
@@ -351,6 +352,7 @@ export async function startTrial(id) {
   const pick = { kind: t.hero, form: t.form, talents: Array(12).fill(0), skill: 2, skin: skinOf(t.hero) };
   const setup = { seed: t.seed, picks: [pick, null, null], depth: t.depth, song: keep.songKnown(), omen: t.omen };
   sound.play("button");
+  if (!(await opening())) return;
   app.begin({ id: `trial-${id}-${newSeed()}`, mode: "trial", trial: id, setup, me: 0, leader: 0, people: [true, false, false] });
 }
 
@@ -359,11 +361,12 @@ async function startDaily(d, setup) {
   $("daily-dialog").close();
   const practice = !!progress().daily[d];
   setup.picks[0].skin = skinOf(setup.picks[0].kind);
+  sound.play("button");
+  if (!(await opening())) return;
   app.begin({
     id: practice ? `daily-${d}-${newSeed()}` : `daily-${d}`,
     mode: "daily", practice, day: d, setup, me: 0, leader: 0, people: [true, false, false],
   });
-  sound.play("button");
 }
 
 // ---- starting ----
@@ -372,7 +375,7 @@ async function startDaily(d, setup) {
 export async function mayStart() {
   const old = progress().run;
   if (!old || !keep.savedRun()) return true;
-  const yes = await ask("End the saved run?", `${hero(old.hero).name} is in ${place(old.world, old.step)}. Ending that run pays ${plural(old.echoes, "echo", "echoes")}.`, "End it");
+  const yes = await ask("End the saved run?", `${hero(old.hero).name} is in ${place(old.world, old.step, old.rooms)}. Ending that run pays ${plural(old.echoes, "echo", "echoes")}.`, "End it");
   if (yes) keep.dropRun();
   return yes;
 }
@@ -384,6 +387,7 @@ async function play() {
   const picks = [myPick(), ...bots.filter(Boolean).map(botPick), null, null].slice(0, 3);
   const setup = { seed: newSeed(), picks, depth, song: keep.songKnown(), first: !keep.played() };
   sound.play("button");
+  if (!(await opening())) return;
   app.begin({ id: `solo-${setup.seed}`, mode: "solo", setup, me: 0, leader: 0, people: [true, false, false] });
 }
 

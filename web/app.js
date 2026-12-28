@@ -2,7 +2,7 @@
 export const app = {
   /** window.wasmBindings, once the game has started. */
   game: null,
-  /** loading, menu, room, hud or end. */
+  /** loading, menu, room, hud, tale or end. */
   view: "loading",
   lobby: null,
   /** Filled in by main.js. */

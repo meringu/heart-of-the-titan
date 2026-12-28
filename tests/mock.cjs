@@ -24,10 +24,13 @@ function mock(catalog, still) {
       Object.assign(m.hud.tally, tally);
     },
   });
-  const omens = { kind: "omen", spirit: null, event: null, station: false, leave: false, reroll: false, cards: [card({ t: "omen", omen: "GlassBones" }), card({ t: "omen", omen: "ManyTasks" })] };
+  const omens = { kind: "omen", spirit: null, event: null, station: true, leave: false, reroll: false, cards: [card({ t: "omen", omen: "GlassBones" }), card({ t: "omen", omen: "ManyTasks" })] };
+  // A run begins in the entrance, which is room 0. The hero stands beside the stone, then beside the spirit.
   const play = (setup, me, people, leader) => {
     m.setup = setup;
-    m.hud = { ...base(), playing: true, phase: "begin", room: "fight", rooms: 1, me, leader: leader === me, depth: setup.depth, skill: 1, omen: setup.omen ?? null, offer: m.omens && !setup.omen ? (leader === me ? omens : null) : structuredClone(first), marrow: setup.picks[me].talents[4] * 25 };
+    m.hud = { ...base(), playing: true, phase: "begin", room: "fight", entrance: true, rooms: 0, me, leader: leader === me, depth: setup.depth, skill: 1, omen: setup.omen ?? null, offer: m.omens && !setup.omen ? (leader === me ? omens : null) : { ...structuredClone(first), station: true }, marrow: setup.picks[me].talents[4] * 25 };
+    // The very first run begins with nothing but a way on.
+    if (setup.first) Object.assign(m.hud, { offer: null, marks: [{ t: "door", x: 0.5, y: 0.25, room: "fight", reward: null, spirit: null, foe: null, hero: null, goal: null, hidden: false, held: 0 }] });
     m.hud.heroes = setup.picks.map((p, i) => {
       if (!p) return { ...nobody };
       const max = catalog.heroes.find((k) => k.id === p.kind).forms[p.form].health;
@@ -39,6 +42,7 @@ function mock(catalog, still) {
       const o = JSON.parse(text);
       m.orders.push(o);
       if (o.t === "menu") (m.menu = o), (m.hud = base());
+      if (o.t === "tale") m.tale = [o.tale, o.shot];
       if (o.t === "play") play(o.setup, o.me, o.people, o.leader);
       if (o.t === "pause") m.hud.paused = o.on;
       if (o.t === "input" && o.pick && m.hud.offer) {
@@ -48,8 +52,8 @@ function mock(catalog, still) {
         if (c?.art) m.hud.arts.push(c.art);
         if (c?.omen) (m.hud.omen = c.omen), m.hud.news.push({ t: "omen", omen: c.omen });
         if (c?.gift || c?.relic) m.hud.news.push({ t: "took", hero: m.hud.me, gift: c.gift, relic: c.relic, improved: false });
-        m.hud.offer = c?.omen ? structuredClone(first) : null;
-        if (!c?.omen && m.hud.phase === "begin") m.hud.phase = "fight";
+        m.hud.offer = c?.omen ? { ...structuredClone(first), station: true } : null;
+        if (!c?.omen && m.hud.phase === "begin") Object.assign(m.hud, { phase: "fight", entrance: false, rooms: 1 }), m.hud.news.push({ t: "world", world: 0 });
       }
       if (o.t === "input" && o.act & 3) (m.hud.skill = 0), (m.hud.skill_seconds = 4);
     },
