@@ -3,6 +3,10 @@
 // Public Nostr relays introduce the phones to each other. After that they talk directly over WebRTC.
 // The phone that opened the room decides the table; if it leaves, the next one in the table does.
 
+import { VERSION } from "./keep.js";
+import { botPick, newSeed } from "./menu.js";
+import { hero } from "./text.js";
+
 const ROOM_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
 export const newCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => ROOM_LETTERS[n % ROOM_LETTERS.length]).join("");
@@ -67,29 +71,33 @@ async function realRoom(code) {
   };
 }
 
-/** The name of the game file changes with every version. Phones with different rules can't play together. */
-const VERSION = document.querySelector('link[href*="_bg.wasm"]')?.href.match(/([0-9a-f]{8,})_bg/)?.[1] ?? "";
+export const SEATS = 3;
 
-const KINDS = ["Ember", "Cairn", "Fern", "Gale"];
+/** Whether something another phone sent is a hero that exists. */
+const isPick = (p) => !!hero(p?.kind) && [0, 1, 2].includes(p.form) && Array.isArray(p.talents) && p.talents.length === 12;
 
 /**
- * `events` has `table()` when the table changed, `start(match)`, `bytes(slot, data)`, `left(slot)`, `joined(slot)` and
+ * `events` has `table()` when the table changed, `start(run)`, `bytes(slot, data)`, `left(slot)`, `joined(slot)` and
  * `closed(why)`.
  */
 export class Lobby {
-  static async open(code, hosting, name, hero, events) {
+  /** `pick` is this player's hero, form and talents. `plan` is what the host decides: { depth, bots, song }. */
+  static async open(code, hosting, pick, plan, events) {
     const local = new URLSearchParams(location.search).get("net") === "local";
     const lobby = new Lobby();
     lobby.code = code;
     lobby.events = events;
     lobby.token = token();
     lobby.hosting = hosting;
-    lobby.me = { token: lobby.token, name, hero, version: VERSION };
+    lobby.me = { token: lobby.token, pick, version: VERSION };
     /** Peer id to token. */
     lobby.peers = new Map();
-    lobby.level = 1;
-    lobby.table = { seats: [null, null, null, null], host: hosting ? lobby.token : null, match: null };
-    if (hosting) lobby.table.seats[0] = { ...lobby.me };
+    lobby.plan = plan;
+    lobby.table = { seats: Array(SEATS).fill(null), host: null, plan, match: null };
+    if (hosting) {
+      lobby.table.host = lobby.token;
+      lobby.table.seats[0] = { token: lobby.token, pick };
+    }
     lobby.room = local ? localRoom(code) : await realRoom(code);
     lobby.sendBytes = lobby.room.channel("bytes", (d, from) => {
       const slot = lobby.slotOf(from);
@@ -107,6 +115,7 @@ export class Lobby {
         if (lobby.peers.size || lobby.table.host || lobby.closed) return;
         lobby.hosting = true;
         lobby.table.host = lobby.token;
+        lobby.table.plan = lobby.plan;
         lobby.seat(lobby.me);
       }, 7000);
     }
@@ -150,7 +159,7 @@ export class Lobby {
     if (m.table && !this.hosting) {
       const before = this.table.match;
       this.table = m.table;
-      if (this.table.match && this.table.match.seed !== before?.seed && this.slot() >= 0) this.begin(m.now !== true);
+      if (this.table.match && this.table.match.setup.seed !== before?.setup.seed && this.slot() >= 0) this.begin(m.now !== true);
     }
     // Two phones that both think they decide: the one earlier in the table does.
     if (m.table && this.hosting && m.table.host !== this.token && m.table.host < this.token) {
@@ -158,36 +167,29 @@ export class Lobby {
       this.table = m.table;
       this.sendTalk({ hello: this.me });
     }
-    if (m.move && this.hosting) this.move(this.peers.get(from), m.move);
     this.events.table();
   }
 
   /** Finds a seat for someone new, or updates what they said about themselves. */
   seat(person) {
+    if (!isPick(person.pick)) return;
     const { seats, match } = this.table;
     let n = seats.findIndex((s) => s?.token === person.token);
-    if (n < 0 && !match) n = [2, 1, 3, 0].find((i) => !seats[i]) ?? -1;
-    if (n >= 0) seats[n] = { ...seats[n], token: person.token, name: person.name, hero: match ? seats[n].hero : person.hero };
+    if (n < 0 && !match) n = seats.findIndex((s) => !s);
+    if (n >= 0) seats[n] = { token: person.token, pick: match ? seats[n].pick : person.pick };
     this.tell();
   }
 
-  move(token, to) {
-    const { seats, match } = this.table;
-    const from = seats.findIndex((s) => s?.token === token);
-    if (match || from < 0 || seats[to]) return;
-    seats[to] = seats[from];
-    seats[from] = null;
+  /** The host sets the depth, and which bots take empty seats. */
+  arrange(plan) {
+    this.plan = plan;
+    if (!this.hosting) return;
+    this.table.plan = plan;
     this.tell();
   }
 
-  /** Asks for another seat. */
-  sit(to) {
-    if (this.hosting) this.move(this.token, to);
-    else this.sendTalk({ move: to });
-  }
-
-  choose(hero) {
-    this.me.hero = hero;
+  choose(pick) {
+    this.me.pick = pick;
     if (this.hosting) this.seat(this.me);
     else this.sendTalk({ hello: this.me });
   }
@@ -219,14 +221,24 @@ export class Lobby {
     this.events.table();
   }
 
-  /** The host starts the match for everyone. Empty seats get bots. */
+  /** Who would play in each seat if the run started now: { pick, person }, or nobody. */
+  crew() {
+    const bots = [...(this.table.plan?.bots ?? [])];
+    return this.table.seats.map((s, i) => {
+      if (s && this.connected(i)) return { pick: s.pick, person: true };
+      const kind = bots.shift();
+      return kind ? { pick: botPick(kind), person: false } : null;
+    });
+  }
+
+  /** The host starts the run for everyone. */
   start() {
-    const taken = this.table.seats.map((s) => s?.hero).filter(Boolean);
-    const free = KINDS.filter((k) => !taken.includes(k)).sort(() => Math.random() - 0.5);
+    this.table.seats = this.table.seats.map((s, i) => (s && this.connected(i) ? s : null));
+    const crew = this.crew();
+    const { depth, song } = this.table.plan;
     this.table.match = {
-      seed: crypto.getRandomValues(new Uint32Array(1))[0],
-      people: this.table.seats.map((s, i) => !!s && this.connected(i)),
-      picks: this.table.seats.map((s) => ({ kind: s?.hero ?? free.pop() ?? "Cairn", skill: this.level })),
+      setup: { seed: newSeed(), picks: crew.map((c) => c?.pick ?? null), depth, song },
+      people: crew.map((c) => !!c?.person),
       leader: this.slot(),
     };
     this.tell(true);
@@ -234,10 +246,11 @@ export class Lobby {
   }
 
   begin(back) {
-    this.events.start({ ...this.table.match, me: this.slot(), back, people: back ? [0, 1, 2, 3].map((i) => this.connected(i)) : this.table.match.people });
+    const { setup, people, leader } = this.table.match;
+    this.events.start({ setup, leader, me: this.slot(), back, people: back ? people.map((_, i) => this.connected(i)) : people });
   }
 
-  /** After a match: back to the table, with everyone still here. */
+  /** After a run: back to the table, with everyone still here. */
   again() {
     if (!this.hosting) return;
     this.table.match = null;

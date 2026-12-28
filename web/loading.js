@@ -13,7 +13,7 @@ export default function () {
     onFailure: (e) => {
       bar.hidden = true;
       document.getElementById("trouble").textContent =
-        "The game could not start. It needs a browser with WebGL 2 and an internet connection. " + (e?.message ?? "");
+        "The game could not start. It needs an up-to-date browser with 3D graphics and an internet connection. " + (e?.message ?? "");
     },
   };
 }

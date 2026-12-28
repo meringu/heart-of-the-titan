@@ -95,9 +95,10 @@ export function controls(area, stick, send) {
       } else if (down && !e.repeat) {
         if (e.code === "Space") e.preventDefault(), push({ act: AUTO });
         if (e.code === "KeyE" || e.code === "KeyQ") push({ act: ULT });
-        if (/^Digit[123]$/.test(e.code)) push({ pick: +e.code[5] });
       }
     },
+    /** Whether a thumb or a key is walking right now. */
+    walking: () => move[0] !== 0 || move[1] !== 0,
     stop() {
       keys.clear();
       touch = null;

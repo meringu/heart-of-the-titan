@@ -1,4 +1,4 @@
-// Plays a match between browser pages: node tests/rooms.cjs [local|real] [dist]
+// Plays a run between browser pages: node tests/rooms.cjs [local|real] [dist]
 // Needs `trunk build` first, and Playwright. "real" connects through the public relays, as phones do.
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path"), assert = require("assert");
@@ -15,6 +15,17 @@ const server = http.createServer((q, s) => {
 const launch = () => chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const hud = (p) => p.evaluate(() => window.titan);
 const until = (p, what, f, ms = 40_000) => p.waitForFunction(f, null, { timeout: ms }).catch(() => assert.fail("never happened: " + what));
+
+/** Takes the first card until there is nothing more to choose. */
+async function choose(p) {
+  while (await p.evaluate(() => !!window.titan.offer)) {
+    // Cards don't listen right after they come up.
+    await p.waitForTimeout(900);
+    const card = p.locator("#offer .card:enabled").first();
+    if (await card.count()) await card.click().catch(() => {});
+    await p.waitForTimeout(500);
+  }
+}
 
 (async () => {
   const base = `http://localhost:${server.address().port}/?quality=0${real ? "" : "&net=local"}`;
@@ -41,7 +52,9 @@ const until = (p, what, f, ms = 40_000) => p.waitForFunction(f, null, { timeout:
   await guest.click("#room-heroes input[value=Gale]");
   await until(host, "the guest's hero", () => document.getElementById("seats").textContent.includes("Gale"));
   await host.click("#start");
-  for (const p of pages) await until(p, "a running match", () => window.titan.tick > 160);
+  for (const p of pages) await until(p, "a run", () => window.titan.playing && window.titan.tick > 40);
+  await Promise.all(pages.map(choose));
+  for (const p of pages) await until(p, "the first gift", () => window.titan.gifts.length > 0 && window.titan.tick > 100);
   let [a, b] = [await hud(host), await hud(guest)];
   assert(a.leader && !b.leader && a.me !== b.me && b.heroes[b.me].kind === "Gale");
   assert(Math.abs(a.tick - b.tick) < 25, `ticks ${a.tick} and ${b.tick}`);
@@ -49,11 +62,14 @@ const until = (p, what, f, ms = 40_000) => p.waitForFunction(f, null, { timeout:
   console.log("in step at", a.tick, b.tick);
 
   await guest.reload();
-  await until(guest, "the match again after a reload", () => window.titan?.playing && window.titan.tick > 200 && !window.titan.waiting);
+  await until(guest, "the run again after a reload", () => window.titan?.playing && window.titan.tick > 100 && !window.titan.replaying && !window.titan.waiting);
   await until(host, "the guest as a person again", () => window.titan.heroes.filter((h) => h.person).length === 2);
   [a, b] = [await hud(host), await hud(guest)];
   assert(Math.abs(a.tick - b.tick) < 40 && a.leader && !b.leader, `after the reload: ${a.tick} and ${b.tick}`);
   console.log("back after a reload at", a.tick, b.tick);
+
+  await until(guest, "the run in the progress", () => localStorage.getItem("heart-of-the-titan/progress").includes('"mode":"friends"'));
+  assert((await hud(guest)).gifts.length > 0, "the gifts are there after the reload");
 
   await host.close({ runBeforeUnload: false });
   await until(guest, "the guest leading", () => window.titan.leader && window.titan.heroes.filter((h) => h.person).length === 1);

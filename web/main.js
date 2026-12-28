@@ -1,311 +1,133 @@
-import { HEROES, ICONS, UPGRADES } from "./text.js";
-import { ULT, AUTO, controls } from "./controls.js";
-import { Lobby, cleanCode, newCode } from "./lobby.js";
+// Brings the page and the game together: screens, the loop that runs with every picture, and runs from start to end.
+import { $, box, open, plural } from "./util.js";
+import { hang } from "./icons.js";
+import { hero, setCatalog } from "./text.js";
+import { AUTO, ULT, controls } from "./controls.js";
+import { cleanCode } from "./lobby.js";
+import * as keep from "./keep.js";
 import * as sound from "./sound.js";
+import { choice, drawChoice, refresh, setupMenu } from "./menu.js";
+import { backToRoom, enter, leaveRoom, setupRoom } from "./room.js";
+import { drawNumbers, drawRun, resetRun, resize, toast } from "./run.js";
+import { offerKey, offerOpen } from "./offer.js";
+import { openPack, setupPack } from "./pack.js";
+import { drawEnd } from "./end.js";
+import { setupBook } from "./book.js";
+import { app, order, post } from "./app.js";
 
-const $ = (id) => document.getElementById(id);
-const KEEP = "heart-of-the-titan/";
-const names = Object.keys(HEROES);
-const icon = (d) => `<path d="${d}"/>`;
-
-let game;
-let lobby = null;
-let hero = names.includes(localStorage.getItem(KEEP + "hero")) ? localStorage.getItem(KEEP + "hero") : "Ember";
-let view = "menu";
-let level = 1;
-
-const order = (o) => {
-  const wrong = game.order(JSON.stringify(o));
-  if (wrong) console.error(wrong, o);
-};
+const QUALITY = "heart-of-the-titan/quality";
+const url = new URLSearchParams(location.search);
 
 // ---- screens ----
 
-function show(name) {
-  view = name;
+app.show = (name) => {
+  app.view = name;
   for (const id of ["menu", "room", "hud", "end"]) $(id).hidden = id !== name;
+  document.documentElement.dataset.view = name;
   if (name !== "hud") thumb.stop();
+};
+
+app.menu = () => {
+  app.show("menu");
+  order({ t: "menu", hero: choice().kind, form: choice().form });
+  drawChoice();
+};
+
+function closeDialogs() {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
 }
 
-function heroPicker(box, group) {
-  for (const name of names) {
-    const label = document.createElement("label");
-    label.className = "pick";
-    label.style.setProperty("--hero", HEROES[name].color);
-    label.innerHTML = `<input type="radio" name="${group}" value="${name}">${name}`;
-    box.append(label);
+// ---- a run ----
+
+let hud = null;
+let run = null;
+/** When the ending shows, once the run is over. */
+let ending = 0;
+let paid = null;
+
+/** `r` has id, mode, setup, me, leader, people, and `back` after a reload among friends. */
+app.begin = (r) => {
+  closeDialogs();
+  const p = r.setup.picks[r.me];
+  run = r;
+  keep.freshSave();
+  keep.startRun({ id: r.id, mode: r.mode, code: r.code, me: r.me, hero: p.kind, form: p.form, depth: r.setup.depth, day: r.day });
+  order({ t: "play", setup: r.setup, me: r.me, people: r.people, leader: r.leader, back: !!r.back });
+  enterRun();
+};
+
+/** Goes on with the saved run, alone. */
+app.resume = () => {
+  const saved = keep.savedRun();
+  const r = keep.progress().run;
+  if (!saved || !app.game.load(saved.bytes, saved.me)) {
+    keep.dropRun();
+    app.menu();
+    return toast("echo", "The saved run could not be opened", `It paid ${plural(r?.echoes ?? 0, "echo", "echoes")}.`);
   }
-  box.addEventListener("change", (e) => {
-    sound.play("button");
-    chooseHero(e.target.value);
-  });
-}
+  run = { ...r, resumed: true };
+  keep.freshSave(saved.tick);
+  enterRun();
+};
 
-function chooseHero(name) {
-  hero = name;
-  localStorage.setItem(KEEP + "hero", name);
-  for (const i of document.querySelectorAll(".pick input")) i.checked = i.value === name;
-  const h = HEROES[name];
-  const box = $("hero-text");
-  box.style.setProperty("--hero", h.color);
-  box.querySelector("h2").textContent = name;
-  box.querySelector(".role").textContent = h.role;
-  const [dt1, dd1, dt2, dd2] = box.querySelector("dl").children;
-  [dt1.textContent, dd1.textContent] = h.skill;
-  [dt2.textContent, dd2.textContent] = h.ult;
-  order({ t: "menu", hero: name });
-  lobby?.choose(name);
-}
-
-function menu() {
-  show("menu");
-  order({ t: "menu", hero });
-}
-
-// ---- a match ----
-
-const NO_ONE = [false, false, false, false];
-
-function begin(match) {
-  finished = false;
-  shown = {};
-  $("feed").replaceChildren();
-  $("offers").hidden = true;
-  order({ t: "play", ...match });
-  show("hud");
+function enterRun() {
+  ending = 0;
+  paid = null;
+  hud = null;
+  thumb.stop();
+  resetRun();
+  app.show("hud");
+  document.activeElement?.blur();
   stayAwake();
 }
 
-function solo() {
-  const other = names.filter((n) => n !== hero).sort(() => Math.random() - 0.5);
-  // Any two heroes can meet, so the other side is drawn from all four.
-  const foes = [...names].sort(() => Math.random() - 0.5);
-  const picks = [hero, other[0], foes[0], foes[1]].map((kind) => ({ kind, skill: level }));
-  begin({ seed: crypto.getRandomValues(new Uint32Array(1))[0], picks, me: 0, leader: 0, people: NO_ONE.with(0, true) });
-}
-
-let shown = {};
-let finished = false;
-/** Changes the page only where a value is new. */
-const put = (key, value, apply) => {
-  if (shown[key] !== value) apply((shown[key] = value));
+/** The run is over, or given up. */
+app.finish = (gaveUp) => {
+  if (gaveUp) paid = keep.endRun(hud);
+  closeDialogs();
+  drawEnd(hud, paid, { gaveUp, practice: run.mode === "daily" && !paid?.scored });
+  if (gaveUp && app.lobby) leaveRoom();
+  if (gaveUp) order({ t: "menu", hero: choice().kind, form: choice().form });
+  app.show("end");
+  awake?.release();
+  $("again").focus({ preventScroll: true });
 };
 
-function face(box, h, i) {
-  let f = box.children[i];
-  if (!f) {
-    f = document.createElement("div");
-    f.className = "face";
-    f.innerHTML = "<span></span><small></small>";
-    box.append(f);
+const music = () => {
+  if (app.view !== "hud" || !hud?.playing) return [3, "menu", 0];
+  const fight = hud.phase === "fight";
+  return [hud.world, hud.boss ? "boss" : fight ? "fight" : "peace", hud.stage];
+};
+
+let saveAt = 0;
+let replayed = false;
+
+function runFrame(now) {
+  if (hud.lost && paid === null && !ending) thumb.stop();
+  drawRun(hud, thumb);
+  if (hud.replaying > 0) return void (replayed = true);
+  if (replayed) {
+    replayed = false;
+    // The run waits until the player is ready.
+    if (run.resumed) openPack(hud, true);
   }
-  const key = `${box.id}${i}`;
-  put(key + "k", h.kind, (k) => {
-    f.style.setProperty("--hero", HEROES[k].color);
-    f.setAttribute("role", "img");
-  });
-  put(key + "h", Math.round(h.hp * 40), (v) => f.style.setProperty("--hp", v / 40));
-  put(key + "r", h.respawn, (v) => {
-    f.classList.toggle("out", v > 0);
-    f.firstChild.textContent = v || h.kind[0];
-  });
-  put(key + "l", h.level, (v) => {
-    f.lastChild.textContent = v;
-    f.setAttribute("aria-label", `${h.kind}, level ${v}`);
-  });
-}
-
-function drawHud(h) {
-  const me = h.heroes[h.me];
-  const ours = h.heroes.filter((x) => x.ours);
-  const theirs = h.heroes.filter((x) => !x.ours);
-  ours.forEach((x, i) => face($("ours"), x, i));
-  theirs.forEach((x, i) => face($("theirs"), x, i));
-
-  const clock = h.overtime ? "Overtime" : `${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, "0")}`;
-  put("clock", clock, (v) => ($("clock").textContent = v));
-  put("rush", h.rush, (v) => $("clock").classList.toggle("rush", v));
-  put("beast", Math.round(h.beast * 200), (v) => ($("beast").style.left = `${50 + v / 4}%`));
-  const [a, b] = h.push;
-  const push = a > b ? "You are pushing" : b > a ? "They are pushing" : a ? "Even" : "Nobody at the Titan";
-  put("push", push, (v) => {
-    $("push").textContent = v;
-    $("push").style.color = a > b ? "var(--ours)" : b > a ? "var(--theirs)" : "";
-  });
-
-  put("count", h.won !== null ? "" : h.countdown ? String(h.countdown) : me.respawn ? `Back in ${me.respawn}` : "", (v) => {
-    $("count").textContent = v;
-    $("count").classList.toggle("words", v.length > 2);
-    if (h.countdown) sound.play("count");
-    else if (h.left > 238) sound.play("go");
-  });
-
-  const notice = h.lost
-    ? "Lost the connection to the other players"
-    : h.waiting
-      ? "Waiting for the other players"
-      : h.countdown || (h.left > 232 && !h.overtime)
-        ? "Stand by the Titan to push it to their crystal"
-        : "";
-  put("notice", notice, (v) => ($("notice").textContent = v));
-
-  const color = HEROES[me.kind].color;
-  put("mine", me.kind, () => $("hud").style.setProperty("--hero", color));
-  put("skill", Math.round(h.skill * 50), (v) => {
-    $("skill").style.setProperty("--full", v / 50);
-    $("skill").classList.toggle("ready", v >= 50);
-  });
-  put("skill-s", h.skill_seconds > 0 ? String(Math.ceil(h.skill_seconds)) : "", (v) => ($("skill").lastChild.textContent = v));
-  put("ult", Math.floor(h.ult * 100), (v) => {
-    $("ult").style.setProperty("--full", v / 100);
-    $("ult").classList.toggle("ready", v >= 100);
-    $("ult").lastChild.textContent = v >= 100 ? "" : v + "%";
-    if (v >= 100) sound.play("level", 0.6);
-  });
-
-  put("offer", h.pending && h.won === null ? h.offer.join() + h.pending : "", (v) => {
-    const box = $("offers");
-    box.hidden = !v;
-    if (!v) return;
-    box.replaceChildren(
-      ...h.offer.map((u, i) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon(ICONS[u])}</svg><b></b><span></span>`;
-        [b.children[1].textContent, b.children[2].textContent] = UPGRADES[u];
-        b.style.animationDelay = `${i * 50}ms`;
-        b.addEventListener("click", () => (thumb.push({ pick: i + 1 }), sound.play("button")));
-        return b;
-      }),
-    );
-  });
-
-  for (const [down, by] of h.downs) {
-    const d = h.heroes[down];
-    const p = document.createElement("p");
-    p.className = d.ours ? "bad" : "good";
-    const who = down === h.me ? "You were" : `${d.ours ? "Your" : "Their"} ${d.kind} was`;
-    const how = by === null ? "" : by === h.me ? " by you" : ` by ${h.heroes[by].ours ? "your" : "their"} ${h.heroes[by].kind}`;
-    p.textContent = `${who} taken down${how}`;
-    p.addEventListener("animationend", () => p.remove());
-    $("feed").append(p);
-    while ($("feed").children.length > 3) $("feed").firstChild.remove();
-    if (down === h.me) navigator.vibrate?.(120);
+  if ((hud.phase === "won" || hud.phase === "lost") && !ending) {
+    ending = now + (hud.phase === "won" ? 3400 : 2600);
+    paid = keep.endRun(hud);
+    if (document.querySelector("dialog[open]")) closeDialogs();
   }
-
-  if (h.won !== null && !finished) {
-    finished = true;
-    sound.play(h.won ? "won" : "lost");
-    setTimeout(() => view === "hud" && ending(h), 2600);
+  if (ending) return void (now > ending && app.finish(false));
+  if (now > saveAt && hud.phase !== "fight") {
+    saveAt = now + 4000;
+    keep.saveRun(app.game, hud);
   }
 }
 
-function ending(h) {
-  show("end");
-  awake?.release();
-  const box = $("end");
-  box.querySelector("h2").textContent = h.won ? "Your team won" : "Their team won";
-  const goal = Math.abs(h.beast) >= 1;
-  box.querySelector(".role").textContent = goal
-    ? `The Titan reached ${h.won ? "their" : "your"} crystal with ${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, "0")} left.`
-    : `Time ran out with the Titan on ${h.won ? "their" : "your"} half.`;
-  const rows = h.heroes.map((x, i) => [i, x]).sort(([, x], [, y]) => y.ours - x.ours);
-  box.querySelector("tbody").replaceChildren(
-    ...rows.map(([i, x]) => {
-      const tr = document.createElement("tr");
-      tr.style.color = `var(--${x.ours ? "ours" : "theirs"})`;
-      const cells = [x.kind + (i === h.me ? " (you)" : ""), x.kills, x.deaths, x.damage, x.healing];
-      tr.append(...cells.map((c) => Object.assign(document.createElement("td"), { textContent: c })));
-      return tr;
-    }),
-  );
-  $("again").textContent = lobby ? "Back to the room" : "Play again";
+function saveNow() {
+  if (app.view === "hud" && hud?.playing && !ending) keep.saveRun(app.game, hud);
 }
 
-// ---- rooms ----
-
-async function room(code, hosting) {
-  $("join-dialog").close();
-  lobby?.leave();
-  lobby = null;
-  $("code").textContent = code;
-  show("room");
-  order({ t: "menu", hero });
-  history.replaceState(null, "", location.pathname + location.search + "#" + code);
-  const link = location.href;
-  drawTable();
-  $("net-status").textContent = "Connecting";
-  let last = "";
-  const mine = (lobby = await Lobby.open(code, hosting, "", hero, {
-    table: drawTable,
-    start: (m) => (sound.play("button"), begin(m)),
-    bytes: (slot, data) => (game.receive(slot, data), post()),
-    left: (slot) => (order({ t: "left", slot }), post()),
-    joined: (slot) => (order({ t: "joined", slot }), post()),
-  }));
-  drawTable();
-  const { qrcode } = await import("./vendor/net.js");
-  const qr = qrcode(0, "M");
-  qr.addData(link);
-  qr.make();
-  $("qr").innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
-
-  const since = Date.now();
-  const watch = setInterval(() => {
-    if (lobby !== mine) return clearInterval(watch);
-    const others = lobby.peers.size;
-    const waited = Date.now() - since > 15_000;
-    let say = others ? `${others + 1} phones connected` : hosting ? "Waiting for friends to join" : "Looking for the room";
-    if (!lobby.room.relays()) say = waited ? "Can't reach the servers that introduce phones to each other. Check the internet connection." : "Connecting";
-    else if (!others && !hosting && waited) say = "Nobody found in this room. Check the letters, keep the room open on your friend's phone, and try Wi-Fi if one of you is on mobile data.";
-    if (lobby.otherVersion) say = "The phones have different versions of the game. Reload the page on both.";
-    if (say !== last) $("net-status").textContent = last = say;
-  }, 500);
-}
-
-function drawTable() {
-  const seats = lobby?.table.seats ?? [null, null, null, null];
-  const me = lobby?.slot() ?? 0;
-  const mySide = me >= 2 ? 1 : 0;
-  $("seats").replaceChildren(
-    ...[mySide, 1 - mySide].map((side) => {
-      const box = document.createElement("div");
-      box.className = "side";
-      box.style.setProperty("--side", `var(--${side === mySide ? "ours" : "theirs"})`);
-      box.innerHTML = `<h3>${side === mySide ? "Your team" : "Their team"}</h3>`;
-      for (const i of [side * 2, side * 2 + 1]) {
-        const s = seats[i];
-        const b = document.createElement("button");
-        b.type = "button";
-        b.disabled = !!s || !lobby;
-        b.textContent = s ? s.hero : "Bot";
-        const small = document.createElement("small");
-        small.textContent = s ? (i === me ? "You" : `Player ${i + 1}`) : "Tap to sit here";
-        b.append(small);
-        b.addEventListener("click", () => lobby?.sit(i));
-        box.append(b);
-      }
-      return box;
-    }),
-  );
-  const wait = lobby?.table.match && me < 0 ? "A match is running. Wait for the next one" : me < 0 && lobby?.table.host ? "The room is full" : "The other player starts the match";
-  $("start").disabled = !lobby?.hosting;
-  $("start").textContent = lobby?.hosting ? "Start" : wait;
-}
-
-function leaveRoom() {
-  lobby?.leave();
-  lobby = null;
-  sessionStorage.removeItem(KEEP + "room");
-  history.replaceState(null, "", location.pathname + location.search);
-  menu();
-}
-
-function post() {
-  for (const m of game.outbox()) lobby?.send(m[0], m.slice(1));
-}
-
-// ---- the page ----
+// ---- controls ----
 
 let awake;
 async function stayAwake() {
@@ -313,90 +135,108 @@ async function stayAwake() {
 }
 
 const thumb = controls($("touch"), $("stick"), (m) => {
-  if (view !== "hud") return;
+  if (app.view !== "hud" || hud?.replaying > 0) return;
   order({ t: "input", ...m });
   post();
 });
-document.addEventListener("keydown", (e) => view === "hud" && !document.querySelector("dialog[open]") && thumb.key(e, true));
-document.addEventListener("keyup", (e) => view === "hud" && thumb.key(e, false));
 
-$("skill").firstChild.innerHTML = icon("M13 2 5 14h6l-1 8 9-13h-6l0-7Z");
-$("ult").firstChild.innerHTML = icon(ICONS[5]);
-$("skill").addEventListener("pointerdown", () => thumb.push({ act: AUTO }));
-$("ult").addEventListener("pointerdown", () => thumb.push({ act: ULT }));
+const pack = (paused) => app.view === "hud" && hud?.playing && !ending && !(hud.replaying > 0) && openPack(hud, paused);
 
-const drawMute = () => {
-  const waves = sound.isOn() ? "M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" : "M16 9l5 6M21 9l-5 6";
-  for (const b of document.querySelectorAll(".mute")) {
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon("M4 9v6h4l5 4V5L8 9H4Z" + waves)}</svg>`;
-    b.setAttribute("aria-pressed", sound.isOn());
-  }
-};
-for (const b of document.querySelectorAll(".mute")) b.addEventListener("click", () => (sound.setOn(!sound.isOn()), drawMute()));
-drawMute();
+document.addEventListener("keydown", (e) => {
+  if (app.view !== "hud" || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const onButton = document.activeElement?.tagName === "BUTTON" && (e.code === "Space" || e.code === "Enter");
+  if (onButton) return;
+  if (!e.repeat && offerOpen() && offerKey(e.code)) return e.preventDefault();
+  if (e.code === "KeyP" || e.code === "Escape") return e.preventDefault(), pack(true);
+  if (e.code === "KeyG" && !e.repeat) return e.preventDefault(), pack(false);
+  thumb.key(e, true);
+});
+document.addEventListener("keyup", (e) => app.view === "hud" && thumb.key(e, false));
+
+for (const [id, act] of [["skill", AUTO], ["ult", ULT]]) {
+  $(id).addEventListener("pointerdown", (e) => (e.preventDefault(), thumb.push({ act })));
+  $(id).addEventListener("click", (e) => e.detail === 0 && thumb.push({ act }));
+}
+$("pause").addEventListener("click", () => pack(true));
+$("build").addEventListener("click", () => pack(false));
+$("memory").querySelector("button").addEventListener("click", () => ($("memory").hidden = true));
+$("retry").addEventListener("click", () => location.reload());
+$("stop-here").addEventListener("click", () => app.finish(true));
+
+$("again").addEventListener("click", () => {
+  if (app.lobby) return backToRoom();
+  app.menu();
+  if (run.mode === "daily") $("daily").click();
+  else $("play").click();
+});
+$("done").addEventListener("click", () => {
+  if (app.lobby) leaveRoom();
+  app.menu();
+});
+
 document.addEventListener("pointerup", () => sound.wake());
 document.addEventListener("keydown", () => sound.wake());
 
-heroPicker($("heroes"), "hero");
-heroPicker($("room-heroes"), "room-hero");
-$("solo").addEventListener("click", solo);
-$("friends").addEventListener("click", () => $("join-dialog").showModal());
-$("how").addEventListener("click", () => $("how-dialog").showModal());
-$("host").addEventListener("click", () => room(newCode(), true));
-$("join").addEventListener("submit", (e) => {
-  e.preventDefault();
-  room(cleanCode($("join-code").value), false);
-});
-$("leave").addEventListener("click", leaveRoom);
-$("start").addEventListener("click", () => lobby.start());
-$("share").addEventListener("click", async () => {
-  if (navigator.share) return navigator.share({ title: "Wake of the Titan", url: location.href }).catch(() => {});
-  await navigator.clipboard.writeText(location.href);
-  $("share").textContent = "Link copied";
-  setTimeout(() => ($("share").textContent = "Share link"), 2000);
-});
-$("quit").addEventListener("click", () => $("quit-dialog").showModal());
-$("quit-dialog").addEventListener("close", (e) => {
-  if (e.target.returnValue === "leave") lobby ? leaveRoom() : menu();
-  e.target.returnValue = "";
-});
-$("done").addEventListener("click", () => (lobby ? leaveRoom() : menu()));
-$("again").addEventListener("click", () => {
-  if (!lobby) return solo();
-  lobby.again();
-  show("room");
-  order({ t: "menu", hero });
-  drawTable();
-});
+// ---- dialogs and settings ----
 
-// Safari has no closedby yet: close a dialog with a tap beside it.
+hang();
+setupMenu();
+setupRoom();
+setupPack();
+setupBook();
+for (const b of document.querySelectorAll("[data-open]")) {
+  b.addEventListener("click", () => open($(b.dataset.open + "-dialog") ? b.dataset.open + "-dialog" : b.dataset.open));
+}
+for (const which of ["sound", "music"]) {
+  const input = $("volume-" + which);
+  const draw = () => {
+    input.style.setProperty("--at", sound.volume[which] / 10);
+    input.nextElementSibling.textContent = sound.volume[which] || "Off";
+  };
+  input.value = sound.volume[which];
+  input.addEventListener("input", () => (sound.setVolume(which, +input.value), draw()));
+  if (which === "sound") input.addEventListener("change", () => sound.play("take"));
+  draw();
+}
+
+// Where closedby isn't there yet, a tap beside a dialog closes it.
 if (!("closedBy" in HTMLDialogElement.prototype)) {
-  for (const d of document.querySelectorAll("dialog")) {
+  for (const d of document.querySelectorAll("dialog[closedby=any]")) {
     d.addEventListener("click", (e) => {
       if (e.target !== d) return;
       const r = d.getBoundingClientRect();
       const inside = r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right;
-      if (!inside) d.close();
+      if (!inside && e.detail) d.close();
     });
   }
 }
 
+// ---- coming and going ----
+
 document.addEventListener("visibilitychange", () => {
-  if (!game) return;
+  if (!app.game) return;
+  if (document.hidden) saveNow();
   order({ t: document.hidden ? "hide" : "show" });
   post();
   thumb.stop();
-  if (!document.hidden && view === "hud") stayAwake();
+  if (document.hidden || app.view !== "hud") return;
+  stayAwake();
+  const alone = hud && !hud.heroes?.some((x, i) => i !== hud.me && x.person);
+  if (alone && hud.phase === "fight" && !document.querySelector("dialog[open]")) pack(true);
 });
-addEventListener("pagehide", () => lobby?.leave());
+addEventListener("pagehide", () => {
+  saveNow();
+  app.lobby?.leave();
+});
 // A page brought back from the browser's memory has lost its connections.
-addEventListener("pageshow", (e) => e.persisted && lobby && location.reload());
+addEventListener("pageshow", (e) => e.persisted && app.lobby && location.reload());
 
 // ---- picture quality ----
 
 const RATIOS = [1, 1.5, 2];
-const asked = new URLSearchParams(location.search).get("quality");
-let quality = Number(asked ?? localStorage.getItem(KEEP + "quality") ?? 2);
+const asked = url.get("quality") ?? box.get(QUALITY + "-chosen");
+let quality = Number(asked ?? box.get(QUALITY) ?? 2);
+let fixed = asked !== null;
 let slow = 0;
 function setQuality(q) {
   quality = q;
@@ -404,39 +244,64 @@ function setQuality(q) {
 }
 /** Steps down when frames take too long for a few seconds. */
 function watchSpeed(ms) {
-  if (asked !== null || quality === 0 || document.hidden) return;
+  if (fixed || quality === 0 || document.hidden) return;
   slow = ms > 21 ? slow + 1 : 0;
   if (slow < 40) return;
   slow = 0;
   setQuality(quality - 1);
-  localStorage.setItem(KEEP + "quality", quality);
+  box.set(QUALITY, quality);
 }
+$("picture").value = fixed ? String(quality) : "auto";
+$("picture").addEventListener("change", (e) => {
+  fixed = e.target.value !== "auto";
+  if (fixed) box.set(QUALITY + "-chosen", e.target.value);
+  else box.remove(QUALITY + "-chosen");
+  setQuality(fixed ? +e.target.value : 2);
+});
 
-function tick() {
+// ---- the loop ----
+
+let frames = 0;
+function tick(now) {
   requestAnimationFrame(tick);
   post();
-  const h = JSON.parse(game.hud());
-  for (const [name, volume] of h.sounds) sound.play(name, volume);
-  if (view === "hud" && h.playing) drawHud(h);
-  frames++;
-  if (frames % 6 === 0) watchSpeed(h.ms);
+  const h = JSON.parse(app.game.hud());
+  if (app.view === "hud" && h.playing) {
+    hud = h;
+    if (!(h.replaying > 0)) for (const [name, volume] of h.sounds) sound.play(name, volume);
+    runFrame(now);
+    drawNumbers(now);
+  }
+  sound.playMusic(...music());
+  if (++frames % 6 === 0) watchSpeed(h.ms);
   window.titan = h;
   if (frames === 12) {
     $("loading").classList.add("gone");
     setTimeout(() => ($("loading").hidden = true), 700);
   }
 }
-let frames = 0;
+
+/** A run that can't go on any more still pays. */
+function payLeftovers(code) {
+  const r = keep.progress().run;
+  if (!r || keep.savedRun() || (r.code && r.code === code)) return;
+  keep.dropRun();
+  drawChoice();
+  if (r.echoes) toast("echo", "The last run has ended", `${hero(r.hero).name}'s run could not go on. It paid ${plural(r.echoes, "echo", "echoes")}.`);
+}
 
 async function ready() {
-  game = window.wasmBindings;
+  app.game = window.wasmBindings;
+  setCatalog(JSON.parse(app.game.catalog()));
+  resize();
   setQuality(quality);
-  chooseHero(hero);
-  menu();
-  tick();
+  refresh();
+  app.menu();
   const code = cleanCode(location.hash);
-  // A reload during a match goes back to it. The others know this phone by its token.
-  if (code.length === 5) await room(code, false);
+  payLeftovers(code);
+  requestAnimationFrame(tick);
+  // A reload during a run goes back to it. The others know this phone by its token.
+  if (code.length === 5) await enter(code, false);
 }
 if (window.gameLoaded) ready();
 else addEventListener("TrunkApplicationStarted", ready, { once: true });

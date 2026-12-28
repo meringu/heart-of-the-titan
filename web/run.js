@@ -1,0 +1,397 @@
+// What shows while a run is on: the Titan's heart, health, buttons, labels in the room, numbers, news and hints.
+import { $, changes, h, number } from "./util.js";
+import { icon } from "./icons.js";
+import { ROOMS, cat, foe, gift, hero, plain, relic, reward, stageText, stop } from "./text.js";
+import * as keep from "./keep.js";
+import * as sound from "./sound.js";
+import { drawOffer, forgetOffer, offerOpen, wasMine } from "./offer.js";
+
+const put = changes();
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const mouse = matchMedia("(pointer: fine)");
+let size = [innerWidth, innerHeight];
+let memories = [];
+let since = {};
+
+export function resetRun() {
+  put.forget();
+  forgetOffer();
+  marks.clear();
+  memories = [];
+  since = { walked: 0, fight: 0, behind: 0 };
+  hint = null;
+  live.length = 0;
+  for (const id of ["marks", "toasts", "friends-bars"]) $(id).replaceChildren();
+  for (const id of ["card", "memory", "notice", "boss"]) $(id).hidden = true;
+  toastsEnd = 0;
+  $("hint").textContent = "";
+  $("fade").classList.remove("on");
+}
+
+// ---- the frame ----
+
+export function drawRun(hud, thumb) {
+  const me = hud.heroes[hud.me];
+  const now = performance.now();
+  drawNotice(hud);
+  if (hud.replaying > 0) return;
+
+  const fresh = keep.followRun(hud);
+  memories.push(...fresh.memories);
+  for (const name of fresh.feats) {
+    const f = cat.feats.find((x) => x.name === name);
+    toast("feat", `Feat: ${name}`, `${f.text}. ${f.pays} echoes`);
+  }
+  for (const n of hud.news) news(n, hud);
+
+  // The Titan.
+  $("wake").firstElementChild.style.scale = 1 + (still.matches ? 0 : hud.beat * 0.13);
+  put("wake", Math.round(hud.wake * 200), (v) => $("wake").style.setProperty("--full", v / 200));
+  put("stage", hud.stage, (v) => {
+    $("hud").dataset.stage = v;
+    $("stage-name").textContent = cat.stages[v];
+    $("wake").ariaLabel = `The Titan is ${cat.stages[v].toLowerCase()}`;
+    [...$("stage-bar").children].forEach((e, i) => e.classList.toggle("on", i <= v));
+  });
+  put("world", hud.world, (v) => {
+    $("world").textContent = cat.worlds[v];
+    document.documentElement.dataset.world = v;
+  });
+  put("step", `${hud.world} ${hud.step}`, () => {
+    $("dots").replaceChildren(
+      ...Array.from({ length: cat.rooms + 1 }, (_, i) => h(`i${i < hud.step ? ".done" : i === hud.step ? ".here" : ""}${i === cat.rooms ? ".boss" : ""}`)),
+    );
+    $("dots").ariaLabel = hud.step >= cat.rooms ? "At the boss" : `Room ${hud.step + 1} of ${cat.rooms}`;
+  });
+  put("travel", hud.phase === "travel", (v) => $("fade").classList.toggle("on", v));
+
+  // Our hero.
+  put("hero", me.kind, (k) => {
+    $("hud").style.setProperty("--hero", hero(k).color);
+    $("skill").replaceChildren(icon("Skill"), h("span"));
+    $("ult").replaceChildren(icon("Ultimate"), h("span"));
+    $("skill").ariaLabel = hero(k).skill[0];
+    $("ult").ariaLabel = hero(k).ultimate[0];
+  });
+  put("low", me.hp < me.max * 0.3 && !me.down, (v) => $("hud").classList.toggle("low", v));
+  put("health", `${me.hp} ${me.max} ${me.shield}`, () => {
+    const [bar, over, text] = $("health").children;
+    const hp = Math.max(me.hp, 0);
+    const all = Math.max(me.max, hp + me.shield);
+    bar.style.scale = `${hp / all} 1`;
+    over.style.scale = `${me.shield / all} 1`;
+    over.style.translate = `${(hp / all) * 100}% 0`;
+    text.children[0].textContent = number.format(hp);
+    text.children[1].textContent = ` of ${number.format(me.max)}${me.shield > 0 ? ` +${me.shield}` : ""}`;
+    $("health").ariaLabel = `${hp} of ${me.max} health${me.shield > 0 ? `, ${me.shield} shield` : ""}`;
+  });
+  put("marrow", hud.marrow, (v) => {
+    $("purse").firstElementChild.replaceChildren(icon("marrow"), number.format(v));
+    $("purse").ariaLabel = `${v} marrow`;
+  });
+  button("skill", hud.skill, hud.skill_seconds > 0 ? String(Math.ceil(hud.skill_seconds)) : "", hud.skill >= 1);
+  button("ult", hud.ult, hud.ult >= 1 ? "" : `${Math.floor(hud.ult * 100)}%`, hud.ult >= 1);
+  put("ult-full", hud.ult >= 1, (v) => v && sound.play("ready", 0.7));
+  put("build", (hud.phase === "clear" || hud.phase === "begin") && !hud.offer, (v) => ($("build").hidden = !v));
+  put("gifts", hud.gifts.length + hud.relics.length, (v) => ($("build").lastElementChild.textContent = `Gifts ${v}`));
+
+  drawFriends(hud);
+  drawBoss(hud);
+  drawOffer(hud, thumb);
+  put("choosing", offerOpen(), (v) => $("hud").classList.toggle("choosing", v));
+  drawMarks(hud);
+  drawMemory(hud, now);
+  drawHints(hud, thumb, now);
+  for (const n of hud.numbers) addNumber(n, now);
+}
+
+function button(id, full, text, ready) {
+  put(id, Math.round(full * 60), (v) => $(id).style.setProperty("--full", v / 60));
+  put(id + "-ready", ready, (v) => $(id).classList.toggle("ready", v));
+  put(id + "-text", text, (v) => ($(id).lastElementChild.textContent = v));
+}
+
+function drawFriends(hud) {
+  const others = hud.heroes.map((x, i) => [x, i]).filter(([x, i]) => i !== hud.me && !x.empty);
+  const bars = $("friends-bars");
+  put("friends", others.map(([x]) => x.kind).join(), () =>
+    bars.replaceChildren(...others.map(([x]) => h("div", { "--hero": hero(x.kind).color }, icon(x.kind), h("div", null, h("b"), h("span.bar", null, h("i")))))));
+  others.forEach(([x, i], n) => {
+    const e = bars.children[n];
+    put(`f${i}`, x.down ? "down" : x.choosing ? "choosing" : x.person ? "" : "bot", (v) => {
+      e.className = v;
+      e.lastElementChild.firstElementChild.textContent = v ? `${hero(x.kind).name}: ${v}` : hero(x.kind).name;
+    });
+    put(`fh${i}`, Math.round((Math.max(x.hp, 0) / x.max) * 40), (v) => (e.querySelector("i").style.scale = `${v / 40} 1`));
+  });
+}
+
+function drawBoss(hud) {
+  const b = hud.boss;
+  put("boss", b?.foe ?? "", (v) => {
+    $("boss").hidden = !v;
+    if (v) $("boss").firstElementChild.textContent = foe(v).name;
+  });
+  if (!b) return;
+  const [bar, over] = $("boss").lastElementChild.children;
+  put("boss-hp", Math.ceil(b.hp * 200), (v) => {
+    bar.style.scale = `${v / 200} 1`;
+    $("boss").lastElementChild.ariaLabel = `${Math.ceil(v / 2)}% health`;
+  });
+  put("boss-shield", Math.ceil(Math.min(b.shield, 1) * 100), (v) => (over.style.scale = `${v / 100} 1`));
+}
+
+function drawNotice(hud) {
+  const again = hud.replaying > 0;
+  const text = hud.lost
+    ? "The connection to the others is lost. The others play on, and a bot takes your hero."
+    : again
+      ? "Playing the run again up to where you left it"
+      : hud.waiting
+        ? "Waiting for the others"
+        : "";
+  put("notice", text, (v) => {
+    $("notice").hidden = !v;
+    $("notice").firstElementChild.textContent = v;
+    $("notice").querySelector("progress").hidden = !again;
+    $("notice").querySelector(".row").hidden = !hud.lost;
+    $("hud").classList.toggle("replaying", again);
+  });
+  if (!again) return;
+  since.behind = Math.max(since.behind, hud.replaying + hud.tick);
+  put("behind", Math.round((hud.tick / since.behind) * 100), (v) => ($("notice").querySelector("progress").value = v / 100));
+}
+
+// ---- labels in the room ----
+
+const marks = new Map();
+const SIGNS = { fire: "rest", merchant: "shop", shrine: "event", nerve: "nerve" };
+const REWARDS = { relic: "relic", marrow: "marrow", life: "heart", improve: "improve" };
+
+function markText(m, hud) {
+  switch (m.t) {
+    case "door":
+      return m.room === "boss" ? [foe(m.foe)?.name ?? ROOMS.boss, reward(m)] : [ROOMS[m.room], reward(m)];
+    case "fire":
+      return ["Fire", ""];
+    case "merchant":
+      return ["Merchant", ""];
+    case "shrine":
+      return ["Look closer", ""];
+    case "nerve":
+      return ["Nerve", ""];
+    case "friend": {
+      const x = hud.heroes[m.hero];
+      return [hero(x.kind).name, x.down ? (x.helped > 0 ? "Getting up" : "Stand here to help") : ""];
+    }
+  }
+  return ["", ""];
+}
+
+function drawMarks(hud) {
+  const quiet = hud.offer && !hud.offer.station;
+  const seen = new Set();
+  const placed = [];
+  const [w, tall] = size;
+  const counts = {};
+  const top = toastsEnd || 96;
+  for (const m of quiet ? [] : hud.marks) {
+    const friend = m.t === "friend" ? hud.heroes[m.hero] : null;
+    const away = m.x < 0 || m.x > 1 || m.y < 0 || m.y > 1;
+    // A friend is labelled while they need help or are out of sight.
+    if (friend && !friend.down && !away) continue;
+    const [a, b] = markText(m, hud);
+    const same = `${m.t} ${m.hero ?? ""} ${a} ${b}`;
+    const key = `${same} ${(counts[same] = (counts[same] ?? 0) + 1)}`;
+    seen.add(key);
+    let e = marks.get(key);
+    if (!e) {
+      const sign = m.t === "door" ? (m.spirit ?? REWARDS[m.reward] ?? m.room) : friend ? friend.kind : SIGNS[m.t];
+      const tint = friend ? hero(friend.kind).color : m.spirit ? cat.spirits.find((s) => s.id === m.spirit).color : null;
+      const box = h(`div.mark.${m.t}${m.room ? "." + m.room : ""}`, tint ? { "--tint": tint } : null,
+        h("i.held"), icon(sign), h("div", null, h("b", null, a), b ? h("small", null, b) : null), icon("down", "way"));
+      $("marks").append(box);
+      e = { box, w: box.offsetWidth, h: box.offsetHeight };
+      marks.set(key, e);
+    }
+    // The arrow at the end of a label shows while the place is out of sight.
+    const half = (e.w + (away ? 24 : 0)) / 2 + 8;
+    const px = Math.min(Math.max(m.x * w, half), w - half);
+    let py = Math.min(Math.max(m.y * tall - e.h, top), tall * 0.72);
+    for (const o of placed) if (Math.abs(o.px - px) < o.w / 2 + half - 4 && Math.abs(o.py - py) < (o.h + e.h) / 2 + 4) py = o.py + (o.h + e.h) / 2 + 5;
+    placed.push({ px, py, w: half * 2 - 16, h: e.h });
+    e.box.style.translate = `${(px - half + 8).toFixed(1)}px ${py.toFixed(1)}px`;
+    e.box.classList.toggle("away", away);
+    if (away) e.box.lastElementChild.style.rotate = `${Math.round((Math.atan2((m.y - 0.5) * tall, (m.x - 0.5) * w) * 180) / Math.PI) - 90}deg`;
+    e.box.firstElementChild.style.scale = `${friend ? friend.helped : m.held} 1`;
+  }
+  for (const [key, e] of marks) if (!seen.has(key)) e.box.remove(), marks.delete(key);
+}
+
+// ---- numbers that fly up ----
+
+const pen = $("numbers").getContext("2d");
+const live = [];
+const FONTS = { hit: 17, slow: 13, critical: 25, hurt: 20, heal: 18 };
+const PAINT = { hit: "#f6ead6", slow: "#cbb3a4", critical: "#ffb74d", hurt: "#ff6673", heal: "#9fe67d" };
+let dirty = false;
+
+export function resize() {
+  size = [innerWidth, innerHeight];
+  const k = Math.min(devicePixelRatio, 1.5);
+  $("numbers").width = size[0] * k;
+  $("numbers").height = size[1] * k;
+  pen.scale(k, k);
+  pen.textAlign = "center";
+  pen.lineJoin = "round";
+}
+addEventListener("resize", resize);
+
+function addNumber(n, now) {
+  if (live.length >= 40) live.shift();
+  const sign = n.t === "heal" ? "+" : n.t === "hurt" ? "−" : "";
+  live.push({ x: n.x * size[0], y: n.y * size[1], dx: (Math.random() - 0.5) * 34, at: now, t: n.t, text: sign + n.n });
+}
+
+export function drawNumbers(now) {
+  if (!live.length && !dirty) return;
+  pen.clearRect(0, 0, ...size);
+  const life = 760;
+  while (live.length && now - live[0].at > life) live.shift();
+  dirty = live.length > 0;
+  for (const n of live) {
+    const t = Math.max((now - n.at) / life, 0);
+    const pop = still.matches || n.t === "slow" ? 1 : t < 0.14 ? 0.6 + t * 4.6 : 1.244 - Math.min((t - 0.14) * 1.6, 0.244);
+    pen.globalAlpha = Math.min(1, (1 - t) * 3) * (n.t === "slow" ? 0.75 : 1);
+    pen.font = `800 ${(FONTS[n.t] ?? 17) * pop}px "Alegreya Sans", sans-serif`;
+    pen.lineWidth = 3.5;
+    pen.strokeStyle = "#1a0810";
+    pen.fillStyle = PAINT[n.t] ?? PAINT.hit;
+    const x = n.x + n.dx * t;
+    const y = n.y - (still.matches ? 0 : 46 * (1 - (1 - t) ** 2));
+    pen.strokeText(n.text, x, y);
+    pen.fillText(n.text, x, y);
+  }
+  pen.globalAlpha = 1;
+}
+
+// ---- news ----
+
+/** Where the toasts end, so labels in the room can stay below them. */
+let toastsEnd = 0;
+const measure = () => (toastsEnd = $("toasts").childElementCount ? $("toasts").getBoundingClientRect().bottom + 6 : 0);
+
+export function toast(sign, title, text = "", kind = "") {
+  const e = h("div.toast" + (kind ? "." + kind : ""), null, icon(sign), h("div", null, h("b", null, title), text ? h("p", null, text) : null));
+  $("toasts").append(e);
+  while ($("toasts").children.length > 2) $("toasts").firstElementChild.remove();
+  measure();
+  setTimeout(() => e.classList.add("gone"), text ? 4200 : 2600);
+  setTimeout(() => (e.remove(), measure()), text ? 4600 : 3000);
+}
+
+let cardTimer;
+function titleCard(small, title, text) {
+  const [a, b, c] = $("card").children;
+  [a.textContent, b.textContent, c.textContent] = [small, title, text];
+  $("card").hidden = false;
+  for (const x of $("card").getAnimations({ subtree: true })) (x.currentTime = 0), x.play();
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => ($("card").hidden = true), 3200);
+}
+
+function news(n, hud) {
+  const who = (i) => hero(hud.heroes[i].kind).name;
+  switch (n.t) {
+    case "stage":
+      if (n.calmed) return toast("calm", `Calmer: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "good");
+      navigator.vibrate?.([60, 80, 60]);
+      return toast("heart", `The Titan: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "bad");
+    case "world":
+      return titleCard(`World ${n.world + 1} of ${cat.worlds.length}`, cat.worlds[n.world], "");
+    case "boss":
+      return titleCard("Boss", foe(n.foe).name, stop(foe(n.foe).text));
+    case "clear":
+      return toast("check", "Room clear", "", "good");
+    case "took":
+      return took(n, hud, who);
+    case "marrow": {
+      const e = $("purse").lastElementChild;
+      e.textContent = `+${n.amount}`;
+      e.getAnimations().forEach((a) => a.cancel());
+      e.animate([{ opacity: 1, translate: "0 0" }, { opacity: 1, translate: "8px 0", offset: 0.7 }, { opacity: 0, translate: "12px 0" }], 1300);
+      return;
+    }
+    case "down":
+      navigator.vibrate?.(160);
+      if (n.hero !== hud.me) return toast("heart", `${who(n.hero)} is down`, "Stand beside them to help them up.", "bad");
+      if (hud.heroes.some((x, i) => i !== hud.me && !x.empty && !x.down)) toast("heart", "You are down", "A friend helps you up by standing beside you.", "bad");
+      return;
+    case "up":
+      return toast("heart", n.hero === hud.me ? "You are up again" : `${who(n.hero)} is up again`, "", "good");
+  }
+}
+
+/** Tells what friends took and what came by chance. What this player just chose needs no news. */
+function took(n, hud, who) {
+  const what = n.gift ? gift(n.gift) : n.relic ? relic(n.relic) : null;
+  if (!what) return;
+  const sign = n.relic ? "relic" : what.spirit;
+  if (n.hero !== hud.me) return void (hud.heroes[n.hero].person && toast(sign, `${who(n.hero)}: ${what.name}`));
+  if (wasMine(n)) return;
+  if (n.relic) return toast(sign, `Relic: ${what.name}`, stop(what.text), "good");
+  const own = hud.gifts.find((g) => g.id === n.gift);
+  toast(sign, `${n.improved ? "Improved" : "Gift"}: ${what.name}`, own ? stop(plain(what.text, own.value)) : "", "good");
+}
+
+/** A memory waits for a calm moment. */
+function drawMemory(hud, now) {
+  const quiet = hud.phase === "clear" && !hud.offer;
+  if (!$("memory").hidden) {
+    if (!quiet || now > since.memory) $("memory").hidden = true;
+  } else if (quiet && memories.length) {
+    const n = memories.shift();
+    const m = cat.memories[n];
+    const [a, b, c] = $("memory").firstElementChild.children;
+    [a.textContent, b.textContent, c.textContent] = [`Memory ${n + 1} of ${cat.memories.length}`, m.name, m.text];
+    $("memory").hidden = false;
+    since.memory = now + 6000 + m.text.length * 75;
+  }
+}
+
+// ---- hints in the first run ----
+
+/** Name, text for a thumb, text for a keyboard, when to show it, and when it has done its work. */
+const HINTS = [
+  ["choose", "Choose a gift. It is yours until the run ends", "Choose a gift with a click or with 1, 2 and 3", (d) => d.offer && !d.offer.station, () => false],
+  ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", (d) => d.phase === "fight", () => since.walked > 1500],
+  ["attack", "Let go to attack. You stand still while you do", "Stand still to attack the nearest creature", (d) => d.phase === "fight" && since.walked > 1500, (d) => d.heroes[d.me].damage > 150],
+  ["skill", "Flick, or tap, for your skill", "Click for your skill, or press Space", (d) => d.phase === "fight" && d.heroes[d.me].damage > 150, (d) => d.skill < 1],
+  ["ground", "Shapes on the ground show where a hit will land. Walk out of them", null, (d) => d.phase === "fight" && since.fight > 9000, () => false],
+  ["ult", "The gold button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => d.phase === "fight" && d.ult >= 1, (d) => d.ult < 1],
+  ["door", "Walk into a door to go on. It says what is behind it", null, (d) => d.phase === "clear" && !d.offer && d.marks.some((m) => m.t === "door"), () => false],
+  ["waking", "The heart at the top left fills with time and noise. The Titan wakes when it is full", null, (d) => d.phase === "fight" && d.stage >= 1, () => false],
+];
+let hint = null;
+
+function drawHints(hud, thumb, now) {
+  const dt = Math.min(now - (since.last ?? now), 100);
+  since.last = now;
+  if (thumb.walking()) since.walked += dt;
+  if (hud.phase === "fight") since.fight += dt;
+  if (hint) {
+    const [, , , when, done] = hint.of;
+    if (when(hud) && (now < hint.least || (now < hint.until && !done(hud)))) return;
+    hint = null;
+    $("hint").textContent = "";
+    since.rest = now + 900;
+    return;
+  }
+  const known = keep.progress().hints;
+  if (known.length >= HINTS.length || now < (since.rest ?? 0)) return;
+  const next = HINTS.find(([id, , , when]) => !known.includes(id) && when(hud));
+  if (!next) return;
+  hint = { of: next, least: now + 1800, until: now + 9000 };
+  $("hint").textContent = (mouse.matches && next[2]) || next[1];
+  keep.change((p) => p.hints.push(next[0]));
+}
