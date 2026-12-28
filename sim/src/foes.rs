@@ -104,7 +104,7 @@ use Rest::{Explodes, Nothing, Pool, Splits};
 
 foes! {
     // The Shell. Moss, broken light, things that crawled in from outside.
-    Mite "Mite" "Comes in crowds and bites" [0, 85, 150, 15, 340, 2] Bite, [1_100, 26, 11], Nothing, 0;
+    Mite "Mite" "Comes in crowds and bites" [0, 85, 150, 14, 340, 2] Bite, [1_100, 26, 11], Nothing, 0;
     Spitter "Spitter" "Spits from a distance" [0, 100, 110, 17, 380, 3] Shoot(1, 0), [6_000, 46, 12], Nothing, 0;
     Tusker "Tusker" "A beetle that runs in a straight line. Its front is hard" [0, 260, 105, 32, 560, 5] Charge, [6_500, 78, 20], Nothing, 45;
     Puffcap "Puffcap" "A mushroom that heals the others" [0, 150, 85, 0, 420, 4] Heal, [5_000, 60, 14], Nothing, 0;

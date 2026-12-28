@@ -719,7 +719,7 @@ fn every_elite_is_different() {
             }
             Trait::Armoured => {
                 let first = std::mem::take(&mut s.foe_mut(t).unwrap().shield);
-                run(&mut s, 125);
+                run(&mut s, 245);
                 first > 0 && s.foe(t).unwrap().shield > 0
             }
             Trait::Burning => {

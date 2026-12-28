@@ -14,7 +14,7 @@ impl Sim {
         let on = |n: i32| (depth >= n) as i32;
         let mut hp = kind.info().hp as i64;
         if !kind.boss() {
-            hp = hp * [138, 270, 312, 600][world] / 100;
+            hp = hp * [143, 280, 336, 640][world] / 100;
             // Later rooms of a world are harder than its first.
             hp = hp * (100 + 6 * self.run.step as i64) / 100;
         }
@@ -44,10 +44,10 @@ impl Sim {
         let hp = self.hp_of(kind, elite);
         let mut damage = info.damage;
         if !kind.boss() {
-            damage = damage * [152, 226, 186, 310][world] / 100;
+            damage = damage * [170, 262, 224, 366][world] / 100;
         }
         damage = damage * (100 + 12 * on(2) + 25 * on(15)) / 100;
-        damage = damage * [100, 134, 181][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        damage = damage * [100, 132, 175][(self.party() - 1).clamp(0, 2) as usize] / 100;
         if elite.is_some() {
             damage = damage * 125 / 100;
         }
@@ -490,7 +490,7 @@ impl Sim {
         let f = self.foe(t).unwrap();
         let Some(way) = f.elite else { return };
         let (at, max, damage) = (f.pos, f.max, f.damage);
-        let beat = (self.tick + t as u32) % 120;
+        let beat = (self.tick + t as u32) % 240;
         match way {
             Trait::Burning if beat.is_multiple_of(12) => {
                 self.zone_of(t, ZoneKind::Flame, at, 850, 12, 70, 8 + damage / 6);
@@ -498,13 +498,14 @@ impl Sim {
             Trait::Mending | Trait::Armoured if self.salted() => {}
             Trait::Mending if beat.is_multiple_of(20) => {
                 let f = self.foe_mut(t).unwrap();
-                f.hp = (f.hp + max / 60).min(max);
+                f.hp = (f.hp + max / 90).min(max);
             }
             Trait::Armoured if beat == 0 => {
+                // Slow enough for someone alone with a weak weapon.
                 let f = self.foe_mut(t).unwrap();
-                f.shield = f.shield.max(max / 5);
+                f.shield = f.shield.max(max / 6);
             }
-            Trait::Stormy if beat == 30 => {
+            Trait::Stormy if beat % 120 == 30 => {
                 if let Some((_, to)) = self.prey(at) {
                     self.zone_of(t, ZoneKind::Slam, to, 1_500, 22, 1, damage);
                 }

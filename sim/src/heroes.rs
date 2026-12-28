@@ -44,19 +44,19 @@ impl Kind {
         let mut s = stats(match self {
             Kind::Ember => [660, 205, 6_000, 56, 17, 4, 620, 90, 8_000],
             Kind::Cairn => [775, 192, 2_100, 51, 19, 5, 0, 120, 5_600],
-            Kind::Fern => [520, 205, 5_400, 32, 15, 4, 560, 95, 8_500],
-            Kind::Gale => [470, 224, 2_000, 39, 12, 3, 0, 75, 5_000],
+            Kind::Fern => [490, 205, 5_400, 31, 15, 4, 560, 95, 8_500],
+            Kind::Gale => [480, 224, 2_000, 39, 12, 3, 0, 75, 5_000],
             Kind::Rill => [540, 212, 4_800, 34, 16, 4, 520, 100, 6_500],
-            Kind::Knell => [770, 196, 2_600, 46, 20, 5, 0, 130, 5_000],
-            Kind::Wisp => [515, 218, 5_000, 27, 10, 3, 480, 110, 4_500],
-            Kind::Thorn => [445, 208, 5_200, 23, 12, 2, 700, 100, 4_000],
+            Kind::Knell => [765, 196, 2_600, 45, 20, 5, 0, 130, 5_000],
+            Kind::Wisp => [510, 218, 5_000, 26, 10, 3, 480, 110, 4_500],
+            Kind::Thorn => [445, 208, 5_200, 22, 12, 2, 700, 100, 4_000],
         });
         match (self, form) {
             // Three short bolts in a fan.
             (Kind::Ember, 1) => (s.range, s.damage, s.attack_every) = (4_400, 26, 18),
             (Kind::Ember, 2) => s.skill_every = 110,
             // One slow blow for everyone in front.
-            (Kind::Cairn, 1) => (s.damage, s.attack_every, s.windup) = (93, 32, 9),
+            (Kind::Cairn, 1) => (s.damage, s.attack_every, s.windup) = (90, 32, 9),
             (Kind::Cairn, 2) => s.skill_every = 215,
             (Kind::Fern, 1) => (s.damage, s.skill_every) = (40, 85),
             (Kind::Fern, 2) => s.skill_every = 140,
@@ -69,7 +69,7 @@ impl Kind {
             (Kind::Knell, 2) => s.skill_every = 205,
             (Kind::Wisp, 1) => (s.damage, s.range) = (66, 6_600),
             (Kind::Wisp, 2) => s.skill_every = 70,
-            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 16),
+            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 15),
             (Kind::Thorn, 2) => s.skill_every = 145,
             _ => {}
         }
