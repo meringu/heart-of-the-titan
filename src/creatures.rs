@@ -195,7 +195,7 @@ impl Default for Models {
             wisp: [0, 1, 2].map(wisp),
             thorn: [0, 1, 2].map(thorn),
             star: lathe(&[(-0.09, 0.0), (0.0, 0.07), (0.09, 0.0)], 4, glow(0xffe27a, 1.8)),
-            meteor: ball(Vec3::splat(0.75), 1, rgb(0x5a3040)).rough(0.12, 3).top(glow(0xff7a30, 2.0), -2.0).rough(0.05, 5),
+            meteor: ball(Vec3::splat(0.75), 1, rgb(0x5a3040)).rough(0.12, 3).top(glow(0xe0602a, 0.35), -2.0).top(glow(0xff9a40, 0.8), 0.6).rough(0.05, 5),
             sprout: leaf(0.5, 0.26, 0.1, glow(0x9df07a, 0.5)).turn(rx(-1.1)),
         }
     }

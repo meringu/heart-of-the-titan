@@ -1012,13 +1012,13 @@ impl Game {
                 self.bearer_hurt = (self.bearer_hurt - dt * 4.0).max(if hurt > 0.0 { 1.0 } else { 0.0 });
                 self.props.bearer(&mut self.stage, stand(at, face, 1.0), time, k.progress as f32 / 1000.0, self.bearer_hurt);
                 let hp = k.hp as f32 / k.max.max(1) as f32;
-                self.sparks.facing(at + Vec3::Y * 1.3, 2.4, Shape::Glow, light(rgb(0xffe0a0), 0.9));
+                self.sparks.facing(at + Vec3::Y * 1.3, 1.6, Shape::Glow, light(rgb(0xffe0a0), 0.35));
                 self.sparks.lying(at.with_y(0.14), 0.8, Vec3::NEG_Z, Shape::Dashes(0.10), light(rgb(0xffe0a0), 1.2));
                 let up = self.sparks.up;
                 let p = at + Vec3::Y * 1.9 + up * 0.2;
                 self.sparks.bar(p, 0.62, 0.17, (0.0, 1.0), cover(INK, 0.82));
                 self.sparks.bar(p, 0.55, 0.10, (0.0, hp.clamp(0.03, 1.0)), cover(rgb(0xffd77a), 1.0));
-                self.lamp(at + Vec3::Y * 1.3, 6.5, light(rgb(0xffd890), 1.6));
+                self.lamp(at + Vec3::Y * 1.3, 6.5, light(rgb(0xffd890), 1.0));
             }
             Goal::Hunt => {
                 if let Some(f) = s.foes.iter().find(|f| Some(f.id) == k.foe) {
@@ -1421,7 +1421,7 @@ impl Game {
                 }
                 // Its zone draws the bell.
                 HelperKind::Bell => {}
-                HelperKind::Doll => self.props.grub(&mut self.stage, root * Affine3A::from_scale(Vec3::splat(2.2)), time),
+                HelperKind::Doll => self.props.doll(&mut self.stage, root, time, 0.0),
             }
         }
     }
@@ -1607,7 +1607,7 @@ impl Game {
                     for i in 0..=n {
                         let at = p.lerp(to, i as f32 / n as f32).with_y(0.0);
                         let size = end * (1.0 + 0.3 * ((i * 7 + z.id as usize) % 5) as f32 / 4.0);
-                        self.props.wall_stone(&mut self.stage, stand(at, along + PI / 2.0, size.max(0.05)), i as u32 + z.id as u32);
+                        self.props.wall_stone(&mut self.stage, stand(at, along + PI / 2.0, size.max(0.05)), i as u32 + z.id);
                     }
                     self.sparks.quad((p + to) / 2.0, (to - p).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y) * 0.6, (to - p) / 2.0, Shape::Strip(0.0), light(rgb(0x54e0d0), 0.6 * end));
                 }
@@ -1664,7 +1664,7 @@ impl Game {
             self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Disc, light(DANGER, 0.7 * k));
             self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.08), light(DANGER, 0.9 * k));
         } else {
-            self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.8 * k));
+            self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.28 * k));
         }
         self.sparks.lying(p, r * 1.2, Vec3::NEG_Z, Shape::Glow, light(paint, 0.7 * k));
         if self.dice.unit() < 0.25 + r * 0.25 {
