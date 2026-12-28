@@ -14,7 +14,7 @@ impl Sim {
         let on = |n: i32| (depth >= n) as i32;
         let mut hp = kind.info().hp as i64;
         if !kind.boss() {
-            hp = hp * [108, 185, 235, 365][world] / 100;
+            hp = hp * [134, 262, 304, 580][world] / 100;
             // Later rooms of a world are harder than its first.
             hp = hp * (100 + 6 * self.run.step as i64) / 100;
         }
@@ -44,7 +44,7 @@ impl Sim {
         let hp = self.hp_of(kind, elite);
         let mut damage = info.damage;
         if !kind.boss() {
-            damage = damage * [120, 156, 149, 202][world] / 100;
+            damage = damage * [145, 212, 178, 288][world] / 100;
         }
         damage = damage * (100 + 12 * on(2) + 25 * on(15)) / 100;
         damage = damage * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
@@ -142,7 +142,7 @@ impl Sim {
 
     /// The pace of everything creatures do, in percent.
     fn pace(&self) -> i32 {
-        let quick = if self.omen(Omen::QuickBlood) { 25 } else { 0 };
+        let quick = if self.omen(Omen::QuickBlood) { 30 } else { 0 };
         100 + quick + if self.wake_stage() >= 1 { 8 } else { 0 } + if self.setup.depth >= 12 { 10 } else { 0 }
     }
 

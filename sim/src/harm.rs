@@ -88,7 +88,7 @@ impl Sim {
             damage += h.shield * h.gift(Gift::BoneEdge) / 100;
             damage = match self.run.omen {
                 Some(Omen::IdleHands) => damage * 75 / 100,
-                Some(Omen::BareHands) => damage * 135 / 100,
+                Some(Omen::BareHands) => damage * 150 / 100,
                 _ => damage,
             };
         }
@@ -539,7 +539,7 @@ impl Sim {
         self.heroes[i].kills += 1;
         self.run.kills += 1;
         if self.omen(Omen::Crowds) {
-            self.heroes[i].marrow += 1;
+            self.heroes[i].marrow += 2;
         }
         self.heroes[i].fill(15);
         if self.heroes[i].kind == Kind::Gale && how == How::Skill {

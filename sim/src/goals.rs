@@ -106,7 +106,7 @@ impl Sim {
                 self.run.task.full = 3;
             }
             Goal::Light => {
-                let hit = [120, 156, 149, 202][self.run.world.min(3) as usize] * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
+                let hit = [145, 212, 178, 288][self.run.world.min(3) as usize] * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
                 let from = self.room.keep(start + v(0, 1_100), 420);
                 let route = self.room.route(from, self.room.doors[1]);
                 let long = route.iter().fold((0, from), |(n, p), q| (n + p.dist(*q), *q)).0;

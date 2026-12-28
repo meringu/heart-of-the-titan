@@ -350,7 +350,7 @@ impl Hero {
             k += self.art(Art::WetGround);
         }
         if self.omen == Some(Omen::QuickBlood) {
-            k += 20;
+            k += 15;
         }
         if self.slow > 0 {
             k = k * 65 / 100;
@@ -374,7 +374,7 @@ impl Hero {
         let every = self.stats().skill_every * (100 - less.min(65)) / 100;
         match self.omen {
             Some(Omen::IdleHands) => every * 60 / 100,
-            Some(Omen::BareHands) => every * 2,
+            Some(Omen::BareHands) => every * 3 / 2,
             _ => every,
         }
     }
@@ -903,7 +903,7 @@ impl Sim {
             self.heroes[i].ult = if self.heroes[i].has(Relic::WindingKey) { ULT_FULL / 4 } else { 0 };
             self.events.push(Event::Ult { hero: i as u8 });
             if self.omen(Omen::LoudHearts) {
-                self.rouse(10);
+                self.rouse(20);
             }
             self.ultimate_gifts(i);
         }
@@ -1168,9 +1168,10 @@ impl Sim {
             }
             (Kind::Gale, _) => self.heroes[i].dash = Some(dash(6, 830)),
             (Kind::Rill, _) => {
-                self.shoot(Shot::Wave, i, dir.with_len(430), 66, How::Skill, 16);
+                let damage = if form == 2 { 50 } else { 66 };
+                self.shoot(Shot::Wave, i, dir.with_len(430), damage, How::Skill, 16);
                 if form == 2 {
-                    self.shoot(Shot::Wave, i, -dir.with_len(430), 66, How::Skill, 16);
+                    self.shoot(Shot::Wave, i, -dir.with_len(430), damage, How::Skill, 16);
                 }
             }
             (Kind::Knell, _) => {
@@ -1482,7 +1483,7 @@ impl Sim {
                 let wall = !self.room.inside(s.pos, 0);
                 if (done || wall) && self.heroes[i].form == 2 && s.back != Back::Now {
                     let at = self.room.keep(s.pos, 400);
-                    self.zone(ZoneKind::Sprout, s.by, at, 5_500, 0, 140, 27);
+                    self.zone(ZoneKind::Sprout, s.by, at, 5_500, 0, 140, 22);
                 }
                 self.flies_on(s, i, done || wall, Art::ReturningSeed)
             }

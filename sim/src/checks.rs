@@ -663,9 +663,16 @@ fn heavy_hits_give_time() {
         s.room = crate::rooms::hall(&[]);
         s.heroes[0].pos = v(0, -3_000);
         let boss = kind.boss();
+        // As strong as where it lives.
+        s.run.world = match kind {
+            Foe::Maggot | Foe::Egg => 2,
+            _ => kind.info().world.min(3),
+        };
         let t = foe(&mut s, kind, 0, if boss { 6_000 } else { 1_600 }, None);
         let mut old = BTreeSet::new();
+        let world = s.run.world;
         for n in 0..3_000 {
+            s.run.world = world;
             if let Some(f) = s.foe_mut(t) {
                 f.hp = f.max * (100 - 33 * (n / 1_000)) / 100;
             }
@@ -1971,7 +1978,7 @@ fn every_omen_does_what_it_says() {
                 assert_eq!((s.run.wake, n.run.wake), (400, 0));
                 s.rouse(900);
                 s.noise(500);
-                assert_eq!(s.run.wake, 799);
+                assert_eq!(s.run.wake, 599);
             }
             Omen::TwoVoices => {
                 let two = s.run.voices.unwrap();
@@ -2020,10 +2027,10 @@ fn every_omen_does_what_it_says() {
                 let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;
                 let sum = |o| (0..40).map(|seed| size(&under(o, seed, 1))).sum::<i32>();
                 let (a, b) = (sum(Some(o)), sum(None));
-                assert!(a * 100 / b > 138 && a * 100 / b < 160, "{a} {b}");
+                assert!(a * 100 / b > 117 && a * 100 / b < 134, "{a} {b}");
                 let t = foe(&mut s, Foe::Mite, 1_000, 0, None);
                 s.hit(0, t, 10_000, How::Skill);
-                assert_eq!(s.heroes[0].marrow, 1);
+                assert_eq!(s.heroes[0].marrow, 2);
             }
             Omen::Giants => {
                 let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;
@@ -2050,7 +2057,7 @@ fn every_omen_does_what_it_says() {
                 assert_eq!(s.heroes[0].hp, 100 + s.heroes[0].max_hp() * 15 / 100);
             }
             Omen::QuickBlood => {
-                near(s.heroes[0].speed(), n.heroes[0].speed(), 120);
+                near(s.heroes[0].speed(), n.heroes[0].speed(), 115);
                 let walks = |s: &mut Sim| {
                     s.room = crate::rooms::hall(&[]);
                     s.heroes[0].offers.clear();
@@ -2061,10 +2068,10 @@ fn every_omen_does_what_it_says() {
                     go_on(s, 20);
                     s.foe(t).unwrap().pos.dist(from)
                 };
-                near(walks(&mut s), walks(&mut n), 125);
+                near(walks(&mut s), walks(&mut n), 130);
             }
             Omen::IdleHands | Omen::BareHands => {
-                let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (135, 200) };
+                let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (150, 150) };
                 near(s.heroes[0].skill_every(), n.heroes[0].skill_every(), skill);
                 near(blow(&mut s, How::Attack), blow(&mut n, How::Attack), attack);
                 near(blow(&mut s, How::Skill), blow(&mut n, How::Skill), 100);
@@ -2073,7 +2080,7 @@ fn every_omen_does_what_it_says() {
                 s.heroes[0].fill(100);
                 n.heroes[0].fill(100);
                 assert_eq!((s.heroes[0].ult, n.heroes[0].ult), (200, 100));
-                for (s, wake) in [(&mut s, 110), (&mut n, 100)] {
+                for (s, wake) in [(&mut s, 120), (&mut n, 100)] {
                     s.heroes[0].offers.clear();
                     s.heroes[0].ult = ULT_FULL;
                     (s.run.phase, s.run.wake) = (Phase::Fight, 100);

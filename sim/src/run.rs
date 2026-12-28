@@ -332,7 +332,7 @@ impl Sim {
     }
 
     fn wake_most(&self) -> i32 {
-        if self.omen(Omen::HalfAwake) { 799 } else { WAKE_FULL }
+        if self.omen(Omen::HalfAwake) { 599 } else { WAKE_FULL }
     }
 
     fn check_stage(&mut self) {
@@ -516,7 +516,7 @@ impl Sim {
         let party = [100, 175, 250][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
         let crowds = self.omen(Omen::Crowds);
-        let budget = if crowds { budget * 3 / 2 } else { budget };
+        let budget = if crowds { budget * 5 / 4 } else { budget };
         let count = if world == 0 && step < 2 { 2 } else { 3 };
         let depth = self.setup.depth;
         // Each room is about two or three kinds, which makes rooms different from each other.
