@@ -13,7 +13,7 @@ fn setup(rng: &mut Rng, seed: u64) -> Setup {
         let kind = KINDS[rng.below(8) as usize];
         picks[(i + shift) % SEATS] = Some(Pick { kind, form: rng.below(4) as u8, talents, skill: rng.below(3) as u8 });
     }
-    Setup { seed, picks, depth: rng.below(21) as u8, song: rng.below(2) == 0 }
+    Setup { seed, picks, depth: rng.below(21) as u8, song: rng.below(2) == 0, omen: None }
 }
 
 fn check(s: &Sim, what: &str) {

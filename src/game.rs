@@ -798,6 +798,17 @@ impl Game {
                 self.news.push(News::Memory);
                 self.sound("memory", self.focus, 0.8);
             }
+            Event::Omen { .. }
+            | Event::FoeHurt { .. }
+            | Event::FoeGone { .. }
+            | Event::Crack { .. }
+            | Event::PlateFalls { .. }
+            | Event::WindBlows { .. }
+            | Event::Beat { .. }
+            | Event::Goal { .. }
+            | Event::LightHurt { .. }
+            | Event::Stolen { .. }
+            | Event::ShotStopped { .. } => {}
             Event::Over { won } => {
                 self.news.push(News::Over { won });
                 self.sound(if won { "win" } else { "lose" }, self.focus, 1.0);
@@ -1360,6 +1371,9 @@ impl Game {
                     self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.02), light(rgb(0xbfe0ff), 0.9 * end));
                     self.sparks.lying(p, 1.0, Vec3::NEG_Z, Shape::Glow, cover(rgb(0x0a1a3a), 0.8 * end));
                     self.lamp(p + Vec3::Y, r, light(rgb(0x5aa8ff), 0.8 * end));
+                }
+                ZoneKind::Wall | ZoneKind::Blast | ZoneKind::Bush | ZoneKind::Water | ZoneKind::Needles | ZoneKind::Web => {
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.05), light(BONE, 0.8 * end));
                 }
                 ZoneKind::Bell => {
                     let iron = z.by.is_some_and(|i| s.heroes[i as usize].form == 2);

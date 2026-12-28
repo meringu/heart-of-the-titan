@@ -310,6 +310,8 @@ fn likes(sim: &Sim, i: usize, card: Card) -> i32 {
         }
         Card::Improve(_) => 50,
         Card::Relic(_) => 80,
+        Card::Art(_) => 80,
+        Card::Omen(_) => 80,
         Card::Heal(_) => 110 - health,
         Card::Life(_) => 50,
         Card::Marrow(_) => 30,

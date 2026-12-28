@@ -30,6 +30,24 @@ pub enum Mind {
     Lob,
     /// Keeps away and blows everyone back.
     Blow,
+    /// Keeps away and throws webs that slow whoever walks in them.
+    Web,
+    /// Never moves. Shut most of the time, and hard then. Opens to shoot this many.
+    Shut(u8),
+    /// Throws a thread in a line and pulls whoever it hits to itself.
+    Hook,
+    /// Never stops flying, and drops something heavy where it is.
+    Bomb,
+    /// Bites marrow out of a purse and runs away with it.
+    Steal,
+    /// Keeps away and makes the others attack at once and walk faster.
+    Drum,
+    /// Three lines, one beside the other, one after the other.
+    Sweep,
+    /// Never moves. Hatches creatures of the room until it is broken.
+    Nest,
+    /// Never moves. What is in it comes back after a while.
+    Egg,
     Boss,
 }
 
@@ -41,6 +59,8 @@ pub enum Rest {
     /// Leaves acid.
     Pool,
     Explodes,
+    /// Leaves an egg, once.
+    Egg,
 }
 
 pub struct FoeInfo {
@@ -80,7 +100,7 @@ macro_rules! foes {
 }
 
 use Mind::*;
-use Rest::*;
+use Rest::{Explodes, Nothing, Pool, Splits};
 
 foes! {
     // The Shell. Moss, broken light, things that crawled in from outside.
@@ -90,6 +110,8 @@ foes! {
     Puffcap "Puffcap" "A mushroom that heals the others" [0, 150, 85, 0, 420, 4] Heal, [5_000, 60, 14], Nothing, 0;
     Digger "Digger" "Goes under and comes up where you stand" [0, 160, 140, 28, 440, 4] Burrow, [9_000, 90, 17], Nothing, 0;
     Barnacle "Barnacle" "Sits still and shoots all around" [0, 230, 0, 14, 520, 4] Turret(6), [9_000, 62, 14], Nothing, 0;
+    Webber "Webber" "Throws webs that slow you" [0, 130, 125, 0, 420, 3] Web, [6_500, 84, 14], Nothing, 0;
+    Clam "Clam" "Shut, and hard to hurt. Open for 2 seconds when it shoots" [0, 260, 0, 15, 560, 4] Shut(5), [9_000, 84, 14], Nothing, 80;
 
     // The Lungs. Pale caves where the wind comes and goes.
     Drifter "Drifter" "Floats to you and bursts" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 17], Explodes, 0;
@@ -98,6 +120,8 @@ foes! {
     Bellow "Bellow" "Breathes out hard and pushes everyone away" [1, 240, 80, 12, 600, 5] Blow, [5_200, 92, 18], Nothing, 0;
     Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 11, 260, 1] Bite, [950, 22, 10], Nothing, 0;
     Veil "Veil" "Shields the others" [1, 170, 95, 0, 440, 4] Guard, [5_200, 84, 14], Nothing, 0;
+    Angler "Angler" "Throws a line and pulls you to it" [1, 180, 95, 20, 470, 4] Hook, [6_800, 80, 19], Nothing, 0;
+    Kite "Kite" "Never stands still, and drops seeds that burst" [1, 120, 185, 22, 420, 4] Bomb, [6_000, 17, 0], Nothing, 0;
 
     // The Gut. Acid, and whatever the Titan swallowed.
     Leech "Leech" "Bites, and heals itself with it" [2, 130, 155, 18, 380, 3] Bite, [1_200, 28, 11], Nothing, 0;
@@ -106,6 +130,9 @@ foes! {
     Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
     Brooder "Brooder" "Calls maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
     Maggot "Maggot" "Hatched a moment ago, already hungry" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
+    Pilferer "Pilferer" "Takes 12 marrow and runs. Catch it within 9 seconds to get it back" [2, 150, 175, 10, 380, 3] Steal, [1_200, 40, 12], Nothing, 0;
+    Moulter "Moulter" "Leaves an egg when it dies. Break the egg, or it is back after 5 seconds" [2, 160, 135, 22, 440, 4] Bite, [1_300, 36, 16], Rest::Egg, 0;
+    Egg "Moulter's Egg" "Something inside it moves" [9, 90, 0, 0, 380, 1] Mind::Egg, [0, 0, 0], Nothing, 0;
     Lasher "Lasher" "A worm that whips in a line" [2, 170, 120, 25, 430, 4] Charge, [5_500, 60, 16], Nothing, 0;
 
     // The Heart. The Titan's own guards.
@@ -116,6 +143,11 @@ foes! {
     Pulser "Pulser" "Shoots all around with every beat" [3, 220, 95, 17, 480, 5] Turret(9), [9_000, 50, 13], Nothing, 0;
     Caller "Caller" "Calls Half Cells" [3, 210, 90, 0, 470, 6] Call(Foe::Half), [7_000, 100, 16], Nothing, 0;
     Volley "Volley" "Shoots five at once" [3, 170, 115, 14, 420, 5] Shoot(5, 14), [6_400, 56, 14], Nothing, 0;
+    Drummer "Drummer" "With every beat, creatures near it attack at once and walk faster" [3, 230, 90, 0, 520, 5] Drum, [7_000, 104, 20], Nothing, 0;
+    Sweeper "Sweeper" "Strikes along three lines, one after the other" [3, 210, 105, 26, 500, 5] Sweep, [7_500, 84, 22], Nothing, 0;
+
+    // In rooms where nests have to be broken.
+    Nest "Nest" "Hatches creatures until it is broken" [9, 420, 0, 0, 900, 0] Mind::Nest, [0, 110, 0], Nothing, 0;
 
     // Comes when the Titan is awake.
     Antibody "Antibody" "Comes when the Titan is awake, and keeps coming" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 14], Nothing, 0;

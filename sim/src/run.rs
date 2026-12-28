@@ -1,6 +1,6 @@
 //! The way down: worlds, rooms, doors, what heroes are offered, and how awake the Titan is.
 
-use crate::{events::*, foes::*, gifts::*, math::*, rooms, sim::*};
+use crate::{arts::*, events::*, foes::*, gifts::*, goals::*, math::*, omens::*, rooms, sim::*};
 
 /// Rooms before each boss.
 pub const ROOMS: u8 = 5;
@@ -45,6 +45,8 @@ pub enum Reward {
     Marrow,
     Life,
     Improve,
+    /// A choice of arts.
+    Art,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -52,6 +54,9 @@ pub struct Door {
     pub at: V,
     pub kind: RoomKind,
     pub reward: Reward,
+    pub goal: Goal,
+    /// What is behind it isn't shown.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -60,6 +65,8 @@ pub enum Card {
     Gift(Owned, Option<Gift>),
     Improve(Gift),
     Relic(Relic),
+    Art(Art),
+    Omen(Omen),
     /// Percent of full health.
     Heal(i32),
     Life(i32),
@@ -85,6 +92,9 @@ pub enum OfferKind {
     Nerve,
     Boss,
     Song,
+    Art,
+    /// The first choice of a run, for one hero.
+    Omen,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -118,6 +128,11 @@ pub struct Run {
     pub phase: Phase,
     pub kind: RoomKind,
     pub reward: Reward,
+    /// The goal of this room and how far it has got.
+    pub task: Task,
+    pub omen: Option<Omen>,
+    /// The only spirits of the run, with the omen of Two Voices.
+    pub voices: Option<[Spirit; 2]>,
     pub doors: Vec<Door>,
     pub stations: Vec<Station>,
     /// Creatures still to come, wave by wave.
@@ -610,6 +625,7 @@ impl Sim {
                 self.heal(None, i, 55);
             }
             Reward::Improve => self.offer_improve(i),
+            Reward::Art => {}
         }
     }
 
@@ -684,7 +700,7 @@ impl Sim {
         self.run.doors = out
             .into_iter()
             .zip(places)
-            .map(|((kind, reward), n)| Door { at: self.room.doors[*n], kind, reward })
+            .map(|((kind, reward), n)| Door { at: self.room.doors[*n], kind, reward, goal: Goal::None, hidden: false })
             .collect();
     }
 
@@ -890,6 +906,11 @@ impl Sim {
                 for o in EVENTS[e as usize].choices[n as usize].does {
                     self.outcome(i, *o);
                 }
+            }
+            Card::Art(a) => self.heroes[i].arts.push(a),
+            Card::Omen(o) => {
+                self.run.omen = Some(o);
+                self.events.push(Event::Omen { omen: o });
             }
             Card::Stop | Card::Sing => {
                 // One singer is enough.

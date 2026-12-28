@@ -1,6 +1,6 @@
 //! One run: heroes, creatures, shots and everything on the ground, 20 steps a second.
 
-use crate::{bot, foes::*, gifts::*, heroes::*, math::*, rooms::*, run::*};
+use crate::{arts::*, bot, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, omens::*, rooms::*, run::*};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -83,6 +83,9 @@ pub struct Setup {
     /// Whether the one who opened the run knows every memory, and so the song.
     #[serde(default)]
     pub song: bool,
+    /// An omen that is fixed before the run. Without one, two are offered at its start.
+    #[serde(default)]
+    pub omen: Option<Omen>,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -127,6 +130,7 @@ pub struct Hero {
     pub dash: Option<Dash>,
     pub gifts: Vec<Owned>,
     pub relics: Vec<Relic>,
+    pub arts: Vec<Art>,
     pub marrow: i32,
     /// Choices still to be made, first one first.
     pub offers: Vec<Offer>,
@@ -194,6 +198,7 @@ impl Hero {
             dash: None,
             gifts: vec![],
             relics: vec![],
+            arts: vec![],
             marrow: 0,
             offers: vec![],
             rerolls: 0,
@@ -342,6 +347,10 @@ pub struct Creature {
     pub slow: u16,
     /// Takes more damage while above zero.
     pub cursed: u16,
+    /// Can't walk while above zero.
+    pub held: u16,
+    /// Walks faster while above zero.
+    pub hurried: u16,
     /// Never been hurt.
     pub fresh: bool,
     pub turn: i8,
@@ -421,6 +430,16 @@ pub enum ZoneKind {
     Bell,
     Rain,
     Sprout,
+    /// Stones in a line from `pos` to `to` that stop creatures' shots.
+    Wall,
+    /// Bursts once its delay is over.
+    Blast,
+    /// A thorn bush that holds the first creature to touch it.
+    Bush,
+    /// Water: creatures in it are slow.
+    Water,
+    /// Needles on the ground.
+    Needles,
     // Creatures'.
     /// A blow on a circle once its delay is over.
     Slam,
@@ -430,6 +449,8 @@ pub enum ZoneKind {
     Flame,
     /// Spreads from `pos` up to `radius`, with two gaps towards `to`.
     Ring,
+    /// Slows heroes.
+    Web,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -540,6 +561,25 @@ pub enum Event {
     Calmed,
     Memory { hero: u8 },
     Over { won: bool },
+    /// The omen of the run is known.
+    Omen { omen: Omen },
+    /// A hazard hurt a creature.
+    FoeHurt { at: V, foe: u16, amount: i32 },
+    /// A creature left without dying: it escaped, or its nest or circle is done.
+    FoeGone { at: V, kind: Foe },
+    /// Someone stepped on a loose plate.
+    Crack { at: V, radius: i32 },
+    PlateFalls { at: V, radius: i32 },
+    WindBlows { dir: V },
+    /// The heart beats hard, and a ring is about to run out from here.
+    Beat { at: V },
+    /// The goal of the room is reached or missed.
+    Goal { goal: Goal, reached: bool },
+    /// The bearer of the light was hit.
+    LightHurt { at: V, amount: i32 },
+    Stolen { hero: u8, amount: i32 },
+    /// A shot of a creature stopped at a wall or turned around.
+    ShotStopped { at: V },
 }
 
 /// What a burst is made of, for its colours.
@@ -566,6 +606,8 @@ pub struct Sim {
     pub helpers: Vec<Helper>,
     pub echoes: Vec<Echo>,
     pub room: Room,
+    /// What the ground of this room does.
+    pub hazard: Option<Hazard>,
     pub run: Run,
     /// Ticks everything hostile stands still.
     pub hush: u16,
@@ -587,6 +629,7 @@ impl Sim {
             helpers: vec![],
             echoes: vec![],
             room: Room::default(),
+            hazard: None,
             run: Run::default(),
             hush: 0,
             next_id: 1,
@@ -599,7 +642,7 @@ impl Sim {
     pub fn hash(&self) -> u64 {
         let mut h = StableHasher::default();
         (self.tick, &self.rng, &self.heroes, &self.foes, &self.shots, &self.zones).hash(&mut h);
-        (&self.helpers, &self.echoes, &self.room.chambers, &self.run, self.hush, self.next_id).hash(&mut h);
+        (&self.helpers, &self.echoes, &self.room.chambers, &self.hazard, &self.run, self.hush, self.next_id).hash(&mut h);
         h.finish()
     }
 

@@ -5,6 +5,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
+pub mod arts;
 pub mod bot;
 #[cfg(test)]
 mod checks;
@@ -12,11 +13,14 @@ pub mod events;
 pub mod feats;
 pub mod foes;
 pub mod gifts;
+pub mod goals;
 mod harm;
+pub mod hazards;
 pub mod heroes;
 pub mod math;
 mod minds;
 pub mod net;
+pub mod omens;
 pub mod rooms;
 pub mod run;
 mod sim;

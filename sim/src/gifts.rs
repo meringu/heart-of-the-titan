@@ -16,6 +16,7 @@ macro_rules! table {
         }
     };
 }
+pub(crate) use table;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(u8)]

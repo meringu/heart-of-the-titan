@@ -54,6 +54,8 @@ impl Sim {
             stun: 0,
             slow: 0,
             cursed: 0,
+            held: 0,
+            hurried: 0,
             fresh: true,
             turn,
             boss: BossMind::default(),
@@ -422,7 +424,7 @@ impl Sim {
                 }
             }
             Mind::Blow => self.gust(at, 1_500, true, 6_000),
-            Mind::Bite | Mind::Lob | Mind::Burrow | Mind::Boss => {}
+            _ => {}
         }
     }
 

@@ -42,28 +42,28 @@ impl Default for Beasts {
 pub fn height(kind: Foe) -> f32 {
     match kind {
         Foe::Mite => 0.55,
-        Foe::Spitter => 1.15,
+        Foe::Spitter | Foe::Webber => 1.15,
         Foe::Tusker => 0.95,
         Foe::Puffcap => 1.05,
         Foe::Digger => 0.75,
-        Foe::Barnacle => 0.95,
-        Foe::Drifter => 1.25,
-        Foe::Whistler => 1.15,
+        Foe::Barnacle | Foe::Clam | Foe::Nest => 0.95,
+        Foe::Drifter | Foe::Kite => 1.25,
+        Foe::Whistler | Foe::Angler => 1.15,
         Foe::Clinger => 0.80,
         Foe::Bellow => 1.20,
         Foe::Gnat => 0.85,
         Foe::Veil => 1.35,
-        Foe::Leech => 0.65,
-        Foe::Blister => 0.95,
+        Foe::Leech | Foe::Pilferer => 0.65,
+        Foe::Blister | Foe::Moulter => 0.95,
         Foe::Slinger => 1.25,
         Foe::Stonebelly => 1.55,
         Foe::Brooder => 1.10,
-        Foe::Maggot => 0.45,
+        Foe::Maggot | Foe::Egg => 0.45,
         Foe::Lasher => 1.20,
         Foe::Cell => 0.95,
         Foe::Half => 0.70,
-        Foe::Clot => 1.15,
-        Foe::Lancer => 1.35,
+        Foe::Clot | Foe::Drummer => 1.15,
+        Foe::Lancer | Foe::Sweeper => 1.35,
         Foe::Pulser => 1.05,
         Foe::Caller => 1.55,
         Foe::Volley => 1.20,
@@ -82,14 +82,14 @@ pub fn height(kind: Foe) -> f32 {
 /// Its main colour, for bursts when it dies.
 pub fn color(kind: Foe) -> Paint {
     match kind {
-        Foe::Mite | Foe::Spitter | Foe::Tusker | Foe::Puffcap | Foe::Barnacle | Foe::Hermit | Foe::RootMother => RUST,
+        Foe::Mite | Foe::Spitter | Foe::Tusker | Foe::Puffcap | Foe::Barnacle | Foe::Webber | Foe::Clam | Foe::Nest | Foe::Hermit | Foe::RootMother => RUST,
         Foe::Digger => BROWN,
-        Foe::Drifter | Foe::Whistler | Foe::Clinger | Foe::Bellow | Foe::Gnat | Foe::Veil | Foe::Choir | Foe::Eel => TEAL,
-        Foe::Leech | Foe::Slinger | Foe::Stonebelly | Foe::Brooder | Foe::Lasher | Foe::Gullet | Foe::Glutton => PLUM,
-        Foe::Blister => ACID,
-        Foe::Maggot => PINK,
-        Foe::Clot | Foe::TheHeart => BLOOD,
-        Foe::Cell | Foe::Half | Foe::Lancer | Foe::Pulser | Foe::Caller | Foe::Volley | Foe::Warden => IVORY,
+        Foe::Drifter | Foe::Whistler | Foe::Angler | Foe::Kite | Foe::Clinger | Foe::Bellow | Foe::Gnat | Foe::Veil | Foe::Choir | Foe::Eel => TEAL,
+        Foe::Leech | Foe::Pilferer | Foe::Slinger | Foe::Stonebelly | Foe::Brooder | Foe::Lasher | Foe::Gullet | Foe::Glutton => PLUM,
+        Foe::Blister | Foe::Moulter => ACID,
+        Foe::Maggot | Foe::Egg => PINK,
+        Foe::Clot | Foe::Drummer | Foe::TheHeart => BLOOD,
+        Foe::Cell | Foe::Half | Foe::Lancer | Foe::Pulser | Foe::Caller | Foe::Volley | Foe::Sweeper | Foe::Warden => IVORY,
         Foe::Antibody => FROST,
     }
 }
@@ -225,7 +225,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let jaw = needle(vec3(0.0, 0.0, 0.0), vec3(-0.10, 0.0, 0.26), 0.055, BONE, BONE);
             vec![body, jaw.clone(), jaw.mirrored(), leg(0.36, 0.10, 0.22, 0.035, BROWN)]
         }
-        Foe::Spitter => {
+        Foe::Spitter | Foe::Webber => {
             let body = lathe(&[(-0.34, 0.15), (-0.18, 0.34), (0.06, 0.36), (0.28, 0.22), (0.36, 0.14)], 8, RUST)
                 .and(lathe(&[(-0.21, 0.335), (-0.12, 0.352)], 8, BONE))
                 .and(glare(0.15, 0.10, 0.33, 0.065));
@@ -268,13 +268,13 @@ fn parts(kind: Foe) -> Vec<Clay> {
             }));
             vec![body, claw]
         }
-        Foe::Barnacle => {
+        Foe::Barnacle | Foe::Clam | Foe::Nest => {
             let shell = lathe(&[(0.0, 0.54), (0.16, 0.50), (0.60, 0.29), (0.56, 0.21), (0.34, 0.15)], 8, rgb(0xd0b494))
                 .and(around(8, 0.39, &lathe(&[(0.0, 0.10), (0.62, 0.05), (0.72, 0.0)], 3, RUST).turn(rx(-0.42)).at(0.0, 0.0, 0.50)));
             let feather = leaf(0.52, 0.15, 0.10, CORAL).turn(rx(-1.05));
             vec![shell, feather, gem(0.17, HOT)]
         }
-        Foe::Drifter => {
+        Foe::Drifter | Foe::Kite => {
             let body = ball(vec3(0.38, 0.34, 0.38), 1, TEAL)
                 .and(lathe(&[(-0.20, 0.33), (-0.10, 0.385), (-0.02, 0.38)], 9, HOT))
                 .and(around(6, 0.5, &needle(vec3(0.0, 0.14, 0.32), vec3(0.0, 0.10, 0.20), 0.06, CORAL, CORAL)))
@@ -283,7 +283,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let string = tube(&[(Vec3::ZERO, 0.045), (vec3(0.05, -0.20, 0.0), 0.035), (vec3(-0.03, -0.42, 0.0), 0.012)], 3, CORAL);
             vec![body, string]
         }
-        Foe::Whistler => {
+        Foe::Whistler | Foe::Angler => {
             let body = ball(vec3(0.29, 0.34, 0.27), 1, TEAL)
                 .and(ball(vec3(0.20, 0.24, 0.12), 0, CORAL).at(0.0, -0.08, 0.18))
                 .and(glare(0.13, 0.08, 0.23, 0.06))
@@ -335,7 +335,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let ring = hoop(0.60, 0.05, 0.05, 12, glow(0xe8d8ff, 1.0));
             vec![body, cloth.clone(), cloth.mirrored(), ring]
         }
-        Foe::Leech => {
+        Foe::Leech | Foe::Pilferer => {
             let head = ahead(lathe(&[(-0.16, 0.16), (0.0, 0.24), (0.16, 0.25), (0.20, 0.21), (0.10, 0.15)], 8, PLUM).and(disc(0.10, 0.155, HOT)))
                 .and((0..6).fold(Clay::default(), |c, n| {
                     let a = (n as f32 + 0.5) / 6.0 * TAU;
@@ -345,7 +345,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 .and(gem(0.055, HOT).at(0.12, 0.22, 0.02).both());
             vec![head, link(PLUM, PINK)]
         }
-        Foe::Blister => {
+        Foe::Blister | Foe::Moulter => {
             let mut body = ball(vec3(0.42, 0.36, 0.42), 1, PLUM).rough(0.03, 4).and(glare(0.15, 0.02, 0.39, 0.075));
             for (d, r) in [
                 (vec3(0.2, 0.85, 0.1), 0.18),
@@ -400,7 +400,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             }
             vec![body, ball(vec3(0.17, 0.23, 0.17), 0, egg), stub(0.15, WINE)]
         }
-        Foe::Maggot => {
+        Foe::Maggot | Foe::Egg => {
             let head = ball(vec3(0.19, 0.17, 0.17), 0, PINK)
                 .and(ahead(lathe(&[(0.10, 0.13), (0.19, 0.14), (0.15, 0.10)], 6, WINE).and(disc(0.155, 0.11, HOT))).turn(rx(-0.35)))
                 .and(needle(vec3(0.10, 0.0, 0.14), vec3(-0.03, 0.0, 0.16), 0.04, INK, INK).both())
@@ -437,7 +437,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 }));
             vec![body]
         }
-        Foe::Clot => {
+        Foe::Clot | Foe::Drummer => {
             let red = lathe(&[(-0.07, 0.20), (0.0, 0.29), (0.07, 0.24), (0.03, 0.10)], 7, BLOOD);
             let mut body = Clay::default();
             for (x, y, z, a, b) in [(0.0, 0.10, 0.0, 0.1, 0.0), (0.20, 0.26, -0.10, 0.4, 0.5), (-0.22, 0.30, -0.06, 0.3, -0.5), (0.02, 0.42, 0.10, 0.5, 0.1), (-0.02, 0.60, -0.10, -0.2, 0.2)] {
@@ -451,7 +451,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let plate = lathe(&[(-0.04, 0.12), (0.0, 0.17), (0.04, 0.12)], 6, glow(0xff8a90, 0.5));
             vec![body, plate, stub(0.15, WINE)]
         }
-        Foe::Lancer => {
+        Foe::Lancer | Foe::Sweeper => {
             let body = lathe(&[(-0.30, 0.10), (-0.12, 0.24), (0.14, 0.27), (0.26, 0.14)], 7, IVORY)
                 .and(lathe(&[(-0.16, 0.232), (-0.08, 0.255)], 7, WINE))
                 .and(leaf(0.62, 0.42, 0.42, BLOOD).turn(ry(PI)).at(0.0, 0.20, -0.10));
@@ -985,7 +985,7 @@ impl Beasts {
                 r.put(2, body * bone(vec3(-0.13, -0.03, 0.27), ry(-open)));
                 r.legs(3, root * at(0.0, 0.22, 0.0), &p, &[0.75, 1.57, 2.4], 0.12, 9.0);
             }
-            Foe::Spitter => {
+            Foe::Spitter | Foe::Webber => {
                 r.feet(2, root, &p, 0.17, 0.02, 7.0);
                 let body = root * bone(vec3(shake, 0.44 + hop(7.0, 0.07), 0.0), rx(lean * 0.6) * rz((p.steps * 3.5).sin() * 0.1 * p.speed));
                 r.put(0, body * squash(-0.10 * w + 0.12 * hit + breath * 0.02) * even(1.0 + 0.16 * w));
@@ -1013,7 +1013,7 @@ impl Beasts {
                     r.put(1, body * bone(vec3(side * 0.36, -0.10 + 0.30 * w, 0.20 + 0.10 * dig), ry(side * 0.35) * rx(-up)));
                 }
             }
-            Foe::Barnacle => {
+            Foe::Barnacle | Foe::Clam | Foe::Nest => {
                 r.put(0, root * squash(-0.10 * w + 0.12 * hit + 0.015 * breath));
                 r.put(2, root * at(0.0, 0.40 + 0.24 * w, 0.0) * even(0.85 + 0.75 * w + 0.4 * hit + 0.05 * breath));
                 for n in 0..5 {
@@ -1022,7 +1022,7 @@ impl Beasts {
                     r.put(1, root * bone(vec3(a.sin() * 0.14, 0.46, a.cos() * 0.14), ry(a) * rx(0.15 + wave + 0.75 * w)) * even(1.0 - 0.35 * w + 0.3 * hit));
                 }
             }
-            Foe::Drifter => {
+            Foe::Drifter | Foe::Kite => {
                 let body = root * bone(vec3(shake * 2.0, 0.78 + 0.07 * (t * 1.9).sin(), 0.0), rx(0.25 * p.speed));
                 r.put(0, body * even(1.0 + 0.45 * w + 0.03 * breath));
                 for n in 0..5 {
@@ -1031,7 +1031,7 @@ impl Beasts {
                     r.put(1, body * bone(vec3(a.sin() * 0.2, -0.24, a.cos() * 0.2), rx(0.5 * p.speed + trail) * rz(trail * 0.7)));
                 }
             }
-            Foe::Whistler => {
+            Foe::Whistler | Foe::Angler => {
                 r.feet(2, root, &p, 0.13, 0.03, 8.0);
                 let body = root * bone(vec3(shake, 0.44 + hop(8.0, 0.09), 0.0), rx(lean * 0.7));
                 r.put(0, body * squash(-0.14 * w + 0.12 * hit + 0.02 * breath));
@@ -1082,7 +1082,7 @@ impl Beasts {
                     r.put(3, root * at(0.0, 0.55, 0.0) * even(1.9 - hit));
                 }
             }
-            Foe::Leech => {
+            Foe::Leech | Foe::Pilferer => {
                 let mut spine = [Vec3::ZERO; 5];
                 for (n, v) in spine.iter_mut().enumerate() {
                     let k = n as f32;
@@ -1099,7 +1099,7 @@ impl Beasts {
                 }
                 r.put(0, root * bone(spine[0] + Vec3::Z * 0.06, rx(-0.5 * w + 0.15 * breath)) * even(1.0 + 0.25 * w));
             }
-            Foe::Blister => {
+            Foe::Blister | Foe::Moulter => {
                 r.feet(1, root, &p, 0.22, 0.05, 6.0);
                 let wobble = 0.05 * (t * 4.0).sin() + (p.steps * 12.0).sin() * 0.06 * p.speed;
                 let body = root * bone(vec3(shake, 0.44 + hop(6.0, 0.06), 0.15 * hit), rx(lean * 0.8));
@@ -1133,7 +1133,7 @@ impl Beasts {
                 // The top egg is about to hatch.
                 r.put(1, body * bone(vec3(0.0, 0.42 + 0.20 * w, -0.08), rz(shake * 12.0)) * even(1.0 + 0.45 * w + 0.03 * breath));
             }
-            Foe::Maggot => {
+            Foe::Maggot | Foe::Egg => {
                 let wave = p.steps * 9.0 + t * 2.0;
                 let y = |k: f32| 0.13 + (wave - k * 2.0).sin().max(0.0) * 0.10 * (0.2 + p.speed);
                 let head = vec3(shake, y(0.0) + 0.14 * w, 0.15 + 0.14 * hit - 0.06 * w);
@@ -1173,7 +1173,7 @@ impl Beasts {
                 let body = root * bone(vec3(shake, 0.38 * big + hop(3.5, 0.10), 0.20 * hit - 0.10 * w), rx(lean * 0.8));
                 r.put(0, body * squash(wobble + 0.20 * w - 0.22 * hit));
             }
-            Foe::Clot => {
+            Foe::Clot | Foe::Drummer => {
                 r.feet(2, root, &p, 0.20, 0.03, 5.0);
                 let body = root * bone(vec3(shake, 0.22 + hop(5.0, 0.05), 0.0), rx(-0.1 * w) * rz((p.steps * 2.5).sin() * 0.1 * p.speed));
                 r.put(0, body * squash(0.03 * breath - 0.06 * w));
@@ -1183,7 +1183,7 @@ impl Beasts {
                     r.put(1, root * bone(vec3(a.sin() * far, 0.55 + 0.08 * (a * 2.0).sin(), a.cos() * far), ry(a) * rx(PI / 2.0)));
                 }
             }
-            Foe::Lancer => {
+            Foe::Lancer | Foe::Sweeper => {
                 let run = if p.rush { 1.0 } else { 0.0 };
                 let body = root * bone(vec3(shake, 0.72 + hop(8.0, 0.07) - 0.08 * w, -0.14 * w), rx(0.45 * run + 0.12 * p.speed - 0.18 * w));
                 for side in [-1.0f32, 1.0] {

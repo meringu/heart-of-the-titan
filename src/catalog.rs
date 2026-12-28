@@ -41,7 +41,7 @@ pub fn all() -> Value {
             let i = f.info();
             // Those that others call belong to the world of their callers.
             let world = match f {
-                Foe::Maggot => 2,
+                Foe::Maggot | Foe::Egg => 2,
                 Foe::Half | Foe::Warden => 3,
                 Foe::Antibody => 9,
                 f if f.boss() => BOSSES.iter().position(|b| b.contains(f)).unwrap_or(9) as u8,

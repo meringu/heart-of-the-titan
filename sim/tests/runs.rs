@@ -57,7 +57,7 @@ fn balance() {
                                 let k = KINDS[(kind as usize + j * 3) % 8];
                                 *p = pick(k, skill).map(|p| Pick { form, talents: [talents; TALENTS], ..p });
                             }
-                            play(Setup { seed: 1_000 + r, picks, depth, song: false }, 60 * 60 * 20)
+                            play(Setup { seed: 1_000 + r, picks, depth, song: false, omen: None }, 60 * 60 * 20)
                         }).collect::<Vec<_>>()
                     })
                 })
@@ -116,7 +116,7 @@ fn balance() {
 fn same_frames_same_run() {
     for seed in 0..3 {
         let picks = [pick(Kind::Thorn, 2), pick(Kind::Knell, 1), pick(Kind::Rill, 2)];
-        let setup = Setup { seed, picks, depth: 0, song: false };
+        let setup = Setup { seed, picks, depth: 0, song: false, omen: None };
         let (mut a, mut b) = (Sim::new(setup), Sim::new(setup));
         let frame = Frame { bots: 7, ..Default::default() };
         for _ in 0..4_000 {
@@ -134,7 +134,7 @@ fn watch() {
     let kind = KINDS[count("HERO", 0) as usize];
     let talents = [count("TALENTS", 0) as u8; TALENTS];
     let hero = pick(kind, count("SKILL", 2) as u8).map(|p| Pick { form: count("FORM", 0) as u8, talents, ..p });
-    let mut s = Sim::new(Setup { seed: count("SEED", 1), picks: [hero, None, None], depth: count("DEPTH", 0) as u8, song: false });
+    let mut s = Sim::new(Setup { seed: count("SEED", 1), picks: [hero, None, None], depth: count("DEPTH", 0) as u8, song: false, omen: None });
     let frame = Frame { bots: 7, ..Default::default() };
     let mut last = (0, Phase::Begin);
     while !s.over() && s.tick < 60_000 {

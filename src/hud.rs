@@ -237,6 +237,8 @@ fn card(h: &Hero, card: Card, price: i32) -> CardHud {
             CardHud { t: "improve", gift: Some(g), rarity: o.rarity, level: next.level, value: next.value(), now: o.value(), ..base }
         }
         Card::Relic(r) => CardHud { t: "relic", relic: Some(r), ..base },
+        Card::Art(_) => CardHud { t: "art", ..base },
+        Card::Omen(_) => CardHud { t: "omen", ..base },
         Card::Heal(n) => CardHud { t: "heal", amount: n, ..base },
         Card::Life(n) => CardHud { t: "life", amount: n, ..base },
         Card::Marrow(n) => CardHud { t: "marrow", amount: n, ..base },
@@ -273,6 +275,8 @@ fn offer(s: &Sim, me: usize) -> Option<OfferHud> {
         OfferKind::Nerve => "nerve",
         OfferKind::Boss => "boss",
         OfferKind::Song => "song",
+        OfferKind::Art => "art",
+        OfferKind::Omen => "omen",
     };
     Some(OfferHud {
         kind,
@@ -333,6 +337,7 @@ impl Game {
                 Reward::Marrow => Some("marrow"),
                 Reward::Life => Some("life"),
                 Reward::Improve => Some("improve"),
+                Reward::Art => Some("art"),
             };
             if d.kind == RoomKind::Boss {
                 let w = r.world.min(3) as usize;
