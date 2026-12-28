@@ -24,10 +24,12 @@ something calms it:
 | Stirring | Creatures are 8% faster |
 | Restless | One more creature in every wave; the ground shakes loose stones |
 | Waking | Creatures hit 20% harder; elites come more often |
-| Awake | Antibodies hunt the heroes in every room, without end |
+| Awake | Antibodies hunt the heroes in every fight: new ones keep coming, at most two more than there are heroes at a time |
 
 Striking a nerve (a glowing knot in some rooms) pays marrow and raises it. Resting rooms offer to heal, to improve a gift or
 to calm the Titan, one of the three.
+
+After three minutes in one room creatures hit 2% harder every second, so no fight lasts for ever.
 
 ## Heroes
 
