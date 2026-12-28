@@ -25,7 +25,7 @@ table!(Omen, OMENS, OmenInfo, [
     Crowds = o("Crowds", "A quarter more creatures come in each wave. Each one taken down leaves 2 marrow", "Each creature taken down leaves 2 marrow", "A quarter more creatures come in each wave"),
     Giants = o("Giants", "Half as many creatures come. Each has 70% more health and hits 30% harder. Bosses stay as they are", "Half as many creatures come", "Each has 70% more health and hits 30% harder, except bosses"),
     DryWounds = o("Dry Wounds", "Nothing heals you in a fight. Each clear room heals 15% of your health", "Each clear room heals 15% of your health", "Nothing heals you in a fight"),
-    QuickBlood = o("Quick Blood", "Heroes walk 15% faster, and creatures 30% faster", "Heroes walk 15% faster", "Creatures walk 30% faster"),
+    QuickBlood = o("Quick Blood", "Heroes walk 15% faster, and creatures 35% faster", "Heroes walk 15% faster", "Creatures walk 35% faster"),
     IdleHands = o("Idle Hands", "Your skill is ready 40% sooner. Attacks do 25% less damage", "Your skill is ready 40% sooner", "Attacks do 25% less damage"),
     BareHands = o("Bare Hands", "Attacks do 50% more damage. Your skill takes 50% longer to be ready", "Attacks do 50% more damage", "Your skill takes 50% longer to be ready"),
     LoudHearts = o("Loud Hearts", "Your ultimate fills twice as fast. Each time you use it, the Titan wakes by 2%", "Your ultimate fills twice as fast", "Each time you use your ultimate, the Titan wakes by 2%"),

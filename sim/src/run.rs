@@ -6,6 +6,8 @@ use crate::{arts::*, events::*, foes::*, gifts::*, goals::*, math::*, omens::*, 
 pub const ROOMS: u8 = 5;
 /// Ticks in one room after which creatures hit 2% harder every second.
 pub const LINGER: u32 = 3_600;
+/// After six minutes in one room nobody can be helped up, so two who only stand there don't go on for ever.
+pub const NO_HELP: u32 = 7_200;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -1120,8 +1122,7 @@ impl Sim {
                 }
                 self.heroes[i].gifts.retain(|g| g.gift != o.gift);
                 self.heroes[i].gifts.push(o);
-                let more = self.heroes[i].max_hp() - before;
-                self.heroes[i].hp = (self.heroes[i].hp + more).max(1);
+                self.keep_wounds(i, before);
             }
             Card::Improve(g) => self.improve(i, g),
             Card::Relic(r) => {
@@ -1171,12 +1172,20 @@ impl Sim {
         }
     }
 
+    /// After full health changed from `before`: the hero lacks as much as before it. Those who are down stay at 0.
+    fn keep_wounds(&mut self, i: usize, before: i32) {
+        let h = &mut self.heroes[i];
+        if h.alive() {
+            h.hp = (h.hp + h.max_hp() - before).max(1);
+        }
+    }
+
     fn improve(&mut self, i: usize, g: Gift) {
         let before = self.heroes[i].max_hp();
         if let Some(o) = self.heroes[i].gifts.iter_mut().find(|o| o.gift == g) {
             o.level = (o.level + 1).min(9);
         }
-        self.heroes[i].hp += self.heroes[i].max_hp() - before;
+        self.keep_wounds(i, before);
     }
 
     fn take_relic(&mut self, i: usize, r: Relic) {
@@ -1185,7 +1194,7 @@ impl Sim {
         }
         let before = self.heroes[i].max_hp();
         self.heroes[i].relics.push(r);
-        self.heroes[i].hp += self.heroes[i].max_hp() - before;
+        self.keep_wounds(i, before);
         if r == Relic::HeavyPurse {
             self.earn(i, 60);
         }

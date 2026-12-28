@@ -184,7 +184,9 @@ fn claim(g: Gift) -> (Vec<Gift>, Claim) {
     // Some need more than the first gifts of their two spirits.
     let with: Vec<Gift> = match g {
         Bellows | Tinder | Flashpoint | Hearth | Kiln | Pyre => vec![CinderAttack],
-        Shatter | Numb | ColdBlood | Glaze | AbsoluteZero => vec![RimeAttack, RimeSkill, RimeUltimate],
+        // Creatures that stay frozen don't hit at all.
+        Numb => vec![RimeAttack],
+        Shatter | ColdBlood | Glaze | AbsoluteZero => vec![RimeAttack, RimeSkill, RimeUltimate],
         Conductor | Paralysis | Overload | Grounding => vec![StormAttack, StormSkill],
         Contagion | Bitter | Compost => vec![RotAttack, RotSkill],
         Cruel => vec![Keen],
@@ -2068,7 +2070,7 @@ fn every_omen_does_what_it_says() {
                     go_on(s, 20);
                     s.foe(t).unwrap().pos.dist(from)
                 };
-                near(walks(&mut s), walks(&mut n), 130);
+                near(walks(&mut s), walks(&mut n), 135);
             }
             Omen::IdleHands | Omen::BareHands => {
                 let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (150, 150) };

@@ -940,7 +940,8 @@ impl Sim {
 
     fn step_down(&mut self, i: usize) {
         let at = self.heroes[i].pos;
-        let help = (0..SEATS).any(|j| j != i && self.heroes[j].alive() && self.heroes[j].pos.within(at, 1_500));
+        let help = self.run.age < crate::run::NO_HELP
+            && (0..SEATS).any(|j| j != i && self.heroes[j].alive() && self.heroes[j].pos.within(at, 1_500));
         let h = &mut self.heroes[i];
         h.helped = if help { h.helped + 1 } else { h.helped.saturating_sub(1) };
         if h.helped >= HELP_TICKS {
@@ -1467,7 +1468,7 @@ impl Sim {
                         self.hold(t, 20 * self.heroes[i].art(Art::Snare) as u16);
                         self.hit(i, t, s.damage, How::Skill);
                         if self.heroes[i].form != 1 {
-                            self.heal(Some(i), i, 8);
+                            self.heal(Some(i), i, 7);
                         }
                     }
                 }
@@ -1477,7 +1478,7 @@ impl Sim {
                     let near = self.heroes[j].pos.within(s.pos, 1_100) && self.heroes[j].alive();
                     if j != i && near && self.heroes[i].form != 1 && !s.hit.contains(&mark) {
                         s.hit.push(mark);
-                        self.heal(Some(i), j, 25);
+                        self.heal(Some(i), j, 19);
                     }
                 }
                 let wall = !self.room.inside(s.pos, 0);
@@ -1511,7 +1512,7 @@ impl Sim {
                     let near = self.heroes[j].pos.within(s.pos, width) && self.heroes[j].alive();
                     if near && self.heroes[i].form == 2 && !s.hit.contains(&mark) {
                         s.hit.push(mark);
-                        self.heal(Some(i), j, 15);
+                        self.heal(Some(i), j, 7);
                     }
                 }
                 let wall = !self.room.inside(s.pos, 0);

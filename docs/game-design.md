@@ -29,7 +29,8 @@ something calms it:
 Striking a nerve (a glowing knot in some rooms) pays marrow and raises it. Resting rooms offer to heal, to improve a gift or
 to calm the Titan, one of the three.
 
-After three minutes in one room creatures hit 2% harder every second, so no fight lasts for ever.
+After three minutes in one room creatures hit 2% harder every second, and after six minutes nobody can be
+helped up, so no fight lasts for ever.
 
 ## Heroes
 

@@ -60,7 +60,7 @@ table!(Art, ARTS, ArtInfo, [
     WetGround = a(Rill, ALL, "Wet Ground", "Your wave leaves water for 5 seconds. Creatures in it are slow, and you walk {}% faster in it", 35),
     Skipping = a(Rill, 0b101, "Skipping Bubbles", "Your bubbles bounce {} more times", 2),
 
-    CallingBell = a(Knell, ALL, "Calling Bell", "Each ring of the bell you set down pulls creatures up to {} steps towards it", 2),
+    CallingBell = a(Knell, ALL, "Calling Bell", "Each ring of the bell you set down pulls creatures up to {} steps towards it", 3),
     CarriedBell = a(Knell, ALL, "Carried Bell", "The bell of your skill comes along with you and rings {} time more", 1),
     Overtone = a(Knell, ALL, "Overtone", "An attack that hits 3 creatures or more rings a second time, for {}% of the damage", 60),
     BronzeWall = a(Knell, ALL, "Bronze Wall", "The bell you set down stops creatures' shots within {} steps of it", 3),
