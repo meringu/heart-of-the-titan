@@ -1,7 +1,10 @@
 //! Light, rings, bars and particles: flat shapes that are drawn over the scene in one go.
 
-use crate::shapes::{Dice, Paint};
-use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::PrimitiveTopology};
+use crate::shapes::{self, Dice, Paint};
+use bevy::{
+    asset::RenderAssetUsages, mesh::VertexAttributeValues, prelude::*, render::render_resource::PrimitiveTopology,
+};
+use half::f16;
 
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -62,9 +65,9 @@ struct Mote {
 #[derive(Default)]
 pub struct Sparks {
     at: Vec<[f32; 3]>,
-    paint: Vec<[f32; 4]>,
-    uv: Vec<[f32; 2]>,
-    code: Vec<[f32; 2]>,
+    paint: Vec<[f16; 4]>,
+    uv: Vec<[f16; 2]>,
+    code: Vec<[f16; 2]>,
     motes: Vec<Mote>,
     pub right: Vec3,
     pub up: Vec3,
@@ -84,10 +87,11 @@ pub fn cover(p: Paint, k: f32) -> Paint {
 impl Sparks {
     pub fn quad(&mut self, at: Vec3, right: Vec3, up: Vec3, shape: Shape, paint: Paint) {
         const UV: [[f32; 2]; 6] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        let (paint, code) = (paint.map(f16::from_f32), shape.code().map(f16::from_f32));
         for uv in UV {
             self.at.push((at + right * uv[0] + up * uv[1]).into());
-            self.uv.push(uv);
-            self.code.push(shape.code());
+            self.uv.push(uv.map(f16::from_f32));
+            self.code.push(code);
             self.paint.push(paint);
         }
     }
@@ -166,22 +170,23 @@ impl Sparks {
     }
 
     pub fn mesh(&self) -> Mesh {
-        let n = self.at.len();
-        let room = (n.max(1)).next_multiple_of(1536);
-        let grow = |v: &[[f32; 2]]| {
-            let mut v = v.to_vec();
-            v.resize(room, [0.0; 2]);
-            v
-        };
-        let mut at = self.at.clone();
+        let room = self.at.len().max(1).next_multiple_of(1536);
+        let mut at = Vec::with_capacity(room);
+        at.extend_from_slice(&self.at);
         at.resize(room, [0.0; 3]);
-        let mut paint = self.paint.clone();
-        paint.resize(room, [0.0; 4]);
+        let grow = |v: &[[f16; 2]]| {
+            let mut out = Vec::with_capacity(room);
+            out.extend_from_slice(v);
+            out.resize(room, [f16::ZERO; 2]);
+            VertexAttributeValues::Float16x2(out)
+        };
+        let mut paint = Vec::with_capacity(room);
+        paint.extend_from_slice(&self.paint);
+        paint.resize(room, [f16::ZERO; 4]);
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; room])
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, grow(&self.uv))
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, grow(&self.code))
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, paint)
+            .with_inserted_attribute(shapes::UV, grow(&self.uv))
+            .with_inserted_attribute(shapes::UV_B, grow(&self.code))
+            .with_inserted_attribute(shapes::COLOR, VertexAttributeValues::Float16x4(paint))
     }
 }

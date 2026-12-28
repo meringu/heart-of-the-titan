@@ -3,9 +3,11 @@
 use bevy::{
     asset::RenderAssetUsages,
     math::Affine3A,
+    mesh::{MeshVertexAttribute, VertexAttributeValues},
     prelude::*,
-    render::render_resource::PrimitiveTopology,
+    render::render_resource::{PrimitiveTopology, VertexFormat},
 };
+use half::f16;
 
 /// Linear red, green and blue, and how much the surface glows.
 pub type Paint = [f32; 4];
@@ -177,23 +179,45 @@ impl Clay {
     }
 }
 
+/// What a corner is sent as. Flat triangles repeat themselves, so each is worked out once.
+pub const NORMAL: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Normal", 1, VertexFormat::Snorm8x4);
+pub const UV: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Uv", 2, VertexFormat::Float16x2);
+pub const UV_B: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Uv_1", 3, VertexFormat::Float16x2);
+pub const COLOR: MeshVertexAttribute = MeshVertexAttribute::new("Vertex_Color", 5, VertexFormat::Float16x4);
+
 /// A mesh with at least `room` corners, so one that changes every frame can keep its size.
 pub fn mesh_of(corners: &[Corner], room: usize) -> Mesh {
-    let extra = room.saturating_sub(corners.len());
-    let pad = |v: &mut Vec<[f32; 3]>| v.extend(std::iter::repeat_n([0.0; 3], extra));
-    let mut at: Vec<[f32; 3]> = corners.iter().map(|c| c.at.into()).collect();
-    let mut normal: Vec<[f32; 3]> = corners.iter().map(|c| c.normal.into()).collect();
-    pad(&mut at);
-    pad(&mut normal);
-    let mut paint: Vec<[f32; 4]> = corners.iter().map(|c| c.paint).collect();
-    paint.extend(std::iter::repeat_n([0.0; 4], extra));
-    let mut uv: Vec<[f32; 2]> = corners.iter().map(|c| [c.sway, 0.0]).collect();
-    uv.extend(std::iter::repeat_n([0.0; 2], extra));
+    let n = corners.len().max(room);
+    let mut at: Vec<[f32; 3]> = Vec::with_capacity(n);
+    let mut normal: Vec<[i8; 4]> = Vec::with_capacity(n);
+    let mut paint: Vec<[f16; 4]> = Vec::with_capacity(n);
+    let mut uv: Vec<[f16; 2]> = Vec::with_capacity(n);
+    let (mut last_normal, mut small_normal) = (Vec3::ZERO, [0; 4]);
+    let (mut last_paint, mut small_paint) = ([0.0; 4], [f16::ZERO; 4]);
+    for c in corners {
+        if c.normal != last_normal {
+            last_normal = c.normal;
+            let v = (c.normal * 127.0).round();
+            small_normal = [v.x as i8, v.y as i8, v.z as i8, 0];
+        }
+        if c.paint != last_paint {
+            last_paint = c.paint;
+            small_paint = c.paint.map(f16::from_f32);
+        }
+        at.push(c.at.into());
+        normal.push(small_normal);
+        paint.push(small_paint);
+        uv.push([if c.sway == 0.0 { f16::ZERO } else { f16::from_f32(c.sway) }, f16::ZERO]);
+    }
+    at.resize(n, [0.0; 3]);
+    normal.resize(n, [0; 4]);
+    paint.resize(n, [f16::ZERO; 4]);
+    uv.resize(n, [f16::ZERO; 2]);
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normal)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, paint)
+        .with_inserted_attribute(NORMAL, VertexAttributeValues::Snorm8x4(normal))
+        .with_inserted_attribute(UV, VertexAttributeValues::Float16x2(uv))
+        .with_inserted_attribute(COLOR, VertexAttributeValues::Float16x4(paint))
 }
 
 // ---- basic shapes ----

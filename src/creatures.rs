@@ -526,10 +526,6 @@ fn thorn(form: usize) -> [Clay; 5] {
 }
 
 impl Models {
-    pub fn hero(&self, s: &mut Stage, kind: Kind, form: u8, root: Affine3A, p: Pose, flash: Paint) {
-        self.hero_in(s, kind, form, 0, root, p, flash);
-    }
-
     /// `skin` 0 is the hero's own look, 1 moss and stone, 2 gold and bone.
     #[allow(clippy::too_many_arguments)]
     pub fn hero_in(&self, s: &mut Stage, kind: Kind, form: u8, skin: u8, root: Affine3A, p: Pose, flash: Paint) {

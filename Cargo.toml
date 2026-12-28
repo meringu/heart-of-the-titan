@@ -14,6 +14,7 @@ bevy = { version = "0.20", default-features = false, features = [
     "bevy_core_pipeline", "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material",
     "bevy_light", "bevy_pbr", "bevy_post_process",
 ] }
+half = "2"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
