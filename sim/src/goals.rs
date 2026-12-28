@@ -27,12 +27,12 @@ impl Goal {
     /// Name and text.
     pub fn info(self) -> (&'static str, &'static str) {
         match self {
-            Goal::None => ("Fight", "Take down every wave"),
-            Goal::Hold => ("Hold the circle", "Stand in the circle until it is full. It empties while nobody is in it. Then all creatures leave"),
-            Goal::Nests => ("Break the nests", "Three nests hatch creatures until you break them"),
-            Goal::Light => ("Walk with the light", "A climber with a lantern crosses the room. 20 marrow if the light gets there, 60 if nothing hit it"),
-            Goal::Hunt => ("Catch it", "The marked creature runs from you and heals the others. Catch it in 35 seconds for 40 marrow and a better gift"),
-            Goal::Quiet => ("Keep it quiet", "Every hit you land is heard, and being hit counts as 5. Stay under the line and the Titan sleeps 13% deeper"),
+            Goal::None => ("Fight", "Kill every wave of creatures"),
+            Goal::Hold => ("Hold the circle", "Stand in the circle until it fills up. It drains while nobody is inside. Once it's full, the creatures leave"),
+            Goal::Nests => ("Break the nests", "Three nests keep hatching creatures. Break them all"),
+            Goal::Light => ("Protect the light", "Protect a climber with a lantern as she crosses the room. You get 20 marrow if she makes it, or 60 if nothing touches her"),
+            Goal::Hunt => ("Catch it", "The marked creature runs away and heals the others. Kill it within 35 seconds for 40 marrow and a better gift"),
+            Goal::Quiet => ("Keep it quiet", "Every hit you land makes noise, and getting hit counts as 5. Stay under the line to calm the Titan by 13%"),
         }
     }
 }

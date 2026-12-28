@@ -87,7 +87,7 @@ export async function share(button, data) {
   const before = button.lastChild.textContent;
   const text = [data.text, data.url].filter(Boolean).join("\n");
   const ok = await navigator.clipboard.writeText(text).then(() => true, () => false);
-  button.lastChild.textContent = ok ? "Copied" : "Could not copy";
+  button.lastChild.textContent = ok ? "Copied" : "Couldn't copy";
   setTimeout(() => (button.lastChild.textContent = before), 2000);
 }
 

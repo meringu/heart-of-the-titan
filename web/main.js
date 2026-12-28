@@ -68,7 +68,7 @@ app.resume = () => {
   if (!saved || !app.game.load(saved.bytes, saved.me)) {
     keep.dropRun();
     app.menu();
-    return toast("echo", "The saved run could not be opened", `It paid ${plural(r?.echoes ?? 0, "echo", "echoes")}.`);
+    return toast("echo", "Your saved run couldn't be opened", `You still get ${plural(r?.echoes ?? 0, "echo", "echoes")} for it.`);
   }
   run = { ...r, resumed: true };
   app.song = !!r.song;
@@ -102,6 +102,16 @@ app.finish = async (gaveUp) => {
   app.show("end");
   awake?.release();
   $("again").focus({ preventScroll: true });
+};
+
+/** Shows memories that were just found, while the run waits. */
+app.recall = async (from, count) => {
+  order({ t: "pause", on: true });
+  if (!(await playTale("memory", undefined, from, count))) return;
+  order({ t: "told" });
+  app.show("hud");
+  order({ t: "pause", on: false });
+  document.activeElement?.blur();
 };
 
 const music = () => {
@@ -268,7 +278,7 @@ addEventListener("hashchange", () => {
 $("game").addEventListener("webglcontextlost", () => {
   saveNow();
   if (app.view === "hud" && !hud?.replaying) order({ t: "pause", on: true });
-  $("broken").firstElementChild.textContent = `The browser has closed the picture. A new page brings it back${app.view === "hud" ? ", and the run is saved" : ""}.`;
+  $("broken").firstElementChild.textContent = `Your browser has stopped the graphics. Reload the page to get them back${app.view === "hud" ? ". Your run is saved" : ""}.`;
   $("broken").hidden = false;
 });
 $("reload").addEventListener("click", () => location.reload());
@@ -356,7 +366,7 @@ function payLeftovers(code) {
   if (!r || keep.savedRun() || (r.code && r.code === code)) return;
   keep.dropRun();
   drawChoice();
-  if (r.echoes) toast("echo", "The last run has ended", `${hero(r.hero).name}'s run could not go on. It paid ${plural(r.echoes, "echo", "echoes")}.`);
+  if (r.echoes) toast("echo", "Your last run is over", `${hero(r.hero).name}'s run couldn't be continued. You still get ${plural(r.echoes, "echo", "echoes")} for it.`);
 }
 
 async function ready() {

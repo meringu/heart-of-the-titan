@@ -64,7 +64,7 @@ const SCREENS = {
   replaying: { run: { ...FIGHT, replaying: 3000, tick: 2200 } },
   lost: { run: { ...FIGHT, lost: true } },
   hint: { run: FIGHT, more: { hints: ["opening"] } },
-  ...Object.fromEntries([["opening", 0], ["opening", 4], ["sang", 3], ["stopped", 1]].map(([tale, shot]) => [`tale-${tale}-${shot}`, { more: { endings: ["stopped", "sang"] }, go: async (p) => {
+  ...Object.fromEntries([["opening", 0], ["opening", 4], ["opening", 5], ["sang", 3], ["stopped", 1]].map(([tale, shot]) => [`tale-${tale}-${shot}`, { more: { endings: ["stopped", "sang"] }, go: async (p) => {
     await p.click("#book");
     await p.click('#tabs button:text-is("Memories")');
     await p.locator(".watch button").nth(["opening", "stopped", "sang"].indexOf(tale)).click();
@@ -73,6 +73,14 @@ const SCREENS = {
       await p.waitForFunction(([tale, shot]) => mock.tale?.join() === [tale, shot].join(), [tale, n]);
       await p.waitForTimeout(700);
     }
+  } }])),
+  // The longest captions.
+  ...Object.fromEntries([3, 15].map((n) => [`tale-memory-${n}`, { more: { memories: 24 }, go: async (p) => {
+    await p.click("#book");
+    await p.click('#tabs button:text-is("Memories")');
+    await p.locator(".memories button").nth(n).click();
+    await p.waitForFunction((n) => mock.tale?.join() === `memory,${n}`, n);
+    await p.waitForTimeout(700);
   } }])),
   "book-endings": { more: { endings: ["stopped", "sang"] }, go: async (p) => (await p.click("#book"), await p.click('#tabs button:text-is("Memories")')) },
   "opening-first": { fresh: true, go: (p) => p.waitForTimeout(700) },
@@ -114,8 +122,9 @@ function faults(touch) {
     if (touch && e.matches("label:has(input[type=radio])") && (r.width < 41.5 || r.height < 43.5)) out.push(`${name(e)} is ${Math.round(r.width)}×${Math.round(r.height)}`);
   }
   // Things that stand still in a run must not lie on each other.
+  // The pictures of memories end higher up, because their captions have a name.
   const picture = document.querySelector("#tale:not([hidden]) .caption")?.getBoundingClientRect();
-  if (picture && innerHeight > innerWidth && picture.top < innerHeight * 0.66) out.push(`the caption begins at ${Math.round((picture.top / innerHeight) * 100)}% of the screen`);
+  if (picture && innerHeight > innerWidth && picture.top < innerHeight * (document.getElementById("tale-name").textContent ? 0.6 : 0.66)) out.push(`the caption begins at ${Math.round((picture.top / innerHeight) * 100)}% of the screen`);
   const parts = [...document.querySelectorAll("#wake, #where, #pause, #friends-bars, #boss, #toasts > *, #mine, #skill, #ult, #hint, #memory, #offer, #task, .mark")].filter((e) => !top && e.closest("#hud, #toasts") && !document.getElementById("hud").hidden && seen(e));
   for (const [i, a] of parts.entries()) {
     for (const o of parts.slice(i + 1)) {

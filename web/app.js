@@ -9,12 +9,18 @@ export const app = {
   show: (_view) => {},
   begin: (_run) => {},
   menu: () => {},
+  recall: (_from, _count) => {},
+  /** Filled in by book.js. */
+  book: (_page) => {},
 };
 
 export function order(o) {
   const wrong = app.game.order(JSON.stringify(o));
   if (wrong) console.error(wrong, o);
 }
+
+/** Whether nobody else plays in this run. Bots don't count. */
+export const alone = (hud) => !hud.heroes.some((x, i) => i !== hud.me && x.person);
 
 /** Hands the game's messages to the other phones. */
 export function post() {

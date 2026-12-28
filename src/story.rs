@@ -1,5 +1,7 @@
-//! Short scenes: how the hero ended up inside the Titan, and the two endings. One small country with the Titan, the
+//! Short scenes: how the hero ended up inside the Titan, the two endings, and the memories. One small country with the Titan, the
 //! village and the well is seen from many sides, so everything stays where it is from shot to shot.
+
+mod memories;
 
 use crate::{
     Mood,
@@ -21,6 +23,8 @@ pub enum Tale {
     Stopped,
     /// The song was sung to its end.
     Sang,
+    /// What happened to the Titan: one shot for each memory.
+    Memory,
 }
 
 /// Where the camera is and what light there is.
@@ -371,8 +375,8 @@ struct Titan {
     /// The shell with what grows on it, in both seasons.
     shell: [Clay; 2],
     belly: Clay,
-    /// The head as a mound of the hill in both seasons, and as a head.
-    head: [Clay; 3],
+    /// The head as a mound of the hill in both seasons, and as a head with snow or moss on it.
+    head: [Clay; 4],
     eye: Clay,
     /// The upper and the lower lid.
     lids: [Clay; 2],
@@ -380,8 +384,8 @@ struct Titan {
     knee: [Clay; 3],
     foot: Clay,
     leg: Clay,
-    neck: [Clay; 3],
-    tail: [Clay; 3],
+    neck: [Clay; 4],
+    tail: [Clay; 4],
 }
 
 const SKIN: Paint = rgb(0x7f8a6a);
@@ -452,14 +456,14 @@ fn titan() -> Titan {
     Titan {
         shell: [shell(Season::Green), shell(Season::Winter)],
         belly: lathe(&[(-0.42, 0.55), (-0.30, 0.85), (-0.02, 0.985), (0.06, 1.01), (0.14, 0.97)], 28, PLATE).put(size(LONG, 1.0, WIDE)),
-        head: [head(green[0], green[1], false), head(earth, frost, false), head(SKIN, frost, true)],
+        head: [head(green[0], green[1], false), head(earth, frost, false), head(SKIN, frost, true), head(SKIN, green[0], true)],
         eye,
         lids: lid(shade(SKIN, 0.86)),
         knee: [knee(green[0], green[1]), knee(earth, frost), knee(SKIN, frost)],
         foot,
         leg: lathe(&[(0.0, 0.42), (0.5, 0.52), (1.0, 0.66)], 10, shade(SKIN, 0.92)).rough(0.02, 7),
-        neck: [neck(green[0], green[1]), neck(earth, frost), neck(SKIN, frost)],
-        tail: [tail(green[0], green[1]), tail(earth, frost), tail(SKIN, frost)],
+        neck: [neck(green[0], green[1]), neck(earth, frost), neck(SKIN, frost), neck(SKIN, green[0])],
+        tail: [tail(green[0], green[1]), tail(earth, frost), tail(SKIN, frost), tail(SKIN, green[0])],
     }
 }
 
@@ -608,6 +612,7 @@ pub struct Story {
     crack: Clay,
     bird: [Clay; 2],
     moon: Clay,
+    old: memories::Old,
 }
 
 /// How strongly the ground jolts, from 1 to 0, at `t`.
@@ -750,6 +755,18 @@ fn fly(s: &mut Stage, bird: &[Clay; 2], root: Affine3A, flap: f32) {
     s.draw(&bird[1], root * bone(vec3(-0.08, 0.05, 0.0), rz(-up) * ry(PI)), PLAIN);
 }
 
+/// How the Titan walks.
+#[derive(Clone, Copy, Default)]
+struct Stroll {
+    /// Moss grows on it instead of snow.
+    green: bool,
+    open: f32,
+    /// How deep the head hangs.
+    nod: f32,
+    /// How far it has lain down, from 0 to 1.
+    sink: f32,
+}
+
 /// How the village and the Titan look in a shot.
 #[derive(Clone, Copy)]
 struct Look {
@@ -763,6 +780,8 @@ struct Look {
     evening: bool,
     /// How far the eyes are open.
     open: f32,
+    /// How many of the houses stand.
+    built: f32,
 }
 
 impl Story {
@@ -814,6 +833,7 @@ impl Story {
             houses: [0, 1, 2].map(house),
             folk: (0..5).map(|n| (villager(n), arm_of(n))).collect(),
             well: [well(false, false), well(false, true)],
+            old: memories::Old::new(&print),
             print,
             under: under(),
             chamber: floor.and(walls),
@@ -826,7 +846,9 @@ impl Story {
     pub const fn shots(tale: Tale) -> usize {
         match tale {
             Tale::Stopped => 4,
-            Tale::Opening | Tale::Sang => 5,
+            Tale::Sang => 5,
+            Tale::Opening => 6,
+            Tale::Memory => sim::events::MEMORIES.len(),
         }
     }
 
@@ -841,6 +863,7 @@ impl Story {
             (Tale::Opening, 1) => self.winter(&mut c, dice),
             (Tale::Opening, 2) => self.digger(&mut c),
             (Tale::Opening, 3) => self.wakes(&mut c),
+            (Tale::Opening, 4) => self.asked(&mut c, models, hero),
             (Tale::Opening, _) => self.descent(&mut c, models, hero),
             (Tale::Stopped, 0) => self.dusk(&mut c),
             (Tale::Stopped, 1) => self.home(&mut c, models, props, hero),
@@ -848,9 +871,10 @@ impl Story {
             (Tale::Stopped, _) => self.only_a_hill(&mut c),
             (Tale::Sang, 0) => self.sings(&mut c, models, hero, false),
             (Tale::Sang, 1) => self.sings(&mut c, models, hero, true),
-            (Tale::Sang, 2) => self.walks(&mut c),
+            (Tale::Sang, 2) => self.walks(&mut c, false),
             (Tale::Sang, 3) => self.valley(&mut c),
             (Tale::Sang, _) => self.hush(&mut c, props),
+            (Tale::Memory, n) => self.memory(&mut c, models, props, hero, n),
         }
         c.view
     }
@@ -865,7 +889,11 @@ impl Story {
         let snow = look.season == Season::Winter;
         for (n, (x, z, turn, kind)) in VILLAGE.into_iter().enumerate() {
             let h = &self.houses[kind];
-            let root = bone(vec3(x, land(x, z, gone), z), ry(turn)) * even(HOUSE);
+            let up = ease(look.built - n as f32);
+            if up <= 0.0 {
+                continue;
+            }
+            let root = bone(vec3(x, land(x, z, gone), z), ry(turn)) * even(HOUSE) * size(1.0, up, 1.0);
             c.put(&h.walls, root);
             let dark = [0.10, 0.10, 0.16, if look.evening { 0.0 } else { 1.0 }];
             c.s.draw(&h.panes, c.root * root, dark);
@@ -882,7 +910,7 @@ impl Story {
                 c.put(roof, root * place * size(1.0, 1.0, 1.0 - 0.26 * k.min(1.0)));
             }
         }
-        if gone {
+        if gone || look.built < 10.0 {
             return;
         }
         let (x, z) = WELL;
@@ -943,7 +971,7 @@ impl Story {
         }
     }
 
-    const WHOLE: Look = Look { season: Season::Green, bare: false, fallen: [0.0; 2], mended: false, evening: true, open: 0.0 };
+    const WHOLE: Look = Look { season: Season::Green, bare: false, fallen: [0.0; 2], mended: false, evening: true, open: 0.0, built: 10.0 };
 
     // ---- the opening ----
 
@@ -1363,17 +1391,17 @@ impl Story {
     }
 
     /// The Titan on its feet, `gait` counts its steps and `x` is how far it has come.
-    fn walking(&self, c: &mut Shot, x: f32, z: f32, gait: f32, stride: f32) {
+    fn walking(&self, c: &mut Shot, x: f32, z: f32, gait: f32, stride: f32, how: Stroll) {
         let t = &self.titan;
+        let skin = if how.green { 3 } else { 2 };
         let breath = (c.t * 0.9).sin();
-        let body = bone(vec3(x, 2.05 + 0.05 * breath, z), rx(0.025 * (gait * TAU).sin()) * rz(0.015 * (gait * TAU * 2.0).cos()));
-        c.put(&t.shell[1], body);
+        let body = bone(vec3(x, 2.05 - 1.55 * how.sink + 0.05 * breath, z), rx(0.025 * (gait * TAU).sin()) * rz(0.015 * (gait * TAU * 2.0).cos()));
+        c.put(&t.shell[!how.green as usize], body);
         c.put(&t.belly, body);
-        c.put(&t.tail[2], body * at(0.25, 0.1, 0.0));
-        let head = body * bone(vec3(4.55, 0.25 + 0.06 * breath, 0.0), rz(-0.10));
-        c.put(&t.neck[2], body * span(vec3(2.6, 0.10, 0.0), vec3(4.1, 0.22, 0.0), 0.95));
-        // It never opens its eyes.
-        self.head(c, 2, head, 0.0, true);
+        c.put(&t.tail[skin], body * at(0.25, 0.1, 0.0));
+        let head = body * bone(vec3(4.55, 0.25 - how.nod + 0.06 * breath, 0.0), rz(-0.10 - 0.25 * how.nod));
+        c.put(&t.neck[skin], body * span(vec3(2.6, 0.10, 0.0), vec3(4.1, 0.22 - 0.9 * how.nod, 0.0), 0.95));
+        self.head(c, skin, head, how.open, true);
         for (hx, side, phase) in [(2.0, 1.0f32, 0.0f32), (-2.0, -1.0, 0.25), (2.0, -1.0, 0.5), (-2.0, 1.0, 0.75)] {
             // A quarter of the time a foot is in the air.
             let k = (gait + phase).rem_euclid(1.0);
@@ -1390,8 +1418,13 @@ impl Story {
         }
     }
 
-    fn walks(&self, c: &mut Shot) {
-        c.view.mood = mood((0xa8b8ff, 0.85), (0x5468b8, 0.55), (0x2c2c5c, 0.55), (0x141c3e, 0.95), 0x90a8ff);
+    /// Over the roofs: asleep in a winter's night, or by day with open eyes, on the way back from the sea.
+    fn walks(&self, c: &mut Shot, day: bool) {
+        c.view.mood = if day {
+            mood((0xffe4b8, 1.45), (0x98b4e8, 0.55), (0x5a6250, 0.50), (0xc4d0d8, 0.85), 0xffe8c0)
+        } else {
+            mood((0xa8b8ff, 0.85), (0x5468b8, 0.55), (0x2c2c5c, 0.55), (0x141c3e, 0.95), 0x90a8ff)
+        };
         // A house stands under the foot that is in the air.
         let house = VILLAGE[0];
         const STRIDE: f32 = 2.6;
@@ -1400,13 +1433,22 @@ impl Story {
         let x = house.0 - 2.25 + 0.30 + STRIDE * 0.75 * (gait - 0.125);
         Self::frame(c, vec3(5.2, 0.9, 1.6), 1.0);
         c.look(vec3(0.0, 0.9, 0.0), 0.62 + 0.010 * c.t, 0.24, 9.4, 7.4);
-        c.stars(60, 1.0);
-        let (p, half) = c.sky(0.62, 0.80);
-        c.s.draw(&self.moon, Affine3A::from_translation(p) * even(half * 0.075), PLAIN);
-        c.glow(p, half * 0.35, rgb(0xb8c8ff), 0.45);
+        if !day {
+            c.stars(60, 1.0);
+            let (p, half) = c.sky(0.62, 0.80);
+            c.s.draw(&self.moon, Affine3A::from_translation(p) * even(half * 0.075), PLAIN);
+            c.glow(p, half * 0.35, rgb(0xb8c8ff), 0.45);
+        }
         let from = c.s.corners.len();
-        c.put(&self.lands[2], Affine3A::IDENTITY);
-        self.walking(c, x, house.1 - 2.05, gait, STRIDE);
+        c.put(if day { &self.old.wild } else { &self.lands[2] }, Affine3A::IDENTITY);
+        self.walking(c, x, house.1 - 2.05, gait, STRIDE, Stroll { green: day, open: if day { 0.75 } else { 0.0 }, ..default() });
+        if day {
+            for n in 0..9 {
+                c.put(&self.old.print, Self::step(n));
+            }
+            self.village(c, Look { evening: false, ..Self::WHOLE }, true);
+            return self.chimneys(c, &[1, 4, 6], rgb(0xffffff), 0.3);
+        }
         self.village(c, Self::LATER, true);
         let glow = c.to(vec3(house.0 + 0.1, 0.3, house.1 + 0.5));
         c.lit(from, glow, 1.6, rgb(0xffb050), 3.0);

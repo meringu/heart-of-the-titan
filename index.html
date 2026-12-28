@@ -103,7 +103,7 @@
         <button id="start" class="big" type="button"></button>
         <button id="room-setup" type="button" aria-label="Set up the run"></button>
       </div>
-      <button id="alone" type="button" hidden>Go on alone with the saved run</button>
+      <button id="alone" type="button" hidden>Carry on alone with the saved run</button>
     </div>
   </section>
 
@@ -187,13 +187,14 @@
 
   <div id="broken" role="alert" hidden>
     <p></p>
-    <button id="reload" type="button">Load the page again</button>
+    <button id="reload" type="button">Reload the page</button>
   </div>
 
   <section id="tale" class="screen" aria-label="The story" hidden>
     <button id="tale-skip" type="button">Skip</button>
     <div class="grow"></div>
     <div class="caption">
+      <small id="tale-name"></small>
       <p id="tale-text" aria-live="polite"></p>
       <div class="go">
         <span id="tale-dots" role="img"></span>
@@ -228,7 +229,7 @@
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
     <section id="bots">
-      <h3>Bots that come along</h3>
+      <h3>Bots</h3>
       <p class="soft" id="bots-text"></p>
       <div class="row">
         <label>First <select id="bot-1"></select></label>
@@ -249,18 +250,18 @@
       <h2 id="friends-title">Play with friends</h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p>Up to three heroes, each on their own phone. A hero who falls gets up again when a friend stands beside them.</p>
+    <p>Up to three of you can play, each on your own phone. If someone goes down, stand next to them to help them up.</p>
     <button id="host" class="big" type="button">Open a room</button>
     <form id="join">
-      <label for="join-code">Or type the letters of a friend's room</label>
+      <label for="join-code">Or type in a friend's room code</label>
       <div class="row">
         <input id="join-code" name="code" required minlength="5" maxlength="5" pattern="[A-Za-z]{5}" autocomplete="off"
           autocapitalize="characters" spellcheck="false" placeholder="ABCDE" enterkeyhint="go">
         <button type="submit">Join</button>
       </div>
     </form>
-    <p class="soft">The phones connect to each other directly, which shows each player's IP address to the others in the
-      room. The connection is best when everyone is on Wi-Fi.</p>
+    <p class="soft">Your phones connect to each other directly, so the other players in the room can see your IP address. It works best when
+      everyone is on Wi-Fi.</p>
   </dialog>
 
   <dialog id="invite" closedby="any" aria-labelledby="invite-title">
@@ -268,7 +269,7 @@
       <h2 id="invite-title"></h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p>Friends scan this with their camera, or type the five letters under Friends.</p>
+    <p>Friends can scan this with their camera, or tap Friends and type in the five letters.</p>
     <div id="qr" role="img" aria-label="QR code with the link to this room"></div>
   </dialog>
 
@@ -287,7 +288,7 @@
       <p class="purse"><b class="echoes"></b><span class="off">echoes</span></p>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p class="soft">Talents work for every hero you play, in every run but the daily run and the trials.</p>
+    <p class="soft">Talents work for all your heroes, but not in the daily run or the trials.</p>
     <ul id="talent-list"></ul>
   </dialog>
 
@@ -305,8 +306,8 @@
       <h2 id="how-title">How to play</h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p>The Hill beside the village is a Titan, and it is waking up. Climb down the well and through its Shell, Lungs and Gut
-      to its Heart, and stop it.</p>
+    <p>The Hill next to the village is really a Titan, and it's waking up. Fight your way down through its Shell, Lungs and
+      Gut, then stop its Heart.</p>
     <button id="watch-opening" type="button">Watch the opening</button>
     <dl class="fingers">
       <dt>Drag</dt>
@@ -314,38 +315,38 @@
       <dt>Let go</dt>
       <dd>Attack the nearest creature</dd>
       <dt>Flick</dt>
-      <dd>Skill in that direction</dd>
+      <dd>Use your skill in that direction</dd>
       <dt>Tap</dt>
-      <dd>Skill at the nearest creature</dd>
+      <dd>Use your skill on the nearest creature</dd>
       <dt>Star button, bottom right</dt>
-      <dd>Ultimate, once it is full</dd>
+      <dd>Use your ultimate, once it's charged</dd>
     </dl>
     <dl class="keys">
       <dt>WASD or arrows</dt>
       <dd>Walk. Stand still to attack</dd>
       <dt>Click</dt>
-      <dd>Skill at the pointer</dd>
+      <dd>Use your skill where you point</dd>
       <dt>Space</dt>
-      <dd>Skill at the nearest creature</dd>
+      <dd>Use your skill on the nearest creature</dd>
       <dt>E</dt>
       <dd>Ultimate</dd>
       <dt>1 to 8</dt>
       <dd>Take a card</dd>
       <dt>0, R</dt>
-      <dd>Turn down, ask for others</dd>
+      <dd>Turn down a reward, swap the cards</dd>
       <dt>G, P</dt>
-      <dd>Your bag, pause</dd>
+      <dd>Open your bag, pause</dd>
     </dl>
     <ul>
-      <li>Shapes on the ground show where a hit will land. Walk out of them.</li>
-      <li>From your second run on, an omen waits near the start: one rule for the whole run, which gives something and takes
-        something.</li>
-      <li>Each fight pays a gift, an art, a relic, marrow or health. The doors say what comes next. Some fights have a goal,
-        shown at the top.</li>
-      <li>Marrow, the bone at the bottom left, buys things from the merchant.</li>
-      <li>Fighting time, nerves and some events wake the Titan. The heart at the top left shows how far it is, and each of its
-        five stages makes the run harder. A fire or the merchant can calm it.</li>
-      <li>Every room you clear pays echoes, even if you lose the run. They buy heroes, forms and talents.</li>
+      <li>Shapes on the ground show where the next hit will land. Get out of the way!</li>
+      <li>From your second run on, you pick an omen near the start. It changes the rules for the whole run, for better and for
+        worse.</li>
+      <li>You get a reward after every fight: a gift, an art, a relic, marrow or health. The signs on the doors show what's next.
+        Some fights have a goal, which you'll see at the top.</li>
+      <li>Marrow is your money. You'll see how much you have at the bottom left, and you can spend it at the merchant.</li>
+      <li>The Titan wakes up as you fight, strike nerves and make noise at some events. The heart at the top left shows how awake
+        it is. The run gets harder with each of its five stages. You can calm it down at a fire or with the merchant.</li>
+      <li>You earn echoes for every room you clear, even if you lose. Spend them on heroes, forms and talents.</li>
     </ul>
     <form method="dialog"><button class="big">Close</button></form>
   </dialog>
@@ -368,10 +369,10 @@
     <div class="setting">
       <label for="picture">Picture</label>
       <select id="picture">
-        <option value="auto">Whatever runs smoothly</option>
+        <option value="auto">Automatic</option>
         <option value="2">Best</option>
         <option value="1">Glow off</option>
-        <option value="0">Simple, saves battery</option>
+        <option value="0">Simple (saves battery)</option>
       </select>
     </div>
   </dialog>

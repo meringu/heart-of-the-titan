@@ -170,6 +170,8 @@ pub struct Run {
     /// Ticks spent fighting.
     pub fought: u32,
     pub memories: u8,
+    /// The first relic anyone found on the way down brought a memory.
+    relic_memory: bool,
     /// Ticks someone has stood in a door, and which.
     pub leaving: (u8, u16),
     /// 1 stopped the heart, 2 sang.
@@ -200,23 +202,23 @@ pub struct Run {
 pub const DEPTHS: [&str; 20] = [
     "Creatures have 12% more health",
     "Creatures hit 12% harder",
-    "The Titan wakes 15% faster",
-    "Elites come more often",
+    "The Titan wakes up 15% faster",
+    "More elites",
     "Bosses have 25% more health",
-    "Healing gives a quarter less",
-    "The merchant asks a quarter more",
-    "Creatures attack 10% sooner",
-    "One more creature in each wave",
+    "Healing is a quarter weaker",
+    "The merchant charges a quarter more",
+    "Creatures attack 10% faster",
+    "One extra creature in every wave",
     "Elites have 30% more health",
     "The Titan starts 15% awake",
     "Creatures walk 10% faster",
-    "Bosses rest less between their moves",
-    "Resting heals a third less",
+    "Bosses take shorter breaks between attacks",
+    "Resting heals you a third less",
     "Creatures hit another 25% harder",
-    "Better gifts come up less often",
-    "Each new world wakes the Titan by 8%",
+    "Rare gifts are harder to find",
+    "The Titan wakes up by 8% each time you reach a new world",
     "Creatures have another 25% more health",
-    "Bosses call an elite",
+    "Bosses call in an elite",
     "Heroes have a fifth less health",
 ];
 
@@ -224,11 +226,11 @@ pub const STAGES: [&str; 5] = ["Asleep", "Stirring", "Restless", "Waking", "Awak
 
 /// What each stage adds to the ones before it.
 pub const STAGE_TEXTS: [&str; 5] = [
-    "The Titan does nothing yet",
+    "The Titan is fast asleep",
     "Creatures are 8% faster",
-    "One more creature comes in every wave, and stones fall from above",
-    "Creatures hit 20% harder, and elites come more often",
-    "Antibodies come for you in every fight",
+    "Every wave has one extra creature, and stones fall from above",
+    "Creatures hit 20% harder, and there are more elites",
+    "Antibodies attack you in every fight",
 ];
 
 /// What a door to an art pays a hero who can't learn more.
@@ -822,9 +824,8 @@ impl Sim {
         }
         if boss && self.run.step >= ROOMS && !self.setup.song {
             // The boss of a world leaves a memory.
-            self.run.memories += 1;
             let first = (0..SEATS).find(|i| !self.heroes[*i].empty).unwrap_or(0);
-            self.events.push(Event::Memory { hero: first as u8 });
+            self.remember(first);
         }
         self.first_art();
         if boss && self.run.world < 2 {
@@ -1284,6 +1285,16 @@ impl Sim {
         if r == Relic::HeavyPurse {
             self.earn(i, 60);
         }
+        // Those from the start of a run don't count.
+        if self.run.rooms > 0 && !self.run.relic_memory && !self.setup.song {
+            self.run.relic_memory = true;
+            self.remember(i);
+        }
+    }
+
+    fn remember(&mut self, i: usize) {
+        self.run.memories += 1;
+        self.events.push(Event::Memory { hero: i as u8 });
     }
 
     /// A relic nobody chose.
@@ -1333,10 +1344,7 @@ impl Sim {
                 }
             }
             Outcome::Memory if self.setup.song => self.earn(i, MEMORY_MARROW),
-            Outcome::Memory => {
-                self.run.memories += 1;
-                self.events.push(Event::Memory { hero: i as u8 });
-            }
+            Outcome::Memory => self.remember(i),
             Outcome::Ambush => {
                 if self.run.phase == Phase::Clear {
                     self.run.phase = Phase::Fight;

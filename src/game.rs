@@ -82,11 +82,12 @@ pub enum Order {
     Pause {
         on: bool,
     },
-    /// Shows one shot of a scene until the next order that begins something else.
+    /// Shows one shot of a scene until the next order that begins something else, or goes back to the run.
     Tale {
         tale: String,
         shot: usize,
     },
+    Told,
 }
 
 /// How someone's picture moves on from frame to frame.
@@ -348,12 +349,17 @@ impl Game {
                 let tale = match tale.as_str() {
                     "stopped" => Tale::Stopped,
                     "sang" => Tale::Sang,
+                    "memory" => Tale::Memory,
                     _ => Tale::Opening,
                 };
                 if self.tale.is_none_or(|(old, at, _)| (old, at) != (tale, shot)) {
                     self.tale = Some((tale, shot, self.time));
                     self.sparks = Sparks::default();
                 }
+            }
+            Order::Told => {
+                self.end_tale();
+                self.snap = true;
             }
             Order::Menu { hero, form, skin } => {
                 self.end_tale();

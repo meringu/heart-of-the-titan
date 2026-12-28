@@ -807,7 +807,7 @@ fn every_event_outcome_applies() {
                     Outcome::RareGifts => h.offers[0].cards.iter().all(|c| matches!(c.0, Card::Gift(o, _) if o.rarity > 0)),
                     Outcome::Improve => levels(h) == sum(|o| (*o == Outcome::Improve) as i32),
                     Outcome::LoseGift => h.gifts.len() == 1,
-                    Outcome::Memory => s.run.memories == 1,
+                    Outcome::Memory => s.run.memories as usize == choice.does.iter().filter(|o| matches!(o, Outcome::Memory | Outcome::Relic)).count(),
                     Outcome::Ambush => s.run.phase == Phase::Fight && !s.run.waves.is_empty(),
                     _ => true,
                 };
@@ -828,6 +828,33 @@ fn every_event_outcome_applies() {
             assert_eq!(numbers(choice.text), used, "{what}");
         }
     }
+}
+
+/// They have to fit under their pictures on a small phone.
+#[test]
+fn memories_are_short() {
+    let long: Vec<_> = MEMORIES.iter().filter(|m| m.1.len() > 130).collect();
+    assert!(long.is_empty(), "{long:?}");
+}
+
+/// The first relic on the way down brings a memory, the ones after it and those from the start don't.
+#[test]
+fn the_first_relic_brings_a_memory() {
+    let mut s = sim(Kind::Cairn, 0, 13, 0);
+    s.run.rooms = 0;
+    s.relic_by_chance(0);
+    assert_eq!(s.run.memories, 0);
+    next_room(&mut s, RoomKind::Event);
+    s.run.rooms = 1;
+    for _ in 0..3 {
+        s.relic_by_chance(0);
+        assert_eq!(s.run.memories, 1);
+    }
+    let mut s = sim(Kind::Cairn, 0, 13, 0);
+    s.setup.song = true;
+    s.run.rooms = 1;
+    s.relic_by_chance(0);
+    assert_eq!(s.run.memories, 0, "whoever knows the song has them all");
 }
 
 fn numbers(text: &str) -> BTreeSet<i32> {

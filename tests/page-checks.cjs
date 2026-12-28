@@ -149,7 +149,7 @@ async function paying() {
 async function buying() {
   const p = await page(PHONE, { progress: { ...PLAYED, echoes: catalog.heroes.find((k) => k.id === "Wisp").price + 10 } }, false);
   await p.locator("#heroes input[value=Wisp]").check({ force: true });
-  assert.match(await p.textContent("#play"), /Open Wisp/);
+  assert.match(await p.textContent("#play"), /Unlock Wisp/);
   await p.tap("#play");
   let k = await progress(p);
   assert.deepEqual([k.echoes, k.heroes.includes("Wisp")], [10, true]);
@@ -684,7 +684,7 @@ async function tales() {
   const inRun = (p) => p.waitForFunction(() => !document.getElementById("hud").hidden && mock.last("play"));
 
   // Skip works at every picture, and what follows is the run.
-  for (let shot = 0; shot < 5; shot++) {
+  for (let shot = 0; shot < 6; shot++) {
     const p = await page(PHONE, null, false);
     assert(await p.isVisible("#tale-skip"), "Skip is there from the first moment");
     for (let n = 0; n <= shot; n++) {
@@ -692,7 +692,7 @@ async function tales() {
       await p.waitForTimeout(400);
       if (n < shot) await p.touchscreen.tap(195, 300);
     }
-    assert.equal(await p.textContent("#tale-next"), shot === 4 ? "Climb down" : "Next");
+    assert.equal(await p.textContent("#tale-next"), shot === 5 ? "Climb down" : "Next");
     if (shot % 2) await p.keyboard.press("Escape");
     else await p.tap("#tale-skip");
     await inRun(p);
@@ -708,8 +708,9 @@ async function tales() {
   await at(p, "opening", 1);
   await p.reload();
   await p.waitForFunction(() => document.getElementById("loading").hidden);
-  for (let n = 0; n < 5; n++) {
+  for (let n = 0; n < 6; n++) {
     await at(p, "opening", n);
+    if (n === 4) assert.match(await p.textContent("#tale-text"), /Ember said yes/, "the caption names who is in the picture");
     await p.waitForTimeout(400);
     await p.tap("#tale-next");
   }
@@ -782,8 +783,8 @@ async function tales() {
     const shot = await w.evaluate(() => mock.tale[1]);
     turned[shot] ??= s;
   }
-  assert.equal(turned.length, 5);
-  for (let n = 1; n < 5; n++) assert(turned[n] - turned[n - 1] > 4 && turned[n] - turned[n - 1] < 12, `time to read: ${turned}`);
+  assert.equal(turned.length, 6);
+  for (let n = 1; n < 6; n++) assert(turned[n] - turned[n - 1] > 4 && turned[n] - turned[n - 1] < 12, `time to read: ${turned}`);
   assert(await w.isVisible("#tale"));
   await w.context().close();
 
@@ -816,7 +817,71 @@ async function tales() {
   await memories();
   assert.equal(await e.locator(".watch button").count(), 2);
   await e.context().close();
+  await recalls(at);
   console.log("the story is told once, and only to those who want it");
 }
 
-module.exports = { speed, tales, thumbs, keys, paying, buying, daily, tables, browser, friends, more };
+/** Texts sound like someone talking: no "it is" where everyone says "it's", and no stiff phrases. */
+async function words() {
+  const stiff = /\b(is not|are not|was not|do not|does not|did not|cannot|can not|will not|has not|have not|it is(?!\.)|you are|you have (?:won|lost|found)|she is|what is|there is|that is)\b|less deeply|sleeps deeper|taken? down|improves?d? an? /i;
+  const found = [];
+  const look = (where, text) => stiff.test(text) && found.push(`${where}: ${text}`);
+  (function walk(x, at) {
+    if (typeof x === "string") look(at, x);
+    else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) walk(v, `${at}.${k}`);
+  })(catalog, "catalog");
+  const fs = require("fs"), path = require("path"), root = path.join(__dirname, "..");
+  for (const f of fs.readdirSync(path.join(root, "web")).filter((f) => f.endsWith(".js"))) {
+    for (const l of fs.readFileSync(path.join(root, "web", f), "utf8").split("\n")) for (const m of l.replace(/(^|\s)\/[/*].*/, "").matchAll(/"[^"]*"|`[^`]*`/g)) look(f, m[0]);
+  }
+  for (const m of fs.readFileSync(path.join(root, "index.html"), "utf8").matchAll(/>([^<]+)</g)) look("index.html", m[1].replace(/\s+/g, " "));
+  assert.deepEqual(found, []);
+  console.log("texts sound like someone talking");
+}
+
+/** A memory stops a run for its scene when someone plays alone. With friends it is a text. The book has them all. */
+async function recalls(at) {
+  const { memories } = PLAYED;
+  const p = await page(PHONE, { progress: PLAYED }, false);
+  await p.tap("#play");
+  await p.evaluate((o) => mock.set({ ...o, tally: { ...o.tally, memories: 2 } }), FIGHT);
+  await p.waitForTimeout(1900);
+  assert(!(await p.isVisible("#tale")), "not during a fight");
+  await p.evaluate((o) => mock.set({ ...o, tally: { ...o.tally, memories: 2 } }), CLEAR);
+  for (const n of [memories, memories + 1]) {
+    await at(p, "memory", n);
+    assert.equal(await p.textContent("#tale-text"), catalog.memories[n].text);
+    assert((await p.textContent("#tale-name")).endsWith(catalog.memories[n].name));
+    assert.equal(await p.evaluate(() => mock.last("pause").on), true, "the run waits");
+    await p.waitForTimeout(400);
+    await p.tap("#tale-next");
+  }
+  await p.waitForFunction(() => !document.getElementById("hud").hidden && mock.last("pause").on === false);
+  assert(await p.evaluate(() => mock.orders.some((o) => o.t === "told") && mock.orders.filter((o) => o.t === "play").length === 1), "the same run goes on");
+  await p.waitForTimeout(1900);
+  assert(!(await p.isVisible("#tale")), "once is enough");
+  assert.equal((await progress(p)).memories, memories + 2);
+  await p.evaluate(() => mock.set({ phase: "lost", offer: null }));
+  await p.waitForFunction(() => !document.getElementById("end").hidden);
+  await p.tap("#done");
+  await p.tap("#book");
+  await p.tap('#tabs button:text-is("Memories")');
+  assert.equal(await p.locator(".memories button").count(), memories + 2);
+  await p.locator(".memories button").nth(3).tap();
+  await at(p, "memory", 3);
+  assert(!(await p.isVisible("#tale-skip")), "one picture needs no Skip");
+  await p.waitForTimeout(400);
+  await p.tap("#tale-next");
+  await p.waitForFunction(() => document.getElementById("book-dialog").open && document.querySelector(".memories"));
+  await p.context().close();
+
+  const f = await page(PHONE, { progress: PLAYED }, false);
+  await f.tap("#play");
+  await f.evaluate((o) => mock.set({ ...o, tally: { ...o.tally, memories: 1 }, heroes: [mock.hud.heroes[0], { ...mock.hud.heroes[0], person: true }] }), CLEAR);
+  await f.waitForFunction(() => !document.getElementById("memory").hidden);
+  await f.waitForTimeout(1900);
+  assert(!(await f.isVisible("#tale")), "friends don't wait");
+  await f.context().close();
+}
+
+module.exports = { words, speed, tales, thumbs, keys, paying, buying, daily, tables, browser, friends, more };

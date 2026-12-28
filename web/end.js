@@ -33,30 +33,30 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
   fill(
     $("end-body"),
     [
-      h("h2", { id: "end-title" }, won ? (t.ending === 2 ? "She sleeps" : "The heart has stopped") : gaveUp ? "You turned back" : "You fell"),
+      h("h2", { id: "end-title" }, won ? (t.ending === 2 ? "She sleeps" : "The heart has stopped") : gaveUp ? "You turned back" : "You didn't make it"),
       won
         ? h("p", null, `${hero(hud.heroes[hud.me].kind).name} ${t.ending === 2 ? "sang to the heart" : "stopped the heart"}${hud.depth ? ` at depth ${hud.depth}` : ""}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.`)
-        : h("p", null, `${hud.rooms ? place(hud.world, hud.step) : "The entrance"}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.${!gaveUp && foe(t.felled) ? ` ${a(foe(t.felled))} felled you.` : ""}`),
+        : h("p", null, `${hud.rooms ? place(hud.world, hud.step) : "The entrance"}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.${!gaveUp && foe(t.felled) ? ` ${a(foe(t.felled))} got you.` : ""}`),
       h("div.earned", null, icon("echo"), h("p", { ariaLabel: plural(echoes, "echo", "echoes") }, count, " echoes")),
       opens ? h("div.item.new", null, icon("echo"), h("div", null, h("p", null, opens.text)), h("button", { onclick: () => (app.lobby && leaveRoom(), opens.go()) }, "Go there")) : null,
       h("dl.numbers", null,
-        [["Rooms", hud.rooms], ["Time fighting", clock(t.fought)], ["Creatures", number.format(t.kills)], ["Elites", t.elites], ["Rooms unhurt", t.flawless], ["Depth", hud.depth]]
+        [["Rooms", hud.rooms], ["Time fighting", clock(t.fought)], ["Creatures", number.format(t.kills)], ["Elites", t.elites], ["No-hit rooms", t.flawless], ["Depth", hud.depth]]
           .map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, String(b))))),
       hud.omen ? h("div.item.omen", null, icon("omen"), h("div", null, h("b", null, `Omen: ${omen(hud.omen).name}`), h("p", null, stop(omen(hud.omen).text)))) : null,
       prepared ? h("div.result", null, h("p", null, `Trial “${prepared.name}”. Points: `, h("b", null, number.format(t.score)))) : null,
       paid?.finished
-        ? h("div.item.new", null, icon("check"), h("div", null, h("b", null, "Trial finished"), h("p", null, paid.next ? `“${paid.next}” is open now.` : `${keep.trialsDone()} trials are finished.`)), h("span.price", null, icon("echo"), `+${paid.finished}`))
+        ? h("div.item.new", null, icon("check"), h("div", null, h("b", null, "Trial finished"), h("p", null, paid.next ? `You've unlocked “${paid.next}”.` : `You've finished ${keep.trialsDone()} trials.`)), h("span.price", null, icon("echo"), `+${paid.finished}`))
         : null,
-      ...skins.map((name) => h("div.item.new", null, icon("skin"), h("div", null, h("b", null, `New look: ${name}`), h("p", null, `For ${hero(paid.hero).name}, under Details in the menu.`)))),
+      ...skins.map((name) => h("div.item.new", null, icon("skin"), h("div", null, h("b", null, `New look: ${name}`), h("p", null, `For ${hero(paid.hero).name}. You can change it under Details in the menu.`)))),
       today || practice
         ? h("div.result", null,
             h("p", null, practice ? "Practice. Points: " : "Daily run. Points: ", h("b", null, number.format(t.score))),
             today ? h("button", { onclick: (e) => dailyShare(e.currentTarget, paid.day, today) }, icon("share"), h("span", null, "Share")) : null)
         : null,
-      paid?.opened ? h("div.item.new", null, icon("down"), h("div", null, h("b", null, `Depth ${paid.opened} is open`), h("p", null, stop(cat.depths[paid.opened - 1])))) : null,
+      paid?.opened ? h("div.item.new", null, icon("down"), h("div", null, h("b", null, `Depth ${paid.opened} unlocked`), h("p", null, stop(cat.depths[paid.opened - 1])))) : null,
       ...feats.map((f) => h("div.item.new", null, icon("feat"), h("div", null, h("b", null, f.name), h("p", null, stop(f.text))), h("span.price", null, icon("echo"), `+${f.pays}`))),
       ...found.map((n) => h("div.item.memory", null, icon("memory"), h("div", null, h("b", null, cat.memories[n].name), h("p", null, cat.memories[n].text)))),
-      found.length && keep.songKnown() ? h("p", null, "You know the whole song now. At the heart you can choose to sing.") : null,
+      found.length && keep.songKnown() ? h("p", null, "You know the whole song now! Next time you reach the heart, you can sing it.") : null,
       h("div.table", { tabIndex: 0, role: "region", ariaLabel: "Heroes" }, h("table", null,
         h("thead", null, h("tr", null, ["Hero", "Kills", "Damage", "Taken", "Healed", "Best hit", "Falls"].map((x) => h("th", { scope: "col" }, x)))),
         h("tbody", null, heroes.map(([x, i]) => h("tr", { "--hero": hero(x.kind).color },

@@ -84,9 +84,9 @@ export function reward(m) {
     case "marrow":
       return "Marrow";
     case "life":
-      return "More health";
+      return "Extra health";
     case "improve":
-      return "Improve a gift";
+      return "Upgrade a gift";
     case "art":
       return "Art";
   }

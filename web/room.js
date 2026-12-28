@@ -42,7 +42,7 @@ export async function enter(code, hosting) {
   } catch (e) {
     if (now !== visit) return;
     console.error(e);
-    return say("Could not connect. Check the internet connection and open the link again.");
+    return say("Couldn't connect. Check your internet connection and open the link again.");
   }
   if (now !== visit) return mine.leave();
   app.lobby = mine;
@@ -59,9 +59,9 @@ export async function enter(code, hosting) {
     const others = mine.peers.size;
     const waited = Date.now() - since > 15_000;
     let text = others ? `${plural(others + 1, "phone")} connected` : hosting || mine.hosting ? "Waiting for friends to join" : "Looking for the room";
-    if (!mine.room.relays()) text = waited ? "Still trying to reach the internet. Check the connection." : "Connecting";
-    else if (!others && !hosting && !mine.hosting && waited) text = "This room is still empty. Check the letters, keep the page open on your friend's phone, and try Wi-Fi if one of you is on mobile data.";
-    if (mine.otherVersion) text = "The phones have different versions of the game. Reload the page on all of them.";
+    if (!mine.room.relays()) text = waited ? "Still trying to connect. Check your internet connection." : "Connecting";
+    else if (!others && !hosting && !mine.hosting && waited) text = "Nobody's here yet. Check the code, make sure your friend still has the page open, and try Wi-Fi if one of you is on mobile data.";
+    if (mine.otherVersion) text = "You have different versions of the game. Everyone needs to reload the page.";
     say(text);
     await wait(500);
   }
@@ -92,8 +92,8 @@ export function drawRoom() {
   const running = !!lobby?.table.match;
   $("start").disabled = !host || (running && app.view !== "room");
   $("start").replaceChildren(
-    h("span", null, host ? "Go in" : running && me < 0 ? "A run is on" : me < 0 && lobby?.table.host ? "The room is full" : "The host starts"),
-    h("small", null, running && me < 0 ? "Wait here for the next one" : depth ? `Depth ${depth}: ${plural(depth, "added rule")}` : ""),
+    h("span", null, host ? "Go in" : running && me < 0 ? "A run is in progress" : me < 0 && lobby?.table.host ? "The room is full" : "Waiting for the host"),
+    h("small", null, running && me < 0 ? "You can join the next one" : depth ? `Depth ${depth}: ${plural(depth, "added rule")}` : ""),
   );
   $("room-setup").hidden = !host;
   const saved = keep.savedRun() && keep.progress().run;

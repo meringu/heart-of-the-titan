@@ -2295,6 +2295,10 @@ details[open] > summary .way {
   counter-increment: memory;
 }
 
+.memories button {
+  margin-top: 6px;
+}
+
 .memories li::before {
   content: counter(memory);
   position: absolute;
@@ -2692,6 +2696,24 @@ details[open] > summary .way {
   min-height: 30%;
   padding: 34px max(var(--pad-r), 18px) calc(var(--pad-b) + 4px) max(var(--pad-l), 18px);
   background: linear-gradient(#170b1300, #170b13d9 34px, #170b13f2);
+}
+
+#tale-name {
+  color: #cdbcff;
+  font-weight: 800;
+  text-align: center;
+}
+
+#tale-name:not(:empty) + #tale-text {
+  font-size: 1.14rem;
+}
+
+#tale-name:empty {
+  display: none;
+}
+
+#tale.turning #tale-name {
+  opacity: 0;
 }
 
 #tale-text {

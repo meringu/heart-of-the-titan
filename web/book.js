@@ -1,5 +1,6 @@
 // The book: everything met and found so far.
 import { $, ask, clock, h, number, open, plural, tabs } from "./util.js";
+import { app } from "./app.js";
 import { icon } from "./icons.js";
 import { HOW, PLACES, art, artForms, artsOf, cat, family, gift, hero, needs, omen, omenParts, place, placeName, plain, relic, rich, spirit, stop } from "./text.js";
 import { trial } from "./trials.js";
@@ -34,7 +35,7 @@ function pastRun(r) {
       (r.gifts ?? []).filter((g) => gift(g.id)).map((g) => had(gift(g.id).spirit, gift(g.id).name, plain(gift(g.id).text, g.value), spirit(gift(g.id).spirit).color)),
       (r.arts ?? []).filter(art).map((a) => had("art", art(a).name, plain(art(a).text, art(a).value), k.color)),
       (r.relics ?? []).filter(relic).map((x) => had("relic", relic(x).name, relic(x).text)),
-      r.gifts?.length || r.relics?.length || r.arts?.length ? null : h("li.soft", null, "This run ended before the first gift.")),
+      r.gifts?.length || r.relics?.length || r.arts?.length ? null : h("li.soft", null, "You didn't get any gifts in this run.")),
   );
 }
 
@@ -50,7 +51,7 @@ const PAGES = {
       of(met.length, cat.foes.length),
       ...cat.worlds.flatMap((name, w) => part(name, world(w))),
       ...part("Everywhere", world(9)),
-      h("h3", null, "What makes an elite different"),
+      h("h3", null, "What makes elites special"),
       h("ul.list", null, cat.traits.map((t) => line("elite", t.name, stop(t.text)))),
     ];
   },
@@ -60,7 +61,7 @@ const PAGES = {
       [g.place === "Bond" ? "" : placeName(g.place), needs(g), seen.includes(g.id) ? "you have had it" : ""].filter(Boolean).join(", "), spirit(g.spirit).color);
     return [
       of(seen.length, cat.gifts.length),
-      h("p.soft", null, "The numbers are those of a common gift. Rare and epic gifts have higher ones."),
+      h("p.soft", null, "These numbers are for common gifts. Rare and epic ones are stronger."),
       ...cat.spirits.map((s) => h("details", { "--tint": s.color },
         h("summary", null, icon(s.id), h("div", null, h("b", null, s.name), h("p.soft", null, stop(s.about))), icon("down", "way")),
         h("ul.list", null, PLACES.slice(0, 6).flatMap(([p]) => cat.gifts.filter((g) => g.spirit === s.id && g.place === p)).map(row)),
@@ -72,7 +73,7 @@ const PAGES = {
   },
   Arts() {
     return [
-      h("p.soft", null, "An art changes how a hero fights, for one run. A hero can hold four."),
+      h("p.soft", null, "Arts change how your hero fights for the rest of the run. You can have up to four."),
       ...cat.heroes.map((k) => h("details", { "--tint": k.color },
         h("summary", null, icon(k.id), h("b", null, k.name), icon("down", "way")),
         h("ul.list", null, artsOf(k.id).map((a) => line("art", a.name, [rich(a.text, a.value), "."], artForms(a), k.color))))),
@@ -80,7 +81,7 @@ const PAGES = {
   },
   Omens() {
     return [
-      h("p.soft", null, "At the start of a run you choose one of two omens. It is a rule for the whole run."),
+      h("p.soft", null, "You pick one of two omens at the start of a run. It changes the rules for that whole run."),
       h("ul.list", null, cat.omens.map((o) => h("li.item", { "--tint": "#cdbcff" }, icon("omen"), h("div", null, h("b", null, o.name),
         omenParts(o).map(([sign, text]) => h(sign === "+" ? "p.gives" : "p.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text))))))),
     ];
@@ -88,10 +89,10 @@ const PAGES = {
   Rooms() {
     return [
       h("h3", null, "Goals"),
-      h("p.soft", null, "Some fights ask for more than taking everyone down. The door says so."),
+      h("p.soft", null, "Some fights have a goal. The sign on the door tells you which one."),
       h("ul.list", null, cat.goals.map((g) => line(g.id, g.name, stop(g.text), null, "var(--amber)"))),
       h("h3", null, "Hazards"),
-      h("p.soft", null, "The ground of some rooms hurts heroes and creatures alike."),
+      h("p.soft", null, "Some rooms have dangerous ground. It hurts you and the creatures."),
       h("ul.list", null, cat.hazards.map((x, i) => line("hazard", x.name, stop(x.text), cat.worlds[i], "var(--lit)"))),
     ];
   },
@@ -103,12 +104,13 @@ const PAGES = {
     const n = progress().memories;
     return [
       of(n, cat.memories.length),
-      n < cat.memories.length ? h("p.soft", null, "The bosses of the first three worlds each leave a memory, and some events hold one. They come in order.") : null,
+      n < cat.memories.length ? h("p.soft", null, "In every run you find a memory with your first relic, and one after each of the first three bosses. Some events have one too.") : null,
       h("div.watch", null,
         h("button", { onclick: () => watch("opening") }, "Watch the opening"),
-        keep.reached("stopped") ? h("button", { onclick: () => watch("stopped") }, "Watch the ending: the heart stops") : null,
-        keep.reached("sang") ? h("button", { onclick: () => watch("sang") }, "Watch the ending: she sleeps") : null),
-      h("ol.memories", null, cat.memories.slice(0, n).map((m) => h("li", null, h("b", null, m.name), h("p", null, m.text)))),
+        keep.reached("stopped") ? h("button", { onclick: () => watch("stopped") }, "Watch the ending where the heart stops") : null,
+        keep.reached("sang") ? h("button", { onclick: () => watch("sang") }, "Watch the ending where she sleeps") : null),
+      n > 1 ? h("button", { onclick: () => watch("memory", 0, n) }, "Watch all your memories") : null,
+      h("ol.memories", null, cat.memories.slice(0, n).map((m, i) => h("li", null, h("b", null, m.name), h("p", null, m.text), h("button", { onclick: () => watch("memory", i, 1), ariaLabel: `Watch ${m.name}` }, "Watch")))),
     ].filter(Boolean);
   },
   Feats() {
@@ -126,19 +128,19 @@ const PAGES = {
     const p = progress();
     const rows = cat.heroes.map((k) => [k, p.records[k.id]]).filter(([, r]) => r);
     return [
-      h("p", null, p.depth ? `Deepest depth open: ${p.depth}.` : "Stop the heart once to open depth 1."),
+      h("p", null, p.depth ? `You've unlocked depth ${p.depth}.` : "Win a run to unlock depth 1."),
       rows.length
         ? h("ul.list", null, rows.map(([k, r]) => h("li.item", { "--tint": k.color }, icon(k.id), h("div", null,
             h("b", null, k.name),
             h("p", null, `${plural(r.runs, "run")}, ${plural(r.wins, "win")}. Furthest room: ${r.rooms}. Most creatures in a run: ${number.format(r.kills)}. Hardest hit: ${number.format(r.hit)}.`),
             r.wins ? h("p.soft", null, `Deepest win: depth ${r.depth}. Shortest win: ${clock(r.fastest)} of fighting.`) : null))))
-        : h("p.soft", null, "Your runs are listed here after the first one ends."),
-      p.history.length ? h("h3", null, "The last runs") : null,
+        : h("p.soft", null, "Finish a run to see your records here."),
+      p.history.length ? h("h3", null, "Recent runs") : null,
       ...p.history.map(pastRun),
       h("h3", null, "Start over"),
-      h("p.soft", null, "Everything here is kept in this browser only."),
+      h("p.soft", null, "Your progress is only saved in this browser."),
       h("button.danger", { onclick: async () => {
-        const text = "Echoes, heroes, forms, talents, feats, memories, trials, records and the saved run are deleted for good.";
+        const text = "This deletes your echoes, heroes, forms, talents, feats, memories, trials, records and saved run. You can't undo it.";
         if (!(await ask("Delete everything?", text, "Delete everything", "Keep it"))) return;
         keep.forgetEverything();
         location.reload();
@@ -149,8 +151,9 @@ const PAGES = {
 
 export function setupBook() {
   const show = tabs($("tabs"), $("page"), (name) => PAGES[name]());
-  $("book").addEventListener("click", () => {
+  app.book = (name) => {
     open("book-dialog");
-    show(Object.keys(PAGES).filter((name) => keep.played() || !LATER.includes(name)));
-  });
+    show(Object.keys(PAGES).filter((name) => keep.played() || !LATER.includes(name)), name);
+  };
+  $("book").addEventListener("click", () => app.book());
 }

@@ -104,63 +104,63 @@ use Rest::{Explodes, Nothing, Pool, Splits};
 
 foes! {
     // The Shell. Moss, broken light, things that crawled in from outside.
-    Mite "Mite" "Comes in crowds and bites" [0, 85, 150, 14, 340, 2] Bite, [1_100, 26, 11], Nothing, 0;
+    Mite "Mite" "Bites, and never comes alone" [0, 85, 150, 14, 340, 2] Bite, [1_100, 26, 11], Nothing, 0;
     Spitter "Spitter" "Spits from a distance" [0, 100, 110, 17, 380, 3] Shoot(1, 0), [6_000, 46, 12], Nothing, 0;
-    Tusker "Tusker" "A beetle that runs in a straight line. Its front is hard" [0, 260, 105, 32, 560, 5] Charge, [6_500, 78, 20], Nothing, 45;
+    Tusker "Tusker" "A beetle that charges in a straight line. Hit it from behind, its front is armoured" [0, 260, 105, 32, 560, 5] Charge, [6_500, 78, 20], Nothing, 45;
     Puffcap "Puffcap" "A mushroom that heals the others" [0, 150, 85, 0, 420, 4] Heal, [5_000, 60, 14], Nothing, 0;
-    Digger "Digger" "Goes under and comes up where you stand" [0, 160, 140, 28, 440, 4] Burrow, [9_000, 90, 17], Nothing, 0;
-    Barnacle "Barnacle" "Sits still and shoots all around" [0, 230, 0, 14, 520, 4] Turret(6), [9_000, 62, 14], Nothing, 0;
-    Webber "Webber" "Throws webs that slow you" [0, 130, 125, 0, 420, 3] Web, [6_500, 84, 14], Nothing, 0;
-    Clam "Clam" "Shut, and hard to hurt. Open for 2 seconds when it shoots" [0, 210, 0, 12, 560, 4] Shut(4), [7_500, 96, 16], Nothing, 80;
+    Digger "Digger" "Digs down and comes up right under you" [0, 160, 140, 28, 440, 4] Burrow, [9_000, 90, 17], Nothing, 0;
+    Barnacle "Barnacle" "Stays put and shoots in all directions" [0, 230, 0, 14, 520, 4] Turret(6), [9_000, 62, 14], Nothing, 0;
+    Webber "Webber" "Throws webs that slow you down" [0, 130, 125, 0, 420, 3] Web, [6_500, 84, 14], Nothing, 0;
+    Clam "Clam" "Hard to hurt while it's shut. It opens for 2 seconds to shoot" [0, 210, 0, 12, 560, 4] Shut(4), [7_500, 96, 16], Nothing, 80;
 
     // The Lungs. Pale caves where the wind comes and goes.
-    Drifter "Drifter" "Floats to you and bursts" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 18], Explodes, 0;
-    Whistler "Whistler" "Shoots three at once" [1, 125, 115, 13, 390, 4] Shoot(3, 18), [6_200, 54, 13], Nothing, 0;
-    Clinger "Clinger" "Jumps from far away" [1, 135, 130, 26, 420, 3] Leap, [5_600, 60, 17], Nothing, 0;
-    Bellow "Bellow" "Breathes out hard and pushes everyone away" [1, 240, 80, 12, 600, 5] Blow, [5_200, 92, 18], Nothing, 0;
-    Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 9, 260, 1] Bite, [950, 23, 11], Nothing, 0;
-    Veil "Veil" "Shields the others" [1, 170, 95, 0, 440, 4] Guard, [5_200, 84, 14], Nothing, 0;
-    Angler "Angler" "Throws a line and pulls you to it" [1, 180, 95, 20, 470, 4] Hook, [6_800, 80, 19], Nothing, 0;
-    Kite "Kite" "Never stands still, and drops seeds that burst" [1, 120, 185, 22, 420, 4] Bomb, [6_000, 17, 0], Nothing, 0;
+    Drifter "Drifter" "Floats up to you and explodes" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 18], Explodes, 0;
+    Whistler "Whistler" "Fires three shots at once" [1, 125, 115, 13, 390, 4] Shoot(3, 18), [6_200, 54, 13], Nothing, 0;
+    Clinger "Clinger" "Leaps at you from far away" [1, 135, 130, 26, 420, 3] Leap, [5_600, 60, 17], Nothing, 0;
+    Bellow "Bellow" "Blows everyone away with its breath" [1, 240, 80, 12, 600, 5] Blow, [5_200, 92, 18], Nothing, 0;
+    Gnat "Gnat" "Tiny and fast, and always in a swarm" [1, 50, 190, 9, 260, 1] Bite, [950, 23, 11], Nothing, 0;
+    Veil "Veil" "Gives the others shields" [1, 170, 95, 0, 440, 4] Guard, [5_200, 84, 14], Nothing, 0;
+    Angler "Angler" "Hooks you with its line and reels you in" [1, 180, 95, 20, 470, 4] Hook, [6_800, 80, 19], Nothing, 0;
+    Kite "Kite" "Never stops moving, and drops seeds that explode" [1, 120, 185, 22, 420, 4] Bomb, [6_000, 17, 0], Nothing, 0;
 
     // The Gut. Acid, and whatever the Titan swallowed.
-    Leech "Leech" "Bites, and heals itself with it" [2, 130, 155, 18, 380, 3] Bite, [1_200, 28, 16], Nothing, 0;
-    Blister "Blister" "Bursts into acid when it dies" [2, 150, 110, 20, 480, 3] Bite, [1_300, 34, 16], Pool, 0;
-    Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 19, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
-    Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
-    Brooder "Brooder" "Calls maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
-    Maggot "Maggot" "Small and fast. Brooders and the Glutton call them" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
-    Pilferer "Pilferer" "Takes 12 marrow and runs. Catch it within 9 seconds to get it back" [2, 150, 175, 10, 380, 3] Steal, [1_200, 40, 12], Nothing, 0;
-    Moulter "Moulter" "Leaves an egg when it dies. Break the egg, or it is back after 5 seconds" [2, 160, 135, 22, 440, 4] Bite, [1_300, 36, 17], Rest::Egg, 0;
-    Egg "Moulter's Egg" "A Moulter comes out of it after 5 seconds" [9, 90, 0, 0, 380, 1] Mind::Egg, [0, 0, 0], Nothing, 0;
-    Lasher "Lasher" "A worm that whips in a line" [2, 170, 120, 25, 430, 4] Charge, [5_500, 60, 16], Nothing, 0;
+    Leech "Leech" "Heals itself by biting you" [2, 130, 155, 18, 380, 3] Bite, [1_200, 28, 16], Nothing, 0;
+    Blister "Blister" "Leaves a pool of acid when it dies" [2, 150, 110, 20, 480, 3] Bite, [1_300, 34, 16], Pool, 0;
+    Slinger "Slinger" "Throws acid at your feet" [2, 145, 100, 19, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
+    Stonebelly "Stonebelly" "Slow and heavy, with armour in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
+    Brooder "Brooder" "Spawns Maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
+    Maggot "Maggot" "Small and fast. Brooders and the Glutton spawn them" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
+    Pilferer "Pilferer" "Steals 12 marrow and runs. You have 9 seconds to catch it and get it back" [2, 150, 175, 10, 380, 3] Steal, [1_200, 40, 12], Nothing, 0;
+    Moulter "Moulter" "Leaves an egg when it dies. Break it within 5 seconds or the Moulter comes back" [2, 160, 135, 22, 440, 4] Bite, [1_300, 36, 17], Rest::Egg, 0;
+    Egg "Moulter's Egg" "Hatches into a Moulter after 5 seconds" [9, 90, 0, 0, 380, 1] Mind::Egg, [0, 0, 0], Nothing, 0;
+    Lasher "Lasher" "A worm with a long, straight whip" [2, 170, 120, 25, 430, 4] Charge, [5_500, 60, 16], Nothing, 0;
 
     // The Heart. The Titan's own guards.
-    Cell "White Cell" "Splits in two" [3, 170, 135, 20, 520, 4] Bite, [1_400, 30, 16], Splits(Foe::Half, 2), 0;
-    Half "Half Cell" "Small and fast. White Cells split into two of them, and Callers call them" [9, 70, 165, 14, 340, 1] Bite, [1_050, 26, 16], Nothing, 0;
-    Clot "Clot" "Shields the others" [3, 250, 85, 0, 560, 5] Guard, [5_200, 76, 14], Nothing, 0;
-    Lancer "Lancer" "Runs in a straight line, again and again" [3, 200, 140, 30, 450, 5] Charge, [6_800, 52, 17], Nothing, 0;
-    Pulser "Pulser" "Shoots all around with every beat" [3, 220, 95, 17, 480, 5] Turret(9), [9_000, 50, 13], Nothing, 0;
-    Caller "Caller" "Calls Half Cells" [3, 210, 90, 0, 470, 6] Call(Foe::Half), [7_000, 100, 16], Nothing, 0;
-    Volley "Volley" "Shoots five at once" [3, 170, 115, 14, 420, 5] Shoot(5, 14), [6_400, 56, 14], Nothing, 0;
-    Drummer "Drummer" "With every beat, creatures near it attack at once and walk faster" [3, 230, 90, 0, 520, 5] Drum, [7_000, 104, 20], Nothing, 0;
-    Sweeper "Sweeper" "Strikes along three lines, one after the other" [3, 210, 105, 26, 500, 5] Sweep, [7_500, 84, 22], Nothing, 0;
+    Cell "White Cell" "Splits in two when it dies" [3, 170, 135, 20, 520, 4] Bite, [1_400, 30, 16], Splits(Foe::Half, 2), 0;
+    Half "Half Cell" "Small and fast. You get two when a White Cell splits, and Callers bring more" [9, 70, 165, 14, 340, 1] Bite, [1_050, 26, 16], Nothing, 0;
+    Clot "Clot" "Gives the others shields" [3, 250, 85, 0, 560, 5] Guard, [5_200, 76, 14], Nothing, 0;
+    Lancer "Lancer" "Charges in a straight line, over and over" [3, 200, 140, 30, 450, 5] Charge, [6_800, 52, 17], Nothing, 0;
+    Pulser "Pulser" "Shoots in all directions on every heartbeat" [3, 220, 95, 17, 480, 5] Turret(9), [9_000, 50, 13], Nothing, 0;
+    Caller "Caller" "Brings in Half Cells" [3, 210, 90, 0, 470, 6] Call(Foe::Half), [7_000, 100, 16], Nothing, 0;
+    Volley "Volley" "Fires five shots at once" [3, 170, 115, 14, 420, 5] Shoot(5, 14), [6_400, 56, 14], Nothing, 0;
+    Drummer "Drummer" "On every heartbeat, creatures near it speed up and attack straight away" [3, 230, 90, 0, 520, 5] Drum, [7_000, 104, 20], Nothing, 0;
+    Sweeper "Sweeper" "Strikes along three lines in a row" [3, 210, 105, 26, 500, 5] Sweep, [7_500, 84, 22], Nothing, 0;
 
     // In rooms where nests have to be broken.
-    Nest "Nest" "Hatches creatures until it is broken" [9, 420, 0, 0, 900, 0] Mind::Nest, [0, 110, 0], Nothing, 0;
+    Nest "Nest" "Keeps hatching creatures until you break it" [9, 420, 0, 0, 900, 0] Mind::Nest, [0, 110, 0], Nothing, 0;
 
     // Comes when the Titan is awake.
-    Antibody "Antibody" "Jumps on you. More keep coming while the Titan is Awake" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 18], Nothing, 0;
+    Antibody "Antibody" "Jumps on you. They keep coming for as long as the Titan is Awake" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 18], Nothing, 0;
 
     // Bosses.
-    Hermit "The Hermit" "A crab in a piece of the shell. Charges, strikes the ground under you and calls Mites" [9, 4_000, 120, 35, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
-    RootMother "Root Mother" "Never moves. Strikes in lines, shoots all around and calls creatures" [9, 4_200, 0, 33, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Choir "The Windpipes" "Pulls you in, blows you away and sends rings over the floor. Stand in a ring's gap" [9, 7_600, 105, 36, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
-    Eel "Breath Eel" "Rushes across the room up to five times in a row, and blows you away" [9, 7_200, 170, 42, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
-    Gullet "The Gullet" "Dives and comes up below you, leaves acid and calls Leeches" [9, 11_500, 130, 46, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Glutton "The Glutton" "Jumps on you, throws acid and calls Maggots" [9, 12_500, 100, 48, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
-    Warden "The Warden" "Charges, strikes in lines and calls Half Cells" [9, 11_000, 135, 47, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
-    TheHeart "The Heart" "Never moves. Sends rings, spirals and lines, and calls guards" [9, 25_500, 0, 44, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Hermit "The Hermit" "A crab wearing a piece of the Titan's shell. Charges, hits the ground under you and calls in Mites" [9, 4_000, 120, 35, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
+    RootMother "Root Mother" "Can't move, but strikes in long lines, shoots in all directions and calls in creatures" [9, 4_200, 0, 33, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Choir "The Windpipes" "Sucks you in, blows you away and sends rings across the floor. Stand in the gaps" [9, 7_600, 105, 36, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Eel "Breath Eel" "Shoots across the room up to five times in a row, and blows you away" [9, 7_200, 170, 42, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
+    Gullet "The Gullet" "Dives and comes up underneath you, leaves acid behind and calls in Leeches" [9, 11_500, 130, 46, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Glutton "The Glutton" "Jumps on you, throws acid and spawns Maggots" [9, 12_500, 100, 48, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
+    Warden "The Warden" "Charges, strikes in long lines and brings in Half Cells" [9, 11_000, 135, 47, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
+    TheHeart "The Heart" "Can't move. Sends out rings, spirals and long lines, and calls its guards" [9, 25_500, 0, 44, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
 }
 
 impl Foe {
@@ -270,15 +270,15 @@ pub enum Trait {
 }
 pub const TRAITS: [(Trait, &str, &str); 10] = [
     (Trait::Swift, "Swift", "Walks and attacks faster"),
-    (Trait::Armoured, "Armoured", "Has a shield that comes back"),
-    (Trait::Burning, "Burning", "Leaves fire where it walks"),
-    (Trait::Splitting, "Splitting", "Leaves small ones when it dies"),
-    (Trait::Thirsty, "Thirsty", "Heals when it hurts you"),
-    (Trait::Thorny, "Thorny", "Answers hits with a ring of shots"),
+    (Trait::Armoured, "Armoured", "Has a shield that grows back"),
+    (Trait::Burning, "Burning", "Leaves a trail of fire"),
+    (Trait::Splitting, "Splitting", "Splits into smaller ones when it dies"),
+    (Trait::Thirsty, "Thirsty", "Heals itself when it hurts you"),
+    (Trait::Thorny, "Thorny", "Shoots in all directions when you hit it"),
     (Trait::Volatile, "Volatile", "Explodes when it dies"),
-    (Trait::Mending, "Healing", "Heals all the time"),
-    (Trait::Leading, "Leading", "Creatures near it hit harder"),
-    (Trait::Stormy, "Stormy", "The ground around you bursts from time to time"),
+    (Trait::Mending, "Healing", "Keeps healing itself"),
+    (Trait::Leading, "Leading", "Makes creatures near it hit harder"),
+    (Trait::Stormy, "Stormy", "Makes the ground burst around you now and then"),
 ];
 
 /// The names of the worlds.

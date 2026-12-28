@@ -20,10 +20,10 @@ pub const HAZARDS: [HazardKind; 4] = [HazardKind::Plates, HazardKind::Wind, Haza
 impl HazardKind {
     pub fn info(self) -> (&'static str, &'static str) {
         [
-            ("Loose plates", "Plates crack when a hero steps on them, fall a second later and come back after 4 seconds. Falling hurts"),
-            ("The breath", "Wind pushes everyone and every shot one way, then the other. Arrows on the ground show it first"),
-            ("Tides", "Pools of acid grow and shrink. The outer line shows how far they come"),
-            ("The strong beat", "A ring runs out from the middle every 13 seconds. Walk through one of its two gaps"),
+            ("Loose plates", "The floor cracks when you step on it. It falls away a second later and comes back after 4 seconds. Falling hurts"),
+            ("The breath", "Wind blows everyone and every shot one way, then the other. Arrows on the ground warn you"),
+            ("Tides", "Pools of acid grow and shrink. The outer line shows how far they'll reach"),
+            ("The strong beat", "Every 13 seconds a ring spreads out from the middle. Get through one of its two gaps"),
         ][self as usize]
     }
 }

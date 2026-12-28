@@ -101,7 +101,7 @@ function more(kind) {
           h("b", null, name), open ? null : h("small", null, asks[i]));
       })),
     h("h3", null, "Arts"),
-    h("p.soft", null, `Behind some doors ${k.name} learns one of these, for one run. Four at most.`),
+    h("p.soft", null, `${k.name} can learn up to four of these in a run. Look for doors with an art on them.`),
     h("ul.list", null, artsOf(kind).map((a) =>
       h("li.item", { "--tint": k.color }, icon("art"), h("div", null, h("b", null, a.name), h("p", null, rich(a.text, a.value), "."), artForms(a) ? h("p.soft", null, artForms(a)) : null)))),
   ];
@@ -158,7 +158,7 @@ export function drawChoice() {
   $("play").classList.toggle("plain", !!saved);
   $("play").disabled = price > progress().echoes;
   if (price) {
-    name.textContent = heroShut ? `Open ${k.name}` : `Open ${f.name}`;
+    name.textContent = heroShut ? `Unlock ${k.name}` : `Unlock ${f.name}`;
     small.textContent = price > progress().echoes ? `${price} echoes, you have ${progress().echoes}` : `${price} echoes`;
   } else {
     name.textContent = saved ? "New run" : "Go in";
@@ -208,8 +208,8 @@ function drawSetup() {
   const { bots, depth } = choice();
   const most = progress().depth;
   $("bots-text").textContent = app.lobby
-    ? "They take the seats that are empty when the run starts."
-    : "Each bot plays a hero beside you and helps you up when you fall. More creatures come for each one.";
+    ? "Bots fill any empty seats when the run starts."
+    : "Bots fight next to you and help you up when you go down. Each one also brings more creatures.";
   [1, 2].forEach((n) => {
     const s = $("bot-" + n);
     s.replaceChildren(
@@ -231,7 +231,7 @@ function drawDepth(depth) {
   $("depth-range").style.setProperty("--at", depth / Math.max(progress().depth, 1));
   $("depth-text").textContent = depth
     ? `${depth === 1 ? "This rule is" : `These ${depth} rules are`} added. The run pays ${depth * 10}% more echoes.`
-    : `The plain rules. You can go down to depth ${progress().depth}.`;
+    : `No extra rules. You've unlocked depth ${progress().depth}.`;
   $("depth-rules").replaceChildren(...cat.depths.slice(0, depth).map((t) => h("li", null, t)).reverse());
 }
 
@@ -295,12 +295,12 @@ function dailyPage() {
   const left = Math.ceil(((today + 1) * 86_400_000 - Date.now()) / 60_000);
   const last = Array.from({ length: 7 }, (_, i) => today - i).map((d) => [d, progress().daily[d]]);
   return [
-    h("p", null, "Everyone gets the same Titan, the same hero and the same doors today, and talents are off. The first try counts, the ones after it are practice."),
+    h("p", null, "Everyone plays the same run with the same hero today, without talents. Only your first try counts. After that you can practise as much as you like."),
     h("div.today", { "--hero": k.color },
       icon(k.id),
       h("div", null,
         h("b", null, `${k.name}, ${k.forms[pick.form].name}`),
-        h("p.soft", null, setup.depth ? `Depth ${setup.depth}: ${cat.depths.slice(0, setup.depth).join(". ")}.` : "Depth 0, the plain rules."),
+        h("p.soft", null, setup.depth ? `Depth ${setup.depth}: ${cat.depths.slice(0, setup.depth).join(". ")}.` : "Depth 0: no extra rules."),
         setup.omen ? h("p.soft", null, `${omen(setup.omen).name}: ${stop(omen(setup.omen).text)}`) : null,
       ),
     ),
@@ -308,10 +308,10 @@ function dailyPage() {
       ? h("div.result", null, h("p", null, "Your score today: ", h("b", null, number.format(mine.score))),
           h("button", { onclick: (e) => dailyShare(e.currentTarget, today, mine) }, icon("share"), h("span", null, "Share")))
       : null,
-    h("button.big", { onclick: () => startDaily(today, setup) }, mine ? "Go in for practice" : "Go in"),
-    running ? h("p.soft", null, "Today's try has begun. Go on with it from the menu.") : null,
+    h("button.big", { onclick: () => startDaily(today, setup) }, mine ? "Practise" : "Go in"),
+    running ? h("p.soft", null, "You've already started today's run. You can continue it from the menu.") : null,
     h("p.soft", null, `The next one starts in ${left >= 60 ? `${Math.floor(left / 60)} h ` : ""}${left % 60} min.`),
-    h("p.soft", null, "Points: 100 a room, 300 a world, 40 an elite, 50 a room unhurt, 2 a creature. A win adds 2,000, and more for a calm Titan and a short fight."),
+    h("p.soft", null, "You get 100 points per room, 300 per world, 40 per elite, 2 per creature, and 50 for each room where nobody gets hit. A win adds 2,000, plus a bonus if you're quick or the Titan is calm."),
     h("h3", null, "The last seven days"),
     h("table", null, h("tbody", null, last.map(([d, r]) =>
       h("tr", null, h("th", { scope: "row" }, dateOf(d)), h("td", null, r ? hero(r.hero)?.name ?? "" : ""), h("td", null, r?.score !== undefined ? howFar(r) : r ? "Begun" : ""),
@@ -325,7 +325,7 @@ function trialsPage() {
   const open = openTrials(done);
   return [
     h("p.soft.count", null, `${done} of ${TRIALS.length} finished`),
-    h("p", null, "Prepared runs with a set hero, form, depth and omen. The rooms are the same each time and talents are off. Winning a run finishes its trial."),
+    h("p", null, "Each trial is a set run: the hero, form, depth, omen and rooms are always the same, and talents are off. Win it to finish the trial."),
     h("ol.trials", null, TRIALS.slice(0, open).map((t, n) => {
       const k = hero(t.hero);
       const r = all[t.id];
@@ -341,7 +341,7 @@ function trialsPage() {
         h("button", { onclick: () => startTrial(t.id), ariaLabel: `Go in: ${t.name}` }, h("span", null, "Go in"),
           r?.won ? null : h("small", null, icon("echo"), String(pays(n)))));
     })),
-    open < TRIALS.length ? h("p.soft", null, `${plural(TRIALS.length - open, "more trial")}. Each one you finish opens the next.`) : null,
+    open < TRIALS.length ? h("p.soft", null, `${plural(TRIALS.length - open, "more trial")}. Finish a trial to unlock the next one.`) : null,
   ];
 }
 
@@ -375,7 +375,7 @@ async function startDaily(d, setup) {
 export async function mayStart() {
   const old = progress().run;
   if (!old || !keep.savedRun()) return true;
-  const yes = await ask("End the saved run?", `${hero(old.hero).name} is in ${place(old.world, old.step, old.rooms)}. Ending that run pays ${plural(old.echoes, "echo", "echoes")}.`, "End it");
+  const yes = await ask("End the saved run?", `${hero(old.hero).name} is in ${place(old.world, old.step, old.rooms)}. You'll get ${plural(old.echoes, "echo", "echoes")} for it.`, "End it");
   if (yes) keep.dropRun();
   return yes;
 }
@@ -422,11 +422,11 @@ export function canOpen(kind) {
   };
   const k = hero(kind);
   const form = keep.heroOpen(kind) ? k.forms.findIndex((f, i) => !keep.formOpen(kind, i) && f.price <= have) : -1;
-  if (form > 0) return { text: `You can open ${k.forms[form].name} for ${k.name} now.`, go: look(kind, form) };
+  if (form > 0) return { text: `You can now unlock ${k.forms[form].name} for ${k.name}.`, go: look(kind, form) };
   const next = cat.heroes.filter((x) => !keep.heroOpen(x.id) && x.price <= have).sort((a, b) => a.price - b.price)[0];
-  if (next) return { text: `You can open ${next.name} now.`, go: look(next.id, 0) };
+  if (next) return { text: `You can now unlock ${next.name}.`, go: look(next.id, 0) };
   const t = cat.talents.find((t, i) => progress().talents[i] < t.ranks && t.prices[progress().talents[i]] <= have);
-  return t ? { text: `You can buy the talent ${t.name} now.`, go: () => (app.menu(), $("talents").click()) } : null;
+  return t ? { text: `You can now buy the talent ${t.name}.`, go: () => (app.menu(), $("talents").click()) } : null;
 }
 
 /** What the one who opened a room decides for everybody. */

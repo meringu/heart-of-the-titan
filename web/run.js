@@ -4,6 +4,7 @@ import { icon } from "./icons.js";
 import { ROOMS, art, cat, foe, gift, goal, hero, omen, plain, relic, reward, spirit, stageText, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
+import { alone, app } from "./app.js";
 import { drawOffer, forgetOffer, offerOpen, wasMine } from "./offer.js";
 
 const put = changes();
@@ -172,7 +173,7 @@ function drawTask(hud, now) {
   put("task-seconds", t.seconds ?? "", (v) => (name.lastElementChild.textContent = v === "" ? "" : `${v} s`));
   put("task-part", Math.round(t.part * 100), (v) => {
     bar.firstElementChild.style.scale = `${v / 100} 1`;
-    bar.ariaLabel = t.goal === "Quiet" ? `${v}% of the noise allowed` : `${v}% done`;
+    bar.ariaLabel = t.goal === "Quiet" ? `${v}% of the noise you can make` : `${v}% done`;
     $("task").classList.toggle("near", t.goal === "Quiet" && v >= 75);
   });
   put("task-hp", typeof t.hp === "number" ? Math.ceil(t.hp * 100) : "", (v) => {
@@ -188,15 +189,15 @@ function choosers(hud) {
   if (hud.phase !== "begin" || hud.offer || hud.marks.some((m) => m.t !== "friend")) return "";
   const first = hud.heroes.findIndex((x) => !x.empty);
   if (!hud.omen) return first === hud.me ? "" : `${hero(hud.heroes[first].kind).name} chooses the omen for this run`;
-  return hud.gifts.length && hud.heroes.some((x, i) => i !== hud.me && !x.empty) ? "The door opens when everyone has a gift" : "";
+  return hud.gifts.length && hud.heroes.some((x, i) => i !== hud.me && !x.empty) ? "The door opens once everyone has picked a gift" : "";
 }
 
 function drawNotice(hud) {
   const again = hud.replaying > 0;
   const text = hud.lost
-    ? "The connection to the others is lost. The others play on, and a bot takes your hero."
+    ? "You've lost the connection to the others. They can keep playing, and a bot takes over your hero."
     : again
-      ? "Playing the run again up to where you left it"
+      ? "Catching up to where you left off"
       : hud.waiting
         ? "Waiting for the others"
         : choosers(hud);
@@ -411,16 +412,16 @@ function news(n, hud) {
   switch (n.t) {
     case "goal": {
       const g = goal(n.goal);
-      return toast(n.goal, n.reached ? "Goal reached" : "Goal missed", g ? `${g.name}.` : "", n.reached ? "good" : "bad");
+      return toast(n.goal, n.reached ? "Goal complete" : "Goal missed", g ? `${g.name}.` : "", n.reached ? "good" : "bad");
     }
     case "omen":
       return void (wasMine(n) || titleCard("Omen", omen(n.omen).name, stop(omen(n.omen).text)));
     case "stolen":
       return toast("marrow", `${n.amount} marrow stolen`, "", "bad");
     case "stage":
-      if (n.calmed) return toast("calm", `Calmer: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "good");
+      if (n.calmed) return toast("calm", `Calmer: the Titan is ${cat.stages[n.stage].toLowerCase()}`, stop(stageText(n.stage)), "good");
       navigator.vibrate?.([60, 80, 60]);
-      return toast("heart", `The Titan: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "bad");
+      return toast("heart", `The Titan is ${cat.stages[n.stage].toLowerCase()}`, stop(stageText(n.stage)), "bad");
     case "world":
       return titleCard(`World ${n.world + 1} of ${cat.worlds.length}`, cat.worlds[n.world], "");
     case "boss":
@@ -440,11 +441,11 @@ function news(n, hud) {
     }
     case "down":
       navigator.vibrate?.(160);
-      if (n.hero !== hud.me) return toast("heart", `${who(n.hero)} is down`, "Stand beside them to help them up.", "bad");
-      if (hud.heroes.some((x, i) => i !== hud.me && !x.empty && !x.down)) toast("heart", "You are down", "A friend helps you up by standing beside you.", "bad");
+      if (n.hero !== hud.me) return toast("heart", `${who(n.hero)} is down`, "Stand next to them to help them up.", "bad");
+      if (hud.heroes.some((x, i) => i !== hud.me && !x.empty && !x.down)) toast("heart", "You're down", "A friend can help you up by standing next to you.", "bad");
       return;
     case "up":
-      return toast("heart", n.hero === hud.me ? "You are up again" : `${who(n.hero)} is up again`, "", "good");
+      return toast("heart", n.hero === hud.me ? "You're back up" : `${who(n.hero)} is back up`, "", "good");
   }
 }
 
@@ -458,15 +459,19 @@ function took(n, hud, who) {
   if (n.art) return toast(sign, `Art: ${what.name}`, stop(plain(what.text, what.value)), "good");
   if (n.relic) return toast(sign, `Relic: ${what.name}`, stop(what.text), "good");
   const own = hud.gifts.find((g) => g.id === n.gift);
-  toast(sign, `${n.improved ? "Improved" : "Gift"}: ${what.name}`, own ? stop(plain(what.text, own.value)) : "", "good");
+  toast(sign, `${n.improved ? "Upgraded" : "Gift"}: ${what.name}`, own ? stop(plain(what.text, own.value)) : "", "good");
 }
 
-/** A memory waits for a calm moment. */
+/** A memory waits for a calm moment. Alone, the run stops for its scene. Friends play on, so it only shows as a text. */
 function drawMemory(hud, now) {
   const quiet = hud.phase === "clear" && !hud.offer;
   if (!$("memory").hidden) {
     if (!quiet || now > since.memory) $("memory").hidden = true;
-  } else if (quiet && memories.length) {
+  } else if (!quiet || !memories.length) {
+    since.quiet = now;
+  } else if (now - since.quiet > 1500 && alone(hud) && !app.lobby) {
+    app.recall(memories[0], memories.splice(0).length);
+  } else if (!alone(hud) || app.lobby) {
     const n = memories.shift();
     const m = cat.memories[n];
     const [a, b, c] = $("memory").firstElementChild.children;
@@ -486,12 +491,12 @@ const doors = (d) => d.marks.some((m) => m.t === "door");
  */
 const HINTS = [
   ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", () => true, () => since.walked > 1200, Infinity],
-  ["door", "Walk into a door to go on. Its sign says what is behind it", null, doors, (d) => d.phase === "travel", 30],
-  ["attack", "Let go to attack. Your hero stands still while attacking", "Stand still to attack the nearest creature", fighting, (d) => d.heroes[d.me].damage > 100, 30],
+  ["door", "Walk into a door to carry on. The sign shows what's behind it", null, doors, (d) => d.phase === "travel", 30],
+  ["attack", "Let go to attack. You can't walk and attack at the same time", "Stand still to attack the nearest creature", fighting, (d) => d.heroes[d.me].damage > 100, 30],
   ["ground", "Shapes on the ground show where a hit will land. Walk out of them", null, (d, now) => fighting(d) && now - since.warned < (hint ? 9000 : 2500), () => false, 5],
-  ["skill", "Flick in a direction, or tap, for your skill", "Click for your skill, or press Space", (d) => fighting(d) && (d.waves < since.waves || d.rooms > 1), () => since.cast, 20],
-  ["ult", "The star button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => fighting(d) && d.ult >= 1, (d) => since.full && d.ult < 1, 20],
-  ["waking", "The heart at the top left fills while you fight. Each fifth makes the run harder", null, (d) => d.stage >= 1, () => false, 7],
+  ["skill", "Flick in a direction to use your skill, or just tap", "Click or press Space to use your skill", (d) => fighting(d) && (d.waves < since.waves || d.rooms > 1), () => since.cast, 20],
+  ["ult", "Your ultimate is ready! Tap the star button", "Your ultimate is ready! Press E", (d) => fighting(d) && d.ult >= 1, (d) => since.full && d.ult < 1, 20],
+  ["waking", "The heart at the top left shows how awake the Titan is. The fuller it gets, the harder the run", null, (d) => d.stage >= 1, () => false, 7],
 ];
 let hint = null;
 

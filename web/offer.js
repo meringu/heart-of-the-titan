@@ -10,16 +10,16 @@ export const LEAVE = 14, REROLL = 15;
 /** Cards don't listen right after they come up, so a thumb that is still fighting can't choose. */
 const GUARD = 650, GUARD_NEXT = 350;
 const TITLES = {
-  omen: ["Choose an omen", "One rule for this whole run. It gives something and takes something"],
-  art: ["Learn an art", "It is yours until the run ends"],
+  omen: ["Choose an omen", "It changes the rules for this whole run, for better and for worse"],
+  art: ["Learn an art", "You keep it until the run ends"],
   first: ["Choose your first gift", ""],
-  relics: ["Choose a relic", "It stays until the run ends"],
-  boss: ["Choose a relic", "The boss leaves one behind"],
-  improve: ["Improve a gift", ""],
+  relics: ["Choose a relic", "You keep it until the run ends"],
+  boss: ["Choose a relic", "The boss dropped these"],
+  improve: ["Upgrade a gift", ""],
   rest: ["Fire", "Choose one"],
-  shop: ["Merchant", "Buy what you like"],
+  shop: ["Merchant", "Buy as much as you like"],
   nerve: ["Nerve", ""],
-  song: ["The heart lies open", "What do you do?"],
+  song: ["You've reached the heart", "What do you do?"],
 };
 
 let shown = "";
@@ -100,13 +100,13 @@ function describe(c, hud) {
       const old = c.replaces && hud.gifts.find((x) => x.id === c.replaces);
       return {
         sign: g.spirit, tint: spirit(g.spirit).color, rarity: c.rarity, name: g.name, text: rich(g.text, c.value),
-        tags: [family(g), placeName(g.place), c.level ? `improved ${plural(c.level, "time")}` : ""],
+        tags: [family(g), placeName(g.place), c.level ? `upgraded ${plural(c.level, "time")}` : ""],
         note: c.replaces ? ["Instead of ", h("i", null, gift(c.replaces).name), old ? ": " : "", old ? rich(gift(c.replaces).text, old.value) : ""] : null,
       };
     }
     case "improve": {
       const g = gift(c.gift);
-      return { sign: g.spirit, tint: spirit(g.spirit).color, rarity: c.rarity, name: g.name, text: rich(g.text, c.value, c.now), tags: ["Improve", family(g), placeName(g.place)] };
+      return { sign: g.spirit, tint: spirit(g.spirit).color, rarity: c.rarity, name: g.name, text: rich(g.text, c.value, c.now), tags: ["Upgrade", family(g), placeName(g.place)] };
     }
     case "relic":
       return { sign: "relic", name: relic(c.relic).name, text: relic(c.relic).text, label: now.kind === "shop" ? "Relic" : "" };
@@ -117,21 +117,21 @@ function describe(c, hud) {
     case "heal":
       return { sign: "heart", name: "Heal", text: rich("Heal {}% of your health", c.amount) };
     case "life":
-      return { sign: "heart", name: "More health", text: rich("{} more health for this run", c.amount) };
+      return { sign: "heart", name: "Extra health", text: rich("+{} health for this run", c.amount) };
     case "marrow":
       return { sign: "marrow", name: "Marrow", text: rich("{} marrow", c.amount) };
     case "calm":
-      return { sign: "calm", name: "Calm the Titan", text: rich("Empties the Titan's heart by {}%", c.amount / 10) };
+      return { sign: "calm", name: "Calm the Titan", text: rich("Calms the Titan by {}%", c.amount / 10) };
     case "nerve":
-      return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Fills the Titan's heart by ${cat.nerve}%`, c.amount) };
+      return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Wakes the Titan by ${cat.nerve}%`, c.amount) };
     case "choice": {
       const x = cat.events[now.event].choices[c.choice];
       return { sign: "event", name: x.name, text: app.song ? x.known : x.text, plain: true };
     }
     case "stop":
-      return { sign: "heart", name: "Stop the heart", text: "The village sent you to do this" };
+      return { sign: "heart", name: "Stop the heart", text: "It's what the village asked you to do" };
     case "sing":
-      return { sign: "Hush", tint: spirit("Hush").color, name: "Sing", text: "You know the whole song" };
+      return { sign: "Hush", tint: spirit("Hush").color, name: "Sing", text: "Sing her the whole song" };
   }
   return { sign: "event", name: "", text: "" };
 }
@@ -188,7 +188,7 @@ export function drawOffer(hud, thumb) {
   const from = o.kind === "spirit" ? spirit(o.spirit) : null;
   const [title, small] = event ? [event.name, event.text] : from ? [`${from.name}'s gifts`, from.about] : TITLES[o.kind];
   teaches ||= !keep.knows("gift") && o.cards.some((c) => c.t === "gift") && o.kind !== "shop";
-  const about = teaches ? "A gift changes how your hero fights. It is yours until the run ends" : o.kind === "first" ? "It is yours until the run ends" : small;
+  const about = teaches ? "A gift changes how your hero fights. You keep it until the run ends" : o.kind === "first" ? "You keep it until the run ends" : small;
   const scroll = same ? box.querySelector("ul").scrollTop : 0;
   box.className = `${o.station ? "station" : "reward"} ${o.kind}${same ? " same" : ""} many${Math.min(o.cards.length, 6)}`;
   box.style.setProperty("--tint", from?.color ?? "");
@@ -198,14 +198,14 @@ export function drawOffer(hud, thumb) {
     h("header", null,
       from || event ? icon(from ? from.id : "event") : null,
       h("div", null, h("h2", { id: "offer-title" }, title), about ? h("p", null, stop(about)) : null,
-        waits ? h("p.waits", { role: "status" }, "Someone is waiting for you. After 45 seconds the first card is taken for you.") : null),
+        waits ? h("p.waits", { role: "status" }, "Your friends are waiting. After 45 seconds you get the first card.") : null),
       h("span.purse", { ariaLabel: `${hud.marrow} marrow`, role: "img" }, icon("marrow"), String(hud.marrow))),
-    h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Everything is sold.")),
+    h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Sold out.")),
     o.leave || o.reroll || o.station
       ? h("footer", null,
           o.leave ? chooser(LEAVE, "quiet", null, `Turn down, +${turnDown(hud.relics)}`, icon("marrow"), h("span.off", null, "marrow")) : null,
           o.reroll ? chooser(REROLL, "quiet", null, icon("other"), `Others (${hud.rerolls} left)`) : null,
-          o.station ? h("p.soft", null, "Walk away to leave it") : null)
+          o.station ? h("p.soft", null, "Walk away to skip this") : null)
       : null,
   );
   box.hidden = false;

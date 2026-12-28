@@ -1,22 +1,26 @@
-// Scenes: the game draws the pictures, the page tells what they show. The opening plays when the game is first opened.
+// Scenes: the game draws the pictures, the page tells what they show. The opening plays when the game is first opened,
+// and a memory in a quiet moment of the run that found it.
 import { $, h } from "./util.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
 import { app, order } from "./app.js";
+import { cat, hero } from "./text.js";
+import { myPick } from "./menu.js";
 
-/** The captions, one for each picture. `beats` is how loud the Titan's heart is in each, `pace` the time between two beats. */
+/** The captions, one for each picture. `{name}` is the hero in it. `beats` is how loud the Titan's heart is in each, `pace` the time between two beats. */
 export const TALES = {
   opening: {
     last: "Climb down",
     music: 0,
     pace: 1300,
-    beats: [0, 0, 0.45, 0.6, 0.75],
+    beats: [0, 0, 0.45, 0.6, 0, 0.75],
     lines: [
-      "This is the Hill. The village has stood in its shade for as long as anyone remembers.",
-      "This winter the ground began to shake. Roofs fell in, and nobody knew why.",
-      "A well-digger dug deeper than anyone before and hit something hard. It cracked, and under it something was beating.",
-      "The Hill is a Titan, and the hard layer is its shell. It lay down here long ago, and now it is waking up.",
-      "If it gets up, the village is gone. So you climb down the well, to find its heart and stop it.",
+      "This is the Hill. There's been a village next to it for as long as anyone can remember.",
+      "This winter the ground started shaking. Roofs fell in, and nobody knew why.",
+      "Then a well-digger dug deeper than ever before and hit something hard. It cracked, and there was a heartbeat coming from underneath.",
+      "The Hill is a Titan, and it's waking up.",
+      "If it stands up, the village is gone. Someone has to go down there and stop it, and {name} said yes.",
+      "Climb down the well, find the Titan's heart and stop it.",
     ],
   },
   stopped: {
@@ -25,10 +29,10 @@ export const TALES = {
     pace: 0,
     beats: [],
     lines: [
-      "The ground lies still, and no more roofs fall in the village.",
-      "The climbers go home over the shell before evening. People stand in their doorways and count them.",
-      "In spring the birds nest in the crack again.",
-      "It is only a hill now. The village called it the Hill all along.",
+      "The shaking has stopped. No more roofs fall in.",
+      "You and the other climbers walk home before dark. Everyone's out on their doorsteps to count you in.",
+      "In spring the birds come back and nest in the crack in the shell.",
+      "Now it really is just a hill.",
     ],
   },
   sang: {
@@ -37,13 +41,14 @@ export const TALES = {
     pace: 1900,
     beats: [0.6, 0.35],
     lines: [
-      "You sing the song from the first line, past the place where it broke off, to the end.",
-      "The heart slows down. The dream of the sea is over, and Old Mother sleeps.",
-      "In the night she gets up without waking. She lifts each foot over each roof.",
-      "In the morning there is a valley where the Hill was, and her footprints lead north, after the others.",
+      "You sing the song from the beginning. This time it doesn't stop halfway through.",
+      "Her heart slows down. The bad dream is over, and Old Mother is fast asleep.",
+      "That night she gets up without waking, and steps carefully over every roof.",
+      "In the morning the Hill is gone. Her footprints lead north, the way the other Titans went.",
       "Hush is still singing.",
     ],
   },
+  memory: { last: "Back to the run", music: 1, pace: 0, beats: [] },
 };
 
 const FADE = 280;
@@ -51,7 +56,7 @@ const FADE = 280;
 const GUARD = 350;
 const reading = (text) => 2000 + 350 * text.split(" ").length;
 
-/** The scene that is on: { tale, shot, since, timer, beat, end }. */
+/** The scene that is on: { tale, from, lines, shot, since, timer, beat, end }. `from` is the number of its first picture. */
 let on = null;
 export const taleMusic = () => TALES[on?.tale]?.music ?? 0;
 
@@ -82,25 +87,27 @@ function finish() {
 
 function wait() {
   clearTimeout(on.timer);
-  const { lines } = TALES[on.tale];
+  const { lines } = on;
   if (on.shot < lines.length - 1 && !document.hidden) on.timer = setTimeout(() => turn(on.shot + 1), reading(lines[on.shot]));
 }
 
 function turn(shot) {
   const t = TALES[on.tale];
-  if (shot >= t.lines.length) return finish();
+  const { lines, from } = on;
+  if (shot >= lines.length) return finish();
   clear();
   on.shot = shot;
   on.since = performance.now();
   $("fade").classList.add("on");
   $("tale").classList.add("turning");
   on.fading = setTimeout(() => {
-    order({ t: "tale", tale: on.tale, shot });
-    $("tale-text").textContent = t.lines[shot];
-    $("tale-next").textContent = shot === t.lines.length - 1 ? on.last : "Next";
-    $("tale-next").classList.toggle("last", shot === t.lines.length - 1);
+    order({ t: "tale", tale: on.tale, shot: from + shot });
+    $("tale-name").textContent = on.tale === "memory" ? `Memory ${from + shot + 1} of ${cat.memories.length}: ${cat.memories[from + shot].name}` : "";
+    $("tale-text").textContent = lines[shot];
+    $("tale-next").textContent = shot === lines.length - 1 ? on.last : "Next";
+    $("tale-next").classList.toggle("last", shot === lines.length - 1);
     [...$("tale-dots").children].forEach((e, i) => (e.className = i < shot ? "done" : i === shot ? "here" : ""));
-    $("tale-dots").ariaLabel = `Picture ${shot + 1} of ${t.lines.length}`;
+    $("tale-dots").ariaLabel = `Picture ${shot + 1} of ${lines.length}`;
     $("fade").classList.remove("on");
     $("tale").classList.remove("turning");
     const loud = t.beats[shot];
@@ -114,14 +121,19 @@ function turn(shot) {
 
 const next = () => on && performance.now() - on.since > FADE + GUARD && turn(on.shot + 1);
 
-/** Shows a scene. Gives true when it was seen or skipped, and false when another screen came in between. */
-export function playTale(tale, last = TALES[tale].last) {
+/**
+ * Shows a scene. Gives true when it was seen or skipped, and false when another screen came in between. Of the memories it
+ * shows `count`, beginning with number `from`.
+ */
+export function playTale(tale, last = TALES[tale].last, from = 0, count = 1) {
   dropTale();
   return new Promise((end) => {
     app.show("tale");
-    on = { tale, last, end, shot: 0 };
-    $("tale-text").textContent = "";
-    $("tale-dots").replaceChildren(...TALES[tale].lines.map(() => h("i")));
+    const lines = tale === "memory" ? cat.memories.slice(from, from + count).map((m) => m.text) : TALES[tale].lines.map((x) => x.replace("{name}", hero(myPick().kind).name));
+    on = { tale, last, end, from, lines, shot: 0 };
+    $("tale-name").textContent = $("tale-text").textContent = "";
+    $("tale-skip").hidden = lines.length < 2;
+    $("tale-dots").replaceChildren(...(lines.length > 1 ? lines : []).map(() => h("i")));
     turn(0);
     $("tale-next").focus({ preventScroll: true });
   });
@@ -135,12 +147,14 @@ export async function opening(last) {
   return true;
 }
 
-/** Shows a scene again, from the menu. */
-export async function watch(tale) {
+/** Shows a scene again, from the menu, and memories from the book. */
+export async function watch(tale, from, count) {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
-  if (!(await playTale(tale, "Back to the menu"))) return;
+  const memory = tale === "memory";
+  if (!(await playTale(tale, memory ? "Back to the book" : "Back to the menu", from, count))) return;
   if (tale === "opening") keep.learn("opening");
   app.menu();
+  if (memory) app.book("Memories");
 }
 
 export function setupTale() {

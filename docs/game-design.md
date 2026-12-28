@@ -114,13 +114,21 @@ spirit. Each pair of spirits has a bond, 28 in all, which asks for two gifts of 
 ## Relics, events, memories
 
 60 relics with one effect each, from elites, bosses, events and the merchant. 32 events ask a question with
-a price, and some come back later in the run to what was answered. Memories are short pieces of what
-happened to the Titan; all of them together open the second ending.
+a price, and some come back later in the run to what was answered. There are 24 memories,
+each a short scene of what happened to the Titan. The first relic of a run brings one, the bosses of the first three worlds
+each leave one, and some events have one. Alone, the run waits while the scene plays. With friends it shows as a text. The
+Book plays them again. All of them together open the second ending.
 
 ## Between runs
 
 Echoes are earned by going deep. They buy heroes, forms and talents. A win opens the next depth, up to 20, each with one more
 rule against you. Feats are single things to do once. The daily run gives everyone the same Titan, heroes, depth and omen.
+
+## Words
+
+Texts sound like a person explaining the game to a friend: short, with contractions, and with the words players know (deal
+damage, kill, cooldown, upgrade, unlock). They say "you", and say exactly what happens. `tests/page.cjs` looks for stiff
+wording.
 
 ## Rules for the rules
 

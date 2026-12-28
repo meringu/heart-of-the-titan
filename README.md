@@ -28,7 +28,7 @@ with bots or with friends.
 | `sim/src/bot.rs` | Bots. They are part of the rules, so every phone works out the same moves |
 | `sim/src/net.rs` | Keeps phones in step. One leads and numbers everyone's inputs; all play the same frames |
 | `src/world.rs`, `creatures.rs`, `beasts.rs`, `props.rs`, `shapes.rs` | Every model, made in code from flat triangles. There are no art files |
-| `src/story.rs` | The scenes: the opening, which plays on the first visit, and the two endings |
+| `src/story.rs` | The opening, which plays on the first visit, and the two endings. `story/memories.rs` has one scene for each memory |
 | `src/moving.rs` | Writes everything that moves into buffers that stay, because phones stutter when buffers come and go |
 | `src/look/` | Shaders: light for each world, veins that pulse with the heartbeat, warnings on the ground |
 | `src/game.rs`, `sparks.rs` | Turns the state of a run into animation, particles and sounds |
