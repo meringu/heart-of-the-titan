@@ -9,6 +9,7 @@ use crate::{
     props::{Orb, Props},
     shapes::{Paint, *},
     sparks::*,
+    story::{Story, Tale},
     world::{self, place},
 };
 use bevy::{math::Affine3A, prelude::*};
@@ -81,6 +82,11 @@ pub enum Order {
     Pause {
         on: bool,
     },
+    /// Shows one shot of a scene until the next order that begins something else.
+    Tale {
+        tale: String,
+        shot: usize,
+    },
 }
 
 /// How someone's picture moves on from frame to frame.
@@ -149,6 +155,9 @@ pub struct Game {
     /// What this phone saved of the run it is about to come back to.
     pub saved: Vec<u8>,
     menu_hero: (Kind, u8, u8),
+    /// The scene that is on, its shot, and when the shot began.
+    tale: Option<(Tale, usize, f32)>,
+    story: Option<Box<Story>>,
     menu_turn: f32,
     menu_cast: f32,
     acts: [Act; SEATS],
@@ -205,6 +214,8 @@ impl Default for Game {
             session: None,
             saved: vec![],
             menu_hero: (Kind::Ember, 0, 0),
+            tale: None,
+            story: None,
             menu_turn: 0.0,
             menu_cast: 0.0,
             acts: [Act::default(); SEATS],
@@ -333,7 +344,19 @@ fn len(v: i32) -> f32 {
 impl Game {
     pub fn order(&mut self, order: Order, now: u64) {
         match order {
+            Order::Tale { tale, shot } => {
+                let tale = match tale.as_str() {
+                    "stopped" => Tale::Stopped,
+                    "sang" => Tale::Sang,
+                    _ => Tale::Opening,
+                };
+                if self.tale.is_none_or(|(old, at, _)| (old, at) != (tale, shot)) {
+                    self.tale = Some((tale, shot, self.time));
+                    self.sparks = Sparks::default();
+                }
+            }
             Order::Menu { hero, form, skin } => {
+                self.end_tale();
                 if self.menu_hero != (hero, form, skin) || self.session.is_some() {
                     self.menu_cast = 1.0;
                     self.menu_turn = 2.2;
@@ -344,6 +367,7 @@ impl Game {
                 }
             }
             Order::Play { setup, me, people, leader, back } => {
+                self.end_tale();
                 self.reset();
                 self.session = Some(if back {
                     Session::back(setup, me, people, &std::mem::take(&mut self.saved), now)
@@ -383,6 +407,58 @@ impl Game {
             self.session = session;
         }
         good
+    }
+
+    fn end_tale(&mut self) {
+        if self.tale.take().is_some() {
+            self.sparks = Sparks::default();
+            self.built = None;
+        }
+    }
+
+    /// One moment of a scene. A run that is over goes on in the background, so friends still hear from this phone.
+    fn tell(&mut self, (tale, shot, since): (Tale, usize, f32), now: u64, dt: f32) {
+        if self.built != Some((u64::MAX, 0)) {
+            self.built = Some((u64::MAX, 0));
+            self.place = Some(default());
+        }
+        if let Some(session) = &mut self.session {
+            session.update(now);
+            session.take_events();
+        }
+        // Whoever finished the run is in its last scene.
+        let run = self.session.as_ref().and_then(|s| s.sim().setup.picks[s.me as usize]);
+        let hero = run.map_or(self.menu_hero, |p| (p.kind, p.form, p.skin));
+        self.time += dt;
+        self.sparks.step(dt);
+        // The sparks face where the camera was a frame ago, or on the first frame where it is about to be.
+        let story = self.story.get_or_insert_with(|| Box::new(Story::new()));
+        let t = self.time - since;
+        for first in [true, false] {
+            if first && t > dt {
+                continue;
+            }
+            self.stage.corners.clear();
+            let view = story.draw(&mut self.stage, &mut self.sparks, &mut self.dice, &self.models, &self.props, hero, tale, shot, t, self.aspect);
+            let shake = if self.calm { 0.0 } else { view.shake * 0.1 };
+            let jolt = vec3((self.time * 61.0).sin(), (self.time * 53.0).cos(), 0.0) * shake;
+            self.mood = view.mood;
+            self.want = view.mood;
+            for (n, lamp) in view.lamps.iter().take(self.lamps.len()).enumerate() {
+                self.lamps[n] = *lamp;
+            }
+            let (eye, at) = (view.eye + jolt, view.at);
+            let ahead = (at - eye).normalize();
+            self.eye = (eye, at);
+            self.sparks.eye = eye;
+            self.sparks.right = ahead.cross(Vec3::Y).normalize();
+            self.sparks.up = self.sparks.right.cross(ahead);
+            if first {
+                self.sparks.forget();
+            }
+        }
+        self.sparks.draw_motes();
+        self.snap = true;
     }
 
     fn reset(&mut self) {
@@ -427,6 +503,9 @@ impl Game {
         self.stage.corners.clear();
         self.lamps = [(Vec3::ZERO, 0.0, [0.0; 4]); 12];
         self.lit = 0;
+        if let Some(tale) = self.tale {
+            return self.tell(tale, now, dt);
+        }
         let Some(mut session) = self.session.take() else {
             self.time += dt;
             self.sparks.step(dt);
@@ -1729,6 +1808,9 @@ impl Game {
             }
             self.lamp(at + Vec3::Y * 1.2, 3.8, light(paint, 1.0 * k));
         }
+        if r.entrance {
+            self.props.rope(&mut self.stage, stand(place(s.room.start) + vec3(-2.3, 0.0, 0.3), 0.4, 1.0), time);
+        }
         for station in &r.stations {
             let at = place(station.at);
             let used = station.offers[me].is_none();
@@ -1759,8 +1841,21 @@ impl Game {
                     self.props.nerve(&mut self.stage, root, time, beat);
                     self.lamp(at + Vec3::Y * 0.8, 3.5, light(rgb(0xffb0e0), 0.6 + beat));
                 }
-                Place::Omen | Place::Gift => {
+                Place::Omen => {
+                    self.props.omen(&mut self.stage, root, time);
                     self.lamp(at + Vec3::Y * 1.4, 5.0, light(rgb(0xc8b8ff), if used { 0.3 } else { 1.1 }));
+                }
+                Place::Gift => {
+                    // The spirit of the first card waits for whoever hasn't chosen yet.
+                    let offer = station.offers.iter().skip(me).chain(&station.offers).flatten().next();
+                    let Some(spirit) = offer.and_then(|o| o.cards.iter().find_map(|c| match c.0 {
+                        Card::Gift(g, _) => Some(g.gift.info().spirit),
+                        _ => None,
+                    })) else {
+                        continue;
+                    };
+                    self.props.spirit(&mut self.stage, root, time, spirit as u8);
+                    self.lamp(at + Vec3::Y * 1.4, 5.0, light(rgb(SPIRIT_COLORS[spirit as usize]), 1.1));
                 }
             }
             if !used && matches!(r.phase, Phase::Begin | Phase::Clear) {

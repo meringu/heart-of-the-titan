@@ -175,7 +175,7 @@ impl Clay {
     }
 
     pub fn mesh(&self) -> Mesh {
-        mesh_of(&self.corners, 0)
+        mesh_of(&self.corners, 3)
     }
 }
 

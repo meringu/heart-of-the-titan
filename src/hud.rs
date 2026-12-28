@@ -54,6 +54,8 @@ pub struct Hud {
     pub sounds: Vec<(String, f32)>,
     /// Damage numbers and the like, seen once each.
     pub numbers: Vec<Number>,
+    /// At the foot of the rope, before the first room.
+    pub entrance: bool,
     pub waiting: bool,
     pub lost: bool,
     pub paused: bool,
@@ -511,6 +513,7 @@ impl Game {
                 feats: feats::feats(s, me),
                 met: self.met.iter().copied().collect(),
             },
+            entrance: r.entrance,
             waiting: session.waiting(),
             lost: session.lost(),
             paused: session.paused,

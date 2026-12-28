@@ -9,6 +9,7 @@ mod hud;
 mod props;
 mod shapes;
 mod sparks;
+mod story;
 mod world;
 
 use bevy::{

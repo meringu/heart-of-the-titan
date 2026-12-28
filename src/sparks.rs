@@ -134,11 +134,16 @@ impl Sparks {
         }
     }
 
-    pub fn step(&mut self, dt: f32) {
+    /// Takes back what was drawn in this frame.
+    pub fn forget(&mut self) {
         self.at.clear();
         self.paint.clear();
         self.uv.clear();
         self.code.clear();
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        self.forget();
         for m in &mut self.motes {
             m.age += dt;
             m.vel.y -= m.fall * dt;
