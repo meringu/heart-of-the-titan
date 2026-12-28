@@ -1,0 +1,347 @@
+//! Rooms: round chambers grown into each other, with pillars in them, and the grid creatures find their way on.
+
+use crate::math::*;
+
+/// A chamber or a pillar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Disc {
+    pub at: V,
+    pub r: i32,
+}
+
+const fn d(x: i32, y: i32, r: i32) -> Disc {
+    Disc { at: v(x, y), r }
+}
+
+/// The grid covers `-HALF..HALF` both ways, in cells of `CELL`.
+pub const CELL: i32 = 600;
+pub const HALF: i32 = 16_800;
+pub const SIDE: usize = (2 * HALF / CELL) as usize;
+const FAR: u16 = u16::MAX;
+
+#[derive(Clone, Debug, Default)]
+pub struct Room {
+    /// The ground is everything inside any of these.
+    pub chambers: Vec<Disc>,
+    pub pillars: Vec<Disc>,
+    pub start: V,
+    /// Where doors open, left to right.
+    pub doors: Vec<V>,
+    /// Open spots for a merchant, a nerve or a reward.
+    pub spots: Vec<V>,
+    walkable: Vec<bool>,
+    /// Steps to each hero, by cell.
+    paths: [Vec<u16>; 3],
+    path_from: [usize; 3],
+}
+
+fn cell(p: V) -> usize {
+    let c = |n: i32| ((n + HALF) / CELL).clamp(0, SIDE as i32 - 1) as usize;
+    c(p.y) * SIDE + c(p.x)
+}
+
+fn middle(n: usize) -> V {
+    v((n % SIDE) as i32 * CELL - HALF + CELL / 2, (n / SIDE) as i32 * CELL - HALF + CELL / 2)
+}
+
+pub fn push_out(p: V, centre: V, distance: i32) -> V {
+    let away = p - centre;
+    if away.len2() >= distance as i64 * distance as i64 {
+        return p;
+    }
+    let away = if away == V::ZERO { v(1, 0) } else { away };
+    centre + away.with_len(distance)
+}
+
+impl Room {
+    pub fn inside(&self, p: V, radius: i32) -> bool {
+        self.chambers.iter().any(|c| p.within(c.at, c.r - radius))
+            && self.pillars.iter().all(|c| !p.within(c.at, c.r + radius))
+    }
+
+    /// Moves a circle out of pillars and walls.
+    pub fn keep(&self, mut p: V, radius: i32) -> V {
+        for _ in 0..2 {
+            for c in &self.pillars {
+                p = push_out(p, c.at, c.r + radius);
+            }
+            if !self.chambers.iter().any(|c| p.within(c.at, c.r - radius))
+                && let Some(c) = self.chambers.iter().min_by_key(|c| p.dist(c.at) - c.r)
+            {
+                p = c.at + (p - c.at).with_len(c.r - radius - 10);
+            }
+        }
+        p
+    }
+
+    /// Whether something small can fly from `a` to `b`.
+    pub fn sees(&self, a: V, b: V) -> bool {
+        self.passes(a, b, 0)
+    }
+
+    /// Whether something with this radius can go straight from `a` to `b`.
+    pub fn passes(&self, a: V, b: V, radius: i32) -> bool {
+        let n = (a.dist(b) / 400).max(1);
+        (1..n).all(|i| self.inside(a + (b - a).scale(i, n), radius))
+    }
+
+    /// The nearest cell someone can stand on.
+    pub fn open_near(&self, p: V) -> V {
+        if self.walkable[cell(p)] {
+            return p;
+        }
+        (0..SIDE * SIDE).filter(|n| self.walkable[*n]).map(middle).min_by_key(|m| (*m - p).len2()).unwrap_or(V::ZERO)
+    }
+
+    /// Any spot at least `away` from each of `from`, or as far as chance finds.
+    pub fn anywhere(&self, rng: &mut Rng, from: &[V], away: i32) -> V {
+        let mut best = (i32::MIN, self.start);
+        for _ in 0..12 {
+            let c = self.chambers[rng.below(self.chambers.len() as u32) as usize];
+            let p = c.at + v(rng.range(-c.r, c.r), rng.range(-c.r, c.r));
+            if !self.inside(p, 800) || !self.reachable(p) {
+                continue;
+            }
+            let near = from.iter().map(|f| f.dist(p)).min().unwrap_or(away);
+            if near >= away {
+                return p;
+            }
+            if near > best.0 {
+                best = (near, p);
+            }
+        }
+        best.1
+    }
+
+    fn reachable(&self, p: V) -> bool {
+        self.walkable[cell(p)]
+    }
+
+    /// Works out the way to hero `i` again if they moved to another cell.
+    pub fn find_paths(&mut self, i: usize, to: V) {
+        let from = cell(self.open_near(to));
+        if self.path_from[i] == from && !self.paths[i].is_empty() {
+            return;
+        }
+        self.path_from[i] = from;
+        let mut field = std::mem::take(&mut self.paths[i]);
+        flood(&self.walkable, from, &mut field);
+        self.paths[i] = field;
+    }
+
+    /// The direction to walk in from `p` to get to hero `i`, around walls.
+    pub fn way(&self, i: usize, p: V) -> V {
+        let field = &self.paths[i];
+        if field.is_empty() {
+            return V::ZERO;
+        }
+        let here = cell(p);
+        if !self.walkable[here] {
+            // Squeezed into a corner: out of it first.
+            return self.open_near(p) - p;
+        }
+        let mut best = (field[here], V::ZERO);
+        for (n, _) in around(here).filter(|(n, _)| open_way(&self.walkable, here, *n)) {
+            if field[n] < best.0 {
+                best = (field[n], middle(n) - p);
+            }
+        }
+        best.1
+    }
+}
+
+fn around(n: usize) -> impl Iterator<Item = (usize, u16)> {
+    let (x, y) = ((n % SIDE) as i32, (n / SIDE) as i32);
+    const ALL: [(i32, i32, u16); 8] =
+        [(1, 0, 5), (-1, 0, 5), (0, 1, 5), (0, -1, 5), (1, 1, 7), (1, -1, 7), (-1, 1, 7), (-1, -1, 7)];
+    ALL.into_iter().filter_map(move |(dx, dy, cost)| {
+        let (x, y) = (x + dx, y + dy);
+        let ok = x >= 0 && y >= 0 && x < SIDE as i32 && y < SIDE as i32;
+        ok.then(|| (y as usize * SIDE + x as usize, cost))
+    })
+}
+
+/// A step to a neighbour doesn't cut across a corner.
+fn open_way(walkable: &[bool], a: usize, b: usize) -> bool {
+    let (x, y) = (b % SIDE, a / SIDE);
+    let (u, w) = (a % SIDE, b / SIDE);
+    (x == u || y == w) || (walkable[y * SIDE + x] && walkable[w * SIDE + u])
+}
+
+/// Fills `field` with the distance to `from`: a queue that visits cells again when it finds a shorter way.
+fn flood(walkable: &[bool], from: usize, field: &mut Vec<u16>) {
+    field.clear();
+    field.resize(SIDE * SIDE, FAR);
+    field[from] = 0;
+    let mut queue = std::collections::VecDeque::from([from]);
+    while let Some(n) = queue.pop_front() {
+        let here = field[n];
+        for (m, cost) in around(n) {
+            if walkable[m] && here + cost < field[m] && open_way(walkable, n, m) {
+                field[m] = here + cost;
+                queue.push_back(m);
+            }
+        }
+    }
+}
+
+/// The plans rooms are made from. Chance mirrors them, moves their parts and adds pillars.
+fn plan(n: u32) -> (Vec<Disc>, Vec<Disc>) {
+    match n {
+        // One wide chamber.
+        0 => (vec![d(0, 0, 9_000)], vec![]),
+        // Two chambers with a waist.
+        1 => (vec![d(0, -5_500, 6_800), d(0, 5_500, 6_800)], vec![]),
+        // A ring around a great pillar.
+        2 => (vec![d(0, 0, 9_800)], vec![d(0, 0, 3_000)]),
+        // A bend to the side.
+        3 => (vec![d(-2_500, -6_500, 5_800), d(3_000, 0, 5_600), d(-2_000, 6_500, 6_000)], vec![]),
+        // A cross.
+        4 => (vec![d(0, 0, 5_400), d(-6_000, 0, 4_400), d(6_000, 0, 4_400), d(0, -6_500, 5_000), d(0, 6_500, 5_000)], vec![]),
+        // A long gallery with pillars down the middle.
+        5 => (vec![d(0, -8_000, 6_000), d(0, -2_500, 6_300), d(0, 3_000, 6_300), d(0, 8_000, 6_000)], vec![d(0, -4_500, 1_300), d(0, 1_500, 1_300)]),
+        // Three chambers around a middle.
+        6 => (vec![d(0, 1_000, 5_000), d(0, -6_800, 5_200), d(-5_800, 5_200, 4_900), d(5_800, 5_200, 4_900)], vec![]),
+        // A moon.
+        7 => (vec![d(-1_000, -7_500, 5_000), d(-4_200, -2_500, 5_000), d(-4_200, 3_000, 5_000), d(-500, 7_500, 5_200), d(2_500, 0, 4_600)], vec![d(1_800, 300, 2_100)]),
+        // Two lanes that meet at both ends.
+        8 => (vec![d(0, -8_200, 5_000), d(-4_600, -2_800, 4_300), d(4_600, -2_800, 4_300), d(-4_600, 3_000, 4_300), d(4_600, 3_000, 4_300), d(0, 8_200, 5_000)], vec![]),
+        // A wide hall with four pillars.
+        9 => (vec![d(-3_000, 0, 8_000), d(3_000, 0, 8_000), d(0, -4_000, 7_000), d(0, 4_000, 7_000)], vec![d(-4_000, -3_500, 1_200), d(4_000, -3_500, 1_200), d(-4_000, 3_500, 1_200), d(4_000, 3_500, 1_200)]),
+        // A flask: narrow below, wide above.
+        10 => (vec![d(0, -9_000, 4_400), d(0, -4_500, 4_400), d(0, 3_000, 8_200)], vec![d(0, 3_600, 1_500)]),
+        // Steps.
+        _ => (vec![d(-4_800, -7_500, 5_200), d(-1_600, -2_500, 5_200), d(1_600, 2_500, 5_200), d(4_800, 7_500, 5_200)], vec![]),
+    }
+}
+pub const PLANS: u32 = 12;
+
+/// A fight room.
+pub fn fight(rng: &mut Rng) -> Room {
+    let which = rng.below(PLANS);
+    let (chambers, pillars) = plan(which);
+    let flip = if rng.below(2) == 0 { 1 } else { -1 };
+    let mut room = Room::default();
+    for c in &chambers {
+        let at = v(c.at.x * flip, c.at.y) + v(rng.range(-500, 500), rng.range(-400, 400));
+        room.chambers.push(Disc { at, r: c.r + rng.range(-200, 500) });
+    }
+    for c in &pillars {
+        room.pillars.push(Disc { at: v(c.at.x * flip, c.at.y), r: c.r + rng.range(-200, 200) });
+    }
+    finish(&mut room);
+    // More pillars, only where the room stays in one piece with space to pass.
+    let more = if pillars.is_empty() { 3 + rng.below(4) } else { rng.below(3) };
+    for _ in 0..more * 3 {
+        if room.pillars.len() as u32 >= more + pillars.len() as u32 {
+            break;
+        }
+        let r = rng.range(650, 1_500);
+        let c = room.chambers[rng.below(room.chambers.len() as u32) as usize];
+        let at = c.at + v(rng.range(-c.r, c.r), rng.range(-c.r, c.r));
+        let clear = room.inside(at, 0)
+            && room.pillars.iter().all(|o| at.dist(o.at) > o.r + r + 2_000)
+            && !at.within(room.start, r + 2_600)
+            && room.doors.iter().all(|p| !at.within(*p, r + 2_600));
+        if clear {
+            let mut with = room.clone();
+            with.pillars.push(Disc { at, r });
+            finish(&mut with);
+            if with.whole() {
+                room = with;
+            }
+        }
+    }
+    room.spots.clear();
+    find_spots(&mut room, rng);
+    room
+}
+
+/// A boss's hall: wide and open.
+pub fn hall(pillars: &[Disc]) -> Room {
+    let chambers = vec![d(0, 0, 10_800), d(0, -4_500, 8_000), d(0, 4_500, 8_000)];
+    let mut room = Room { chambers, pillars: pillars.to_vec(), ..Default::default() };
+    finish(&mut room);
+    room.spots = vec![v(0, 0), v(-3_500, -2_000), v(3_500, -2_000)];
+    room
+}
+
+/// A quiet place without creatures.
+pub fn nook(rng: &mut Rng) -> Room {
+    let chambers = vec![
+        d(0, -4_200, 5_000 + rng.range(-300, 300)),
+        d(rng.range(-900, 900), 0, 6_000),
+        d(0, 4_200, 5_000 + rng.range(-300, 300)),
+    ];
+    let mut room = Room { chambers, ..Default::default() };
+    finish(&mut room);
+    room.spots = vec![v(0, 600), v(-3_200, 0), v(3_200, 0)];
+    room
+}
+
+fn find_spots(room: &mut Room, rng: &mut Rng) {
+    for _ in 0..40 {
+        if room.spots.len() >= 4 {
+            return;
+        }
+        let from: Vec<V> = room.spots.iter().chain(&room.doors).copied().chain([room.start]).collect();
+        let p = room.anywhere(rng, &from, 3_500);
+        if room.inside(p, 1_100) && from.iter().all(|f| f.dist(p) > 2_200) {
+            room.spots.push(p);
+        }
+    }
+    if room.spots.is_empty() {
+        room.spots.push(room.open_near(v(0, 0)));
+    }
+}
+
+fn finish(room: &mut Room) {
+    room.walkable = (0..SIDE * SIDE).map(|n| room.inside(middle(n), 520)).collect();
+    // Come in at the bottom, leave at the top.
+    let low = room.chambers.iter().copied().min_by_key(|c| c.at.y - c.r).unwrap();
+    let high = room.chambers.iter().copied().max_by_key(|c| c.at.y + c.r).unwrap();
+    room.start = room.open_near(low.at + v(0, -low.r + 1_700));
+    let k = high.r as i64;
+    room.doors = [-52, 0, 52, -84, 84]
+        .map(|a: i64| {
+            // Around the top of the highest chamber: a hundredth of its radius across.
+            let up = (10_000 - a * a).isqrt();
+            high.at + v((k * a / 100) as i32, (k * up / 100) as i32)
+        })
+        .map(|p| high.at + (p - high.at).with_len(high.r - 900))
+        .to_vec();
+    room.paths = Default::default();
+    room.path_from = [usize::MAX; 3];
+}
+
+impl Room {
+    /// Whether every walkable cell can be reached from the start.
+    pub fn whole(&self) -> bool {
+        let mut field = vec![];
+        flood(&self.walkable, cell(self.start), &mut field);
+        self.walkable[cell(self.start)]
+            && self.walkable.iter().zip(&field).all(|(w, f)| !w || *f != FAR)
+            && self.doors[..3].iter().all(|d| self.inside(*d, 450))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rooms_are_whole() {
+        let mut rng = Rng::new(1);
+        for n in 0..3_000 {
+            let r = fight(&mut rng);
+            assert!(r.whole(), "room {n}");
+            assert!(!r.spots.is_empty() && r.spots.iter().all(|s| r.inside(*s, 450)), "room {n}");
+            assert!(r.start.dist(r.doors[1]) > 9_000, "room {n}");
+            assert!(r.chambers.iter().all(|c| c.at.x.abs() + c.r < HALF && c.at.y.abs() + c.r < HALF), "room {n}");
+        }
+        for _ in 0..100 {
+            assert!(nook(&mut rng).whole());
+        }
+        assert!(hall(&[]).whole());
+    }
+}

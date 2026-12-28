@@ -1,0 +1,355 @@
+//! Bots are part of the rules: every phone works out the same moves for them, so nothing about them is sent.
+
+use crate::{events::*, foes::*, gifts::*, heroes::*, math::*, run::*, sim::*};
+
+#[derive(Clone, Debug, Default, Hash)]
+pub struct Memory {
+    wait: u8,
+    mv: (i8, i8),
+    /// Which way it is circling.
+    turn: i8,
+    cast_wait: u8,
+    think: u16,
+    /// The door or station it goes to.
+    goal: Option<V>,
+    seen_room: u16,
+}
+
+/// The bot's input for hero `i` this tick. It looks again every few ticks and keeps moving in between.
+pub fn think(sim: &mut Sim, i: usize) -> Input {
+    let skill = sim.heroes[i].skill.min(2) as usize;
+    let mut input = Input::default();
+    let mut mem = std::mem::take(&mut sim.heroes[i].bot);
+    // Cards.
+    if sim.offer(i).is_some() {
+        mem.think += 1;
+        if mem.think > 24 {
+            mem.think = 0;
+            input.pick = pick(sim, i);
+        }
+    } else {
+        mem.think = 0;
+    }
+    if !sim.heroes[i].alive() {
+        sim.heroes[i].bot = mem;
+        return input;
+    }
+    if mem.seen_room != sim.run.rooms {
+        mem.seen_room = sim.run.rooms;
+        mem.goal = None;
+    }
+    mem.cast_wait = mem.cast_wait.saturating_sub(1);
+    if mem.wait > 0 {
+        mem.wait -= 1;
+    } else {
+        mem.wait = [7, 4, 2][skill] + sim.rng.below(2) as u8;
+        if mem.turn == 0 || sim.rng.below(12) == 0 {
+            mem.turn = if sim.rng.below(2) == 0 { 1 } else { -1 };
+        }
+        let step = if sim.fighting() { fight(sim, i, &mem) } else { stroll(sim, i, &mut mem) };
+        let step = step.with_len(100);
+        mem.mv = (step.x as i8, step.y as i8);
+        if sim.fighting() {
+            act(sim, i, &mut mem, &mut input);
+        }
+    }
+    input.mv = mem.mv;
+    sim.heroes[i].bot = mem;
+    input
+}
+
+/// How bad it is to stand at `p`, a moment from now.
+fn danger(sim: &Sim, i: usize, p: V, skill: usize) -> i32 {
+    let me = &sim.heroes[i];
+    let mut bad = 0;
+    for z in sim.zones.iter().filter(|z| z.by.is_none()) {
+        // Beginners notice late.
+        if z.delay > [9, 16, 30][skill] || (z.damage == 0 && z.kind != ZoneKind::Line) {
+            continue;
+        }
+        let r = z.radius + 550;
+        bad += match z.kind {
+            ZoneKind::Slam => (p.within(z.pos, r)) as i32 * 100,
+            ZoneKind::Line => (off_line(p, z.pos, z.to) < r) as i32 * 100,
+            ZoneKind::Acid | ZoneKind::Flame => p.within(z.pos, r) as i32 * 60,
+            ZoneKind::Ring => {
+                let away = p - z.pos;
+                let gap = ring_at(z) - away.len();
+                // Coming, and close: be in a gap.
+                if gap < 300 && gap > -3_500 && !in_gap(away, z.to) { 45 } else { 0 }
+            }
+            _ => 0,
+        };
+    }
+    for s in sim.shots.iter().filter(|s| s.by.is_none()) {
+        let to = s.vel * [3, 7, 11][skill];
+        if s.pos.within(p, 4_000) && off_line(p, s.pos, s.pos + to) < 850 {
+            bad += 40;
+        }
+    }
+    for f in sim.foes.iter().filter(|f| f.here()) {
+        let d = f.pos.dist(p) - f.radius();
+        match &f.act {
+            Act::Warn { aim, .. } if matches!(f.kind.info().mind, Mind::Charge) || f.kind.boss() => {
+                bad += (off_line(p, f.pos, f.pos + aim.with_len(8_000)) < f.radius() + 700) as i32 * 90;
+            }
+            Act::Rush { dir, .. } => {
+                bad += (off_line(p, f.pos, f.pos + dir.with_len(7_000)) < f.radius() + 700) as i32 * 90;
+            }
+            _ => {}
+        }
+        let melee = me.stats().range < 3_000;
+        if !melee && d < 2_200 {
+            bad += (2_200 - d) / 80;
+        } else if melee && d < 400 {
+            bad += 3;
+        }
+    }
+    bad
+}
+
+/// The direction to walk in, or zero to stand and attack.
+fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
+    let me = &sim.heroes[i];
+    let skill = me.skill.min(2) as usize;
+    let pos = me.pos;
+    let here = danger(sim, i, pos, skill);
+    // Help a friend up when it is safe enough.
+    let friend = (0..SEATS).find(|j| *j != i && !sim.heroes[*j].empty && sim.heroes[*j].down);
+    if let Some(j) = friend
+        && here < 30
+        && me.hp * 3 > me.max_hp()
+    {
+        let to = sim.heroes[j].pos - pos;
+        return if to.len() < 1_100 { V::ZERO } else { to };
+    }
+    let target = sim.nearest_foe(pos, 40_000).and_then(|t| sim.foe(t));
+    let stats = me.stats();
+    let step = me.speed() * 7;
+    // Look around in twelve directions and pick the best place to be.
+    if here >= 30 || (here > 8 && me.attack_cd > 5) {
+        let mut best = (here * 10 + 40, V::ZERO);
+        for n in 0..12 {
+            let dir = turned(v(0, 1000), n * 30);
+            let near = pos + dir.with_len(step / 2);
+            let p = pos + dir.with_len(step);
+            if !sim.room.inside(near, HERO_RADIUS) {
+                continue;
+            }
+            let p = if sim.room.inside(p, HERO_RADIUS) { p } else { near };
+            let mut bad = danger(sim, i, p, skill) * 10 + danger(sim, i, near, skill) * 4;
+            if let Some(f) = target {
+                // Not too far from the fight, and not into a corner.
+                bad += (f.pos.dist(p) - f.radius() - stats.range).max(0) / 200;
+            }
+            bad += p.len() / 700;
+            if bad < best.0 {
+                best = (bad, dir);
+            }
+        }
+        return best.1;
+    }
+    let Some(f) = target else {
+        // Between waves: back to the middle.
+        return if pos.len() > 5_000 { -pos } else { V::ZERO };
+    };
+    let away = f.pos - pos;
+    let d = away.len() - f.radius();
+    if d > stats.range - 200 || !sim.room.sees(pos, f.pos) {
+        return path(sim, pos, f.pos);
+    }
+    // Keep moving while the next attack isn't ready.
+    if me.attack_cd > 4 && skill > 0 && stats.range > 3_000 {
+        let out = if d < stats.range * 6 / 10 { -away } else { V::ZERO };
+        return away.left().with_len(1000) * mem.turn as i32 + out.with_len(900);
+    }
+    V::ZERO
+}
+
+/// Towards `to`, around pillars.
+fn path(sim: &Sim, from: V, to: V) -> V {
+    let dir = to - from;
+    if sim.room.passes(from, to, HERO_RADIUS) {
+        return dir;
+    }
+    // Try directions further and further off the straight one.
+    for a in [25, -25, 50, -50, 75, -75, 100, -100, 130, -130] {
+        let d = turned(dir.with_len(1000), a);
+        if (1..=4).all(|n| sim.room.inside(from + d.with_len(n * 700), HERO_RADIUS)) {
+            return d;
+        }
+    }
+    dir
+}
+
+/// In a room without creatures: stations first, then a door.
+fn stroll(sim: &mut Sim, i: usize, mem: &mut Memory) -> V {
+    let pos = sim.heroes[i].pos;
+    if sim.run.phase != Phase::Clear || !sim.heroes[i].offers.is_empty() || sim.offer(i).is_some_and(|o| wants(sim, i, o)) {
+        return V::ZERO;
+    }
+    let station = sim.run.stations.iter().find(|s| s.offers[i].as_ref().is_some_and(|o| wants(sim, i, o))).map(|s| s.at);
+    if let Some(at) = station {
+        mem.goal = None;
+        return way(sim, i, at);
+    }
+    // People decide where to go; a bot only when it is alone with bots.
+    let person = (0..SEATS).find(|j| !sim.heroes[*j].empty && sim.run.people & (1 << j) != 0);
+    if let Some(j) = person {
+        let to = sim.heroes[j].pos - pos;
+        return if to.len() < 2_200 { V::ZERO } else { way(sim, i, sim.heroes[j].pos) };
+    }
+    if mem.goal.is_none() && !sim.run.doors.is_empty() {
+        let hurt = sim.heroes[i].hp * 100 / sim.heroes[i].max_hp();
+        let doors = sim.run.doors.clone();
+        let mut best = (i32::MIN, V::ZERO);
+        for d in doors {
+            let mut like = match (d.kind, d.reward) {
+                (RoomKind::Rest, _) => if hurt < 60 || sim.run.wake > 600 { 90 } else { 45 },
+                (RoomKind::Shop, _) => if sim.heroes[i].marrow > 110 { 70 } else { 15 },
+                (RoomKind::Event, _) => 45,
+                (RoomKind::Elite, _) => if hurt > 65 { 62 } else { 10 },
+                (_, Reward::Gift(_)) => 60,
+                (_, Reward::Life) => 50,
+                (_, Reward::Improve) => 48,
+                _ => 40,
+            };
+            like += sim.rng.below(25) as i32;
+            if like > best.0 {
+                best = (like, d.at);
+            }
+        }
+        mem.goal = Some(best.1);
+    }
+    mem.goal.map_or(V::ZERO, |g| if g.within(pos, 500) { V::ZERO } else { way(sim, i, g) })
+}
+
+/// The way through rooms with bends: over the chambers that lie between.
+fn way(sim: &Sim, i: usize, to: V) -> V {
+    let pos = sim.heroes[i].pos;
+    if sim.room.passes(pos, to, HERO_RADIUS) {
+        return to - pos;
+    }
+    let mut field = sim.room.clone();
+    field.find_paths(i, to);
+    let d = field.way(i, pos);
+    if d == V::ZERO { to - pos } else { d }
+}
+
+fn act(sim: &mut Sim, i: usize, mem: &mut Memory, input: &mut Input) {
+    let me = &sim.heroes[i];
+    let (pos, stats, skill) = (me.pos, me.stats(), me.skill.min(2) as usize);
+    if me.stun > 0 || me.dash.is_some() {
+        return;
+    }
+    let near = |r: i32| sim.foes.iter().filter(|f| f.here() && f.pos.within(pos, r + f.radius())).count();
+    let boss = sim.foes.iter().any(|f| f.big() && f.here() && f.pos.within(pos, 8_000));
+    if me.ult >= ULT_FULL {
+        let reach = match me.kind {
+            Kind::Cairn => 3_800,
+            Kind::Gale => 2_600,
+            Kind::Fern => 3_600,
+            _ => 8_000,
+        };
+        let wanted = if boss { near(reach) >= 1 } else { near(reach) >= [2, 3, 4][skill] };
+        if wanted && sim.rng.below([6, 3, 1][skill]) == 0 {
+            input.act |= Input::ULT;
+        }
+    }
+    let me = &sim.heroes[i];
+    if me.skill_cd > 0 || mem.cast_wait > 0 {
+        return;
+    }
+    let Some(f) = sim.nearest_foe(pos, stats.skill_range).and_then(|t| sim.foe(t)) else { return };
+    let miss = [1_600, 700, 200][skill];
+    let at = f.pos;
+    let mut dir = at - pos;
+    if me.kind == Kind::Wisp {
+        // Away from them.
+        dir = -dir;
+    }
+    let dir = dir + v(sim.rng.range(-miss, miss), sim.rng.range(-miss, miss));
+    let dir = dir.with_len(100);
+    input.aim = (dir.x as i8, dir.y as i8);
+    input.act |= Input::CAST;
+    mem.cast_wait = [40, 12, 0][skill];
+}
+
+/// Whether it would take anything of an offer in the room.
+fn wants(sim: &Sim, i: usize, o: &Offer) -> bool {
+    match o.kind {
+        OfferKind::Nerve => sim.run.wake < 420,
+        OfferKind::Shop => best(sim, i, o).is_some(),
+        _ => true,
+    }
+}
+
+/// How much it likes a card.
+fn likes(sim: &Sim, i: usize, card: Card) -> i32 {
+    let h = &sim.heroes[i];
+    let health = h.hp * 100 / h.max_hp();
+    let of = |s: Spirit| h.gifts.iter().filter(|o| o.gift.info().spirit == s).count() as i32;
+    match card {
+        Card::Gift(o, old) => {
+            let mut n = 50 + 16 * o.rarity as i32 + 9 * of(o.gift.info().spirit).min(4);
+            match o.gift.info().place {
+                crate::gifts::Place::Legend => n += 60,
+                crate::gifts::Place::Bond => n += 45,
+                crate::gifts::Place::Attack => n += 22,
+                crate::gifts::Place::Skill => n += 12,
+                _ => {}
+            }
+            if old.is_some() { n - 42 } else { n }
+        }
+        Card::Improve(_) => 50,
+        Card::Relic(_) => 80,
+        Card::Heal(_) => 110 - health,
+        Card::Life(_) => 50,
+        Card::Marrow(_) => 30,
+        Card::Calm(_) => sim.run.wake / 9,
+        Card::Nerve => 40,
+        Card::Event(e, c) => EVENTS[e as usize].choices[c as usize]
+            .does
+            .iter()
+            .map(|o| match *o {
+                Outcome::Heal(k) => (100 - health).min(k),
+                Outcome::Hurt(k) => if health > k + 35 { -k / 2 } else { -120 },
+                Outcome::Life(n) => n / 2,
+                Outcome::Marrow(n) => n / 2,
+                Outcome::Wake(n) => -n / 5,
+                Outcome::Relic => 55,
+                Outcome::Gifts => 45,
+                Outcome::RareGifts => 60,
+                Outcome::Improve => 30,
+                Outcome::LoseGift => -30,
+                Outcome::Memory => 20,
+                Outcome::Ambush => if health > 60 { 40 } else { -40 },
+                Outcome::Might(n) => 6 * n,
+                Outcome::Nothing => 1,
+            })
+            .sum(),
+        Card::Stop => 1,
+        Card::Sing => 2,
+    }
+}
+
+fn best(sim: &Sim, i: usize, o: &Offer) -> Option<u8> {
+    let shop = o.kind == OfferKind::Shop;
+    o.cards
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, price))| *price <= sim.heroes[i].marrow)
+        .map(|(n, (card, _))| (likes(sim, i, *card), n))
+        .filter(|(like, _)| !shop || *like > 45)
+        .max()
+        .map(|(_, n)| n as u8 + 1)
+}
+
+fn pick(sim: &Sim, i: usize) -> u8 {
+    let Some(o) = sim.offer(i) else { return 0 };
+    // The end is for people to decide, if there are any.
+    if o.kind == OfferKind::Song && sim.run.people != 0 {
+        return 0;
+    }
+    best(sim, i, o).unwrap_or(if o.kind == OfferKind::Shop || o.kind == OfferKind::Nerve { 0 } else { Input::LEAVE })
+}

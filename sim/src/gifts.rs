@@ -1,0 +1,289 @@
+//! What spirits give: 80 gifts, 28 bonds between two spirits, and 40 relics. Names, texts and numbers are all here.
+
+use serde::{Deserialize, Serialize};
+
+macro_rules! table {
+    ($name:ident, $all:ident, $row:ty, [$($id:ident = $value:expr),* $(,)?]) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[repr(u8)]
+        pub enum $name { $($id),* }
+        pub const $all: &[$name] = &[$($name::$id),*];
+        impl $name {
+            pub fn info(self) -> &'static $row {
+                const ROWS: &[$row] = &[$($value),*];
+                &ROWS[self as usize]
+            }
+        }
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Spirit {
+    Cinder,
+    Rime,
+    Storm,
+    Rot,
+    Marrow,
+    Blood,
+    Swarm,
+    Hush,
+}
+pub const SPIRITS: [Spirit; 8] = [
+    Spirit::Cinder,
+    Spirit::Rime,
+    Spirit::Storm,
+    Spirit::Rot,
+    Spirit::Marrow,
+    Spirit::Blood,
+    Spirit::Swarm,
+    Spirit::Hush,
+];
+
+impl Spirit {
+    /// What the page says about it.
+    pub fn about(self) -> &'static str {
+        match self {
+            Spirit::Cinder => "Burns: damage that comes out over a few seconds",
+            Spirit::Rime => "Chills: slows, and freezes at 100 chill",
+            Spirit::Storm => "Lightning that jumps from one creature to the next",
+            Spirit::Rot => "Venom: every stack hurts until it wears off",
+            Spirit::Marrow => "Shields that take damage before your health does",
+            Spirit::Blood => "More damage, critical hits and healing from hits",
+            Spirit::Swarm => "Grubs that hatch and fight beside you",
+            Spirit::Hush => "Hits that land a second time, and less noise",
+        }
+    }
+}
+
+/// Where a gift goes. A hero has one gift in each of the first four places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Place {
+    Attack,
+    Skill,
+    Ultimate,
+    Walk,
+    Always,
+    Legend,
+    Bond,
+}
+
+pub struct GiftInfo {
+    pub spirit: Spirit,
+    /// The second spirit of a bond.
+    pub other: Option<Spirit>,
+    pub place: Place,
+    pub name: &'static str,
+    /// `{}` stands for the gift's number.
+    pub text: &'static str,
+    /// The number at the lowest rarity.
+    pub base: i32,
+}
+
+const fn g(spirit: Spirit, place: Place, name: &'static str, text: &'static str, base: i32) -> GiftInfo {
+    GiftInfo { spirit, other: None, place, name, text, base }
+}
+const fn b(spirit: Spirit, other: Spirit, name: &'static str, text: &'static str, base: i32) -> GiftInfo {
+    GiftInfo { spirit, other: Some(other), place: Place::Bond, name, text, base }
+}
+
+use Place::*;
+use Spirit::*;
+
+table!(Gift, GIFTS, GiftInfo, [
+    CinderAttack = g(Cinder, Attack, "Kindled Hand", "Attacks burn for {} damage", 20),
+    CinderSkill = g(Cinder, Skill, "Wildfire", "Your skill burns for {} damage", 75),
+    CinderUltimate = g(Cinder, Ultimate, "Firestorm", "Your ultimate burns everyone within 5 steps for {} damage", 190),
+    CinderWalk = g(Cinder, Walk, "Hot Heels", "You leave a trail of fire that does {} damage twice a second", 13),
+    Bellows = g(Cinder, Always, "Bellows", "Burning creatures take {}% more damage", 14),
+    Tinder = g(Cinder, Always, "Tinder", "Burns do {}% more damage", 40),
+    Flashpoint = g(Cinder, Always, "Flashpoint", "Burning creatures explode when they die, for {} damage", 60),
+    Hearth = g(Cinder, Always, "Hearth", "Heal {} when a burning creature dies", 4),
+    Kiln = g(Cinder, Always, "Kiln", "Attack {}% faster while something near you burns", 20),
+    Pyre = g(Cinder, Legend, "Pyre", "Burns no longer run out, and do {}% more damage", 25),
+
+    RimeAttack = g(Rime, Attack, "Cold Hand", "Attacks give {} chill", 16),
+    RimeSkill = g(Rime, Skill, "Hailstone", "Your skill gives {} chill", 50),
+    RimeUltimate = g(Rime, Ultimate, "Whiteout", "Your ultimate freezes everyone within 5 steps and does {} damage", 110),
+    RimeWalk = g(Rime, Walk, "Frost Print", "Walking gives creatures close to you {} chill twice a second", 9),
+    Brittle = g(Rime, Always, "Brittle", "Chilled and frozen creatures take {}% more damage", 15),
+    Shatter = g(Rime, Always, "Shatter", "Frozen creatures burst when they die, for {} damage", 80),
+    Numb = g(Rime, Always, "Numb", "Chilled creatures hit {}% softer", 25),
+    ColdBlood = g(Rime, Always, "Cold Blood", "Freezing a creature makes your skill ready {}% sooner", 25),
+    Glaze = g(Rime, Always, "Glaze", "Freezing a creature gives you {} shield", 25),
+    AbsoluteZero = g(Rime, Legend, "Absolute Zero", "A creature that freezes gives everyone near it {} chill", 60),
+
+    StormAttack = g(Storm, Attack, "Live Wire", "Attacks jump to 2 more creatures for {}% of their damage", 35),
+    StormSkill = g(Storm, Skill, "Lightning Strike", "Lightning hits whoever your skill hits, for {} damage", 45),
+    StormUltimate = g(Storm, Ultimate, "Thunderstorm", "For 5 seconds, lightning hits a creature near you 4 times a second for {} damage", 34),
+    StormWalk = g(Storm, Walk, "Static Step", "After 6 steps, your next attack sends out lightning for {} damage", 48),
+    Conductor = g(Storm, Always, "Conductor", "Lightning does {}% more damage and jumps once more", 25),
+    Paralysis = g(Storm, Always, "Paralysis", "Lightning has a {}% chance to stun for a second", 16),
+    Overload = g(Storm, Always, "Overload", "Lightning has a {}% chance to do double damage", 22),
+    Quickening = g(Storm, Always, "Quickening", "Attack {}% faster", 14),
+    Grounding = g(Storm, Always, "Grounding", "Each lightning hit fills your ultimate by {} of 1000", 7),
+    Thunderhead = g(Storm, Legend, "Thunderhead", "Every 2 seconds lightning hits 3 creatures near you for {} damage", 90),
+
+    RotAttack = g(Rot, Attack, "Rotten Hand", "Attacks give {} venom", 2),
+    RotSkill = g(Rot, Skill, "Spore Burst", "Your skill gives {} venom", 7),
+    RotUltimate = g(Rot, Ultimate, "Plague", "Your ultimate gives everyone within 5 steps {} venom", 18),
+    RotWalk = g(Rot, Walk, "Puffballs", "Every 4 steps you leave a cloud that gives {} venom", 3),
+    Contagion = g(Rot, Always, "Contagion", "When a creature dies, {}% of its venom passes to those near it", 50),
+    Weakness = g(Rot, Always, "Weakness", "Creatures with venom walk {}% slower", 20),
+    Bitter = g(Rot, Always, "Bitter", "Venom does {}% more damage", 35),
+    Compost = g(Rot, Always, "Compost", "Each creature that dies with venom fills your ultimate by {} of 1000", 45),
+    ThickSap = g(Rot, Always, "Thick Sap", "Venom lasts {}% longer", 60),
+    Blight = g(Rot, Legend, "Blight", "Creatures with 15 venom or more take {}% more damage from everything", 30),
+
+    MarrowAttack = g(Marrow, Attack, "Bone Hand", "Attacks give you {} shield", 5),
+    MarrowSkill = g(Marrow, Skill, "Rib Cage", "Your skill gives you {} shield", 50),
+    MarrowUltimate = g(Marrow, Ultimate, "Ossuary", "Your ultimate gives you and your friends {} shield", 190),
+    MarrowWalk = g(Marrow, Walk, "Long Bones", "Walking gives you {} shield each step", 3),
+    Splinters = g(Marrow, Always, "Splinters", "When you are hit, everyone close to you takes {} damage", 45),
+    Dense = g(Marrow, Always, "Dense", "You take {}% less damage", 9),
+    Growth = g(Marrow, Always, "Growth", "{} more health", 110),
+    Bulwark = g(Marrow, Always, "Bulwark", "{}% more damage while you have a shield", 16),
+    Mending = g(Marrow, Always, "Mending", "Heal {} when a room is clear", 28),
+    Ossify = g(Marrow, Legend, "Ossify", "Your shield no longer wears off, and a broken shield does {} damage around you", 220),
+
+    BloodAttack = g(Blood, Attack, "Red Hand", "Attacks do {}% more damage", 32),
+    BloodSkill = g(Blood, Skill, "Open Wound", "Your skill does {}% more damage", 45),
+    BloodUltimate = g(Blood, Ultimate, "Red Mist", "Your ultimate does {}% more damage and heals you for a tenth of your health", 60),
+    BloodWalk = g(Blood, Walk, "Hunt", "After walking for a second, your next attack does {}% more damage", 80),
+    Keen = g(Blood, Always, "Keen", "{}% more chance of a critical hit, which does double damage", 11),
+    Cruel = g(Blood, Always, "Cruel", "Critical hits do {}% more damage", 45),
+    Thirst = g(Blood, Always, "Thirst", "Attacks heal you for {}% of their damage", 5),
+    Frenzy = g(Blood, Always, "Frenzy", "{}% more damage while you have less than half your health", 32),
+    Trophy = g(Blood, Always, "Trophy", "{}% more damage for each elite and boss taken down from now on", 5),
+    RedFeast = g(Blood, Legend, "Red Feast", "Critical hits heal you for {}", 5),
+
+    SwarmAttack = g(Swarm, Attack, "Nest Hand", "One attack in five hatches a grub that bites for {}", 13),
+    SwarmSkill = g(Swarm, Skill, "Clutch", "Your skill hatches 2 grubs that bite for {}", 13),
+    SwarmUltimate = g(Swarm, Ultimate, "Great Hatching", "Your ultimate hatches 7 grubs that bite for {}", 18),
+    SwarmWalk = g(Swarm, Walk, "Egg Trail", "Every 9 steps a grub hatches that bites for {}", 13),
+    Brood = g(Swarm, Always, "Brood", "Grubs bite {}% harder", 40),
+    LongLife = g(Swarm, Always, "Long Life", "Grubs live {}% longer", 60),
+    Escort = g(Swarm, Always, "Escort", "You take {}% less damage while you have 3 grubs", 18),
+    LastBite = g(Swarm, Always, "Last Bite", "Grubs explode at the end of their life, for {} damage", 40),
+    Frenzied = g(Swarm, Always, "Pack", "You attack {}% faster for each grub, up to 6 grubs", 4),
+    Queen = g(Swarm, Legend, "Queen", "A queen stays with you. She bites for {} and never dies", 60),
+
+    HushAttack = g(Hush, Attack, "Echo Hand", "Attacks land again after a moment for {}% of their damage", 32),
+    HushSkill = g(Hush, Skill, "Second Voice", "Your skill lands again after a moment for {}% of its damage", 55),
+    HushUltimate = g(Hush, Ultimate, "Great Silence", "Your ultimate stops every creature and shot for 3 seconds and does {} damage", 90),
+    HushWalk = g(Hush, Walk, "Light Step", "{}% chance to take no damage while you walk", 18),
+    SoftSteps = g(Hush, Always, "Soft Steps", "The Titan wakes {}% more slowly", 14),
+    Lullaby = g(Hush, Always, "Lullaby", "Each clear room calms the Titan by {} of 1000", 9),
+    Stillness = g(Hush, Always, "Stillness", "{}% more damage after standing still for a second", 25),
+    Focus = g(Hush, Always, "Focus", "Your skill is ready {}% sooner", 13),
+    Ambush = g(Hush, Always, "Ambush", "{}% more damage to creatures that haven't been hurt yet", 60),
+    Silence = g(Hush, Legend, "Perfect Silence", "Everything lands again after a moment for {}% of its damage", 30),
+
+    Steam = b(Cinder, Rime, "Steam", "Freezing a burning creature does its burn at once, and {}% more", 50),
+    ForkedFire = b(Cinder, Storm, "Forked Fire", "Lightning burns for {} damage", 22),
+    Firedamp = b(Cinder, Rot, "Firedamp", "Burning a creature with 5 venom makes an explosion for {} damage", 70),
+    Slag = b(Cinder, Marrow, "Slag", "While you have a shield, creatures close to you burn for {} each half second", 14),
+    Fever = b(Cinder, Blood, "Fever", "Critical hits burn for {} damage", 60),
+    Fireflies = b(Cinder, Swarm, "Fireflies", "Grub bites burn for {} damage", 9),
+    Afterglow = b(Cinder, Hush, "Afterglow", "Second hits burn for {} damage", 25),
+    Frostbolt = b(Rime, Storm, "Frostbolt", "Lightning gives {} chill", 11),
+    Permafrost = b(Rime, Rot, "Permafrost", "Venom gives {} chill each half second", 5),
+    IcePlate = b(Rime, Marrow, "Ice Plate", "Being hit while you have a shield gives everyone near you {} chill", 40),
+    ColdCut = b(Rime, Blood, "Cold Cut", "{}% more chance of a critical hit on chilled and frozen creatures", 25),
+    FrostMites = b(Rime, Swarm, "Frost Mites", "Grub bites give {} chill", 9),
+    StillAir = b(Rime, Hush, "Still Air", "Creatures stay frozen {}% longer", 70),
+    SporeStorm = b(Storm, Rot, "Spore Storm", "Lightning gives {} venom", 2),
+    LightningRod = b(Storm, Marrow, "Lightning Rod", "Being hit while you have a shield sends out lightning for {} damage", 80),
+    NerveShock = b(Storm, Blood, "Nerve Shock", "Critical hits send out lightning for {} damage", 38),
+    Glowworms = b(Storm, Swarm, "Glowworms", "Grub bites jump to another creature for {} damage", 13),
+    Thunderclap = b(Storm, Hush, "Thunderclap", "Second hits send out lightning for {} damage", 28),
+    FungalPlate = b(Rot, Marrow, "Fungal Plate", "Each creature that dies with venom gives you {} shield", 28),
+    BadBlood = b(Rot, Blood, "Bad Blood", "Venom heals you for {}% of its damage", 5),
+    Carriers = b(Rot, Swarm, "Carriers", "Grub bites give {} venom", 1),
+    SlowDeath = b(Rot, Hush, "Slow Death", "Second hits give {} venom", 3),
+    BoneEdge = b(Marrow, Blood, "Bone Edge", "Attacks do {}% of your shield as extra damage", 14),
+    Exoskeleton = b(Marrow, Swarm, "Exoskeleton", "Each grub that hatches gives you {} shield", 18),
+    HollowBone = b(Marrow, Hush, "Hollow Bone", "{} shield each half second after standing still for a second", 9),
+    Bloodsuckers = b(Blood, Swarm, "Bloodsuckers", "Grub bites heal you for {}", 1),
+    FirstBlood = b(Blood, Hush, "First Blood", "The first hit on a creature is always critical and does {}% more damage", 50),
+    QuietBrood = b(Swarm, Hush, "Quiet Brood", "Each creature a grub takes down calms the Titan by {} of 1000", 4),
+]);
+
+/// Common, rare, epic. Bonds and legends are always epic.
+pub const RARITY: [i32; 3] = [100, 140, 190];
+
+/// A gift someone has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Owned {
+    pub gift: Gift,
+    pub rarity: u8,
+    /// Times it was improved.
+    pub level: u8,
+}
+
+impl Owned {
+    pub fn value(self) -> i32 {
+        let base = self.gift.info().base;
+        let k = if matches!(self.gift.info().place, Bond | Legend) { 100 } else { RARITY[self.rarity.min(2) as usize] };
+        let exact = base * k * (100 + 30 * self.level as i32);
+        // Rounded up, so small numbers grow too.
+        ((exact + 9_999) / 10_000).max(base + self.level as i32)
+    }
+}
+
+/// The spirit's gift for one of the four places.
+pub fn gift_for(spirit: Spirit, place: Place) -> Option<Gift> {
+    GIFTS.iter().copied().find(|g| g.info().spirit == spirit && g.info().place == place && place != Bond)
+}
+
+pub struct RelicInfo {
+    pub name: &'static str,
+    pub text: &'static str,
+}
+
+const fn r(name: &'static str, text: &'static str) -> RelicInfo {
+    RelicInfo { name, text }
+}
+
+table!(Relic, RELICS, RelicInfo, [
+    CrackedLantern = r("Cracked Lantern", "20% more damage to creatures more than 4 steps away"),
+    IronTooth = r("Iron Tooth", "20% more damage to creatures within 2 steps"),
+    OldBoot = r("Old Boot", "Walk 10% faster"),
+    BeetleWing = r("Beetle Wing", "The first hit you take in each room does nothing"),
+    RiverStone = r("River Stone", "150 more health"),
+    Honeycomb = r("Honeycomb", "Heal 30 when a room is clear"),
+    Hourglass = r("Hourglass", "Your skill is ready 15% sooner"),
+    TuningFork = r("Tuning Fork", "Every fifth attack hits twice"),
+    Cork = r("Cork", "The Titan wakes 20% more slowly"),
+    HeavyPurse = r("Heavy Purse", "75 marrow now, and a quarter more from now on"),
+    SpareHeart = r("Spare Heart", "Once, get up with half your health instead of falling"),
+    SharpShell = r("Sharp Shell", "12% more chance of a critical hit"),
+    LeadWeight = r("Lead Weight", "Critical hits do 60% more damage"),
+    CandleStub = r("Candle Stub", "Your ultimate fills by a quarter at the start of each room"),
+    WarmScarf = r("Warm Scarf", "Slows and stuns on you last half as long"),
+    FishHook = r("Fish Hook", "Attacks pull creatures towards you"),
+    Lens = r("Lens", "Your skill and ultimate reach a quarter wider"),
+    Whetstone = r("Whetstone", "Attacks do 15% more damage"),
+    Quill = r("Quill", "Your skill does 25% more damage"),
+    Drumstick = r("Drumstick", "Your ultimate does 35% more damage"),
+    Thimble = r("Thimble", "Start each room with 70 shield"),
+    MothDust = r("Moth Dust", "10% chance to take no damage"),
+    WaspNest = r("Wasp Nest", "Being hit hatches a grub, at most once a second"),
+    BottledStorm = r("Bottled Storm", "Your ultimate also sends lightning at 8 creatures for 90 damage"),
+    FrozenTear = r("Frozen Tear", "Once in each room, freeze everyone near you when you fall below a third of your health"),
+    PowderHorn = r("Powder Horn", "One creature in five explodes when it dies, for 90 damage"),
+    Seedling = r("Seedling", "1% more damage for each room cleared from now on"),
+    BrassScale = r("Brass Scale", "The merchant asks 30% less"),
+    MapScrap = r("Map Scrap", "One more door to choose from"),
+    FourthLeaf = r("Fourth Leaf", "Spirits offer you 4 gifts instead of 3"),
+    GoldThread = r("Gold Thread", "Better gifts come up more often"),
+    TwinBell = r("Twin Bell", "One skill in four is ready again at once"),
+    HunterKnot = r("Hunter's Knot", "25% more damage to elites and bosses"),
+    BrokenCrown = r("Broken Crown", "Elites leave 25 marrow and heal you for 60"),
+    PatientStone = r("Patient Stone", "Attack 30% faster after standing still for a second"),
+    RunnersBell = r("Runner's Bell", "20% more damage for 2 seconds after walking"),
+    OiledCloak = r("Oiled Cloak", "Acid, fire and thorns on the ground don't hurt you"),
+    HeavySoles = r("Heavy Soles", "Nothing pushes or pulls you, and you take 6% less damage"),
+    StoppedWatch = r("Stopped Watch", "The Titan sleeps on for the first 12 seconds of each room"),
+    EmberJar = r("Ember Jar", "Burn, chill and venom you give are a quarter stronger"),
+]);

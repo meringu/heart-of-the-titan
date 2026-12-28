@@ -1,0 +1,729 @@
+//! What creatures and bosses do each tick.
+
+use crate::{foes::*, math::*, sim::*};
+
+/// How many creatures may be about to attack at the same moment, for each hero.
+const TOKENS: usize = 5;
+
+impl Sim {
+    pub(crate) fn appear(&mut self, kind: Foe, at: V, elite: Option<Trait>, delay: u16) -> u16 {
+        let info = kind.info();
+        let (world, depth) = (self.run.world.min(3) as usize, self.setup.depth as i32);
+        let on = |n: i32| (depth >= n) as i32;
+        let mut hp = info.hp as i64;
+        if !kind.boss() {
+            hp = hp * [100, 165, 250, 350][world] / 100;
+            // Later rooms of a world are harder than its first.
+            hp = hp * (100 + 6 * self.run.step as i64) / 100;
+        }
+        hp = hp * [100, 165, 225][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        hp = hp * (100 + 10 * on(1) + 20 * on(18) + if kind.boss() { 15 * on(5) } else { 0 }) as i64 / 100;
+        let mut damage = info.damage;
+        if !kind.boss() {
+            damage = damage * [100, 122, 145, 170][world] / 100;
+        }
+        damage = damage * (100 + 10 * on(2) + 15 * on(15)) / 100;
+        if elite.is_some() {
+            hp = hp * (260 + 80 * on(10)) as i64 / 100;
+            damage = damage * 125 / 100;
+        }
+        let id = self.id() as u16;
+        let hp = hp as i32;
+        let turn = if self.rng.below(2) == 0 { 1 } else { -1 };
+        let cd = 10 + self.rng.below(30) as i32;
+        self.foes.push(Creature {
+            id,
+            kind,
+            pos: self.room.keep(at, info.radius),
+            face: v(0, -1000),
+            hp,
+            max: hp,
+            damage,
+            act: Act::Appear(delay.max(1)),
+            cd: if kind.boss() { 40 } else { cd },
+            shield: if elite == Some(Trait::Armoured) { hp / 3 } else { 0 },
+            elite,
+            burn: 0,
+            burn_by: 0,
+            chill: 0,
+            frozen: 0,
+            venom: 0,
+            venom_by: 0,
+            venom_ticks: 0,
+            stun: 0,
+            slow: 0,
+            cursed: 0,
+            fresh: true,
+            turn,
+            boss: BossMind::default(),
+            damped: 0,
+        });
+        self.events.push(Event::FoeAppear { at, kind });
+        id
+    }
+
+    pub(crate) fn spit(&mut self, at: V, dir: V, speed: i32, damage: i32, shot: Shot) {
+        if self.shots.iter().filter(|s| s.by.is_none()).count() >= 90 {
+            return;
+        }
+        let id = self.id();
+        self.shots.push(Projectile {
+            id,
+            shot,
+            by: None,
+            pos: at,
+            vel: dir.with_len(speed),
+            damage,
+            life: 110,
+            bounces: 0,
+            how: How::Gift,
+            hit: vec![],
+        });
+    }
+
+    pub(crate) fn spit_around(&mut self, at: V, count: i32, turn: i32, damage: i32, shot: Shot) {
+        self.events.push(Event::FoeShot { at });
+        for n in 0..count {
+            self.spit(at, turned(v(0, 1000), n * 360 / count + turn), 200, damage, shot);
+        }
+    }
+
+    /// The hero a creature at `at` goes for, or something that draws it: index and place.
+    fn prey(&self, at: V) -> Option<(Option<usize>, V)> {
+        let lure = self.helpers.iter().filter(|h| {
+            matches!(h.kind, HelperKind::Lantern | HelperKind::Bell) && h.pos.within(at, 7_000) && h.life > 0
+        });
+        if let Some(h) = lure.min_by_key(|h| h.pos.dist(at)) {
+            return Some((None, h.pos));
+        }
+        (0..SEATS)
+            .filter(|i| self.seen(*i))
+            .map(|i| (self.heroes[i].pos.dist(at), i))
+            .min()
+            .map(|(_, i)| (Some(i), self.heroes[i].pos))
+    }
+
+    /// The pace of everything creatures do, in percent.
+    fn pace(&self) -> i32 {
+        100 + if self.wake_stage() >= 1 { 8 } else { 0 } + if self.setup.depth >= 12 { 10 } else { 0 }
+    }
+
+    pub(crate) fn step_foes(&mut self) {
+        let ids: Vec<u16> = self.foes.iter().map(|f| f.id).collect();
+        for t in ids {
+            if self.foe(t).is_none() {
+                continue;
+            }
+            self.step_ills(t);
+            let Some(f) = self.foe_mut(t) else { continue };
+            if let Act::Appear(left) = f.act {
+                f.act = if left <= 1 { Act::Walk } else { Act::Appear(left - 1) };
+                continue;
+            }
+            if self.hush > 0 {
+                continue;
+            }
+            let f = self.foe_mut(t).unwrap();
+            if f.frozen > 0 {
+                continue;
+            }
+            if f.stun > 0 {
+                f.stun -= 1;
+                continue;
+            }
+            if f.kind.boss() {
+                self.step_boss(t);
+            } else {
+                self.step_foe(t);
+            }
+        }
+    }
+
+    fn step_foe(&mut self, t: u16) {
+        self.elite_ways(t);
+        let pace = self.pace();
+        let quick = if self.setup.depth >= 8 { 110 } else { 100 };
+        let f = self.foe(t).unwrap().clone();
+        let info = f.kind.info();
+        let swift = if f.elite == Some(Trait::Swift) { 140 } else { 100 };
+        let cold = if f.chill > 0 { 100 - f.chill.min(60) * 2 / 3 } else { 100 };
+        let mut speed = info.speed * pace / 100 * swift / 100 * cold / 100;
+        if f.slow > 0 {
+            speed = speed * 60 / 100;
+        }
+        if f.venom > 0 {
+            speed = speed * (100 - self.heroes[f.venom_by as usize].gift(crate::gifts::Gift::Weakness).min(60)) / 100;
+        }
+        match f.act {
+            Act::Appear(_) => return,
+            Act::Walk => {}
+            Act::Warn { ticks, aim } => {
+                let act = Act::Warn { ticks: ticks - 1, aim };
+                self.foe_mut(t).unwrap().act = act;
+                if ticks <= 1 {
+                    self.foe_mut(t).unwrap().act = Act::Walk;
+                    self.strike(t, aim);
+                }
+                return;
+            }
+            Act::Rush { ticks, dir, hit } => {
+                let to = self.room.keep(f.pos + dir, f.radius());
+                let mut hit = hit;
+                for i in 0..SEATS {
+                    let near = self.heroes[i].alive() && self.heroes[i].pos.within(to, f.radius() + HERO_RADIUS + 100);
+                    if near && hit & (1 << i) == 0 {
+                        hit |= 1 << i;
+                        self.hurt(i, f.damage, Some(t));
+                        self.push_hero(i, dir.with_len(900));
+                    }
+                }
+                let stuck = to.dist(f.pos) < dir.len() / 3;
+                if let Some(f) = self.foe_mut(t) {
+                    f.pos = to;
+                    f.act = if ticks <= 1 || stuck { Act::Walk } else { Act::Rush { ticks: ticks - 1, dir, hit } };
+                    if stuck {
+                        // Dazed by the wall: a moment to hit it.
+                        f.stun = f.stun.max(22);
+                    }
+                }
+                return;
+            }
+            Act::Jump { ticks, total, from, to } => {
+                let k = total - ticks + 1;
+                let f = self.foe_mut(t).unwrap();
+                f.pos = from + (to - from).scale(k, total);
+                f.act = if ticks <= 1 { Act::Walk } else { Act::Jump { ticks: ticks - 1, total, from, to } };
+                return;
+            }
+            Act::Under { ticks } => {
+                let f = self.foe_mut(t).unwrap();
+                f.act = if ticks <= 1 { Act::Walk } else { Act::Under { ticks: ticks - 1 } };
+                return;
+            }
+        }
+        let f = self.foe_mut(t).unwrap();
+        f.cd = (f.cd - 1).max(0);
+        let ready = f.cd == 0;
+        let f = f.clone();
+        let Some((hero, at)) = self.prey(f.pos) else { return };
+        let away = at - f.pos;
+        let distance = away.len();
+        let sees = self.room.sees(f.pos, at);
+        let mut goal = match hero {
+            Some(i) if !sees || !self.room.passes(f.pos, at, info.radius.min(500)) => self.room.way(i, f.pos),
+            _ => away,
+        };
+        if goal == V::ZERO {
+            goal = away;
+        }
+        let far = matches!(
+            info.mind,
+            Mind::Shoot(..) | Mind::Heal | Mind::Guard | Mind::Call(_) | Mind::Lob | Mind::Turret(_)
+        );
+        if ready && distance <= info.reach + HERO_RADIUS && (sees || matches!(info.mind, Mind::Burrow | Mind::Lob)) && self.may_attack(t) {
+            let mut aim = away;
+            // Shooters aim a little ahead of someone who is walking.
+            if let (Some(i), Mind::Shoot(..)) = (hero, info.mind) {
+                let h = &self.heroes[i];
+                if h.moving && f.turn > 0 {
+                    aim += h.face.with_len(h.speed()).scale(distance, 420);
+                }
+            }
+            let every = info.every * 100 / (quick * swift / 100);
+            let f = self.foe_mut(t).unwrap();
+            f.cd = every + (t % 7) as i32;
+            if away != V::ZERO {
+                f.face = away.with_len(1000);
+            }
+            f.act = Act::Warn { ticks: info.warn, aim };
+            self.events.push(Event::FoeWarn { foe: t });
+            self.telegraph(t, aim, at);
+            return;
+        }
+        if info.speed == 0 {
+            if away != V::ZERO {
+                self.foe_mut(t).unwrap().face = away.with_len(1000);
+            }
+            return;
+        }
+        // Where to walk.
+        let mut step = if far && sees {
+            let (near, wide) = (info.reach * 55 / 100, info.reach * 85 / 100);
+            if distance < near {
+                -away
+            } else if distance > wide {
+                goal
+            } else {
+                away.left() * f.turn as i32
+            }
+        } else if distance < info.reach * 7 / 10 {
+            // Close enough, but not its turn: circle.
+            away.left() * f.turn as i32
+        } else {
+            goal
+        };
+        step = step.with_len(speed);
+        // Room for the others.
+        let mut others = V::ZERO;
+        for o in &self.foes {
+            if o.id != t && o.here() {
+                let room = o.radius() + f.radius() + 150;
+                if o.pos.within(f.pos, room) {
+                    let a = f.pos - o.pos;
+                    let a = if a == V::ZERO { v(if o.id > t { 60 } else { -60 }, 10) } else { a };
+                    others += a.with_len(70);
+                }
+            }
+        }
+        let p = self.room.keep(f.pos + step + others.clamp_len(130), f.radius());
+        let turn_back = p.dist(f.pos) < speed / 4;
+        let f = self.foe_mut(t).unwrap();
+        if step != V::ZERO {
+            // Those with a hard front turn slowly, so walking around them works.
+            let want = if distance < info.reach { away } else { step };
+            f.face = if info.shell > 0 {
+                (f.face.with_len(1000) + want.with_len(140)).with_len(1000)
+            } else {
+                want.with_len(1000)
+            };
+        }
+        f.pos = p;
+        if turn_back {
+            f.turn = -f.turn;
+        }
+    }
+
+    /// Only a few at once attack each hero, so a crowd stays readable.
+    fn may_attack(&self, t: u16) -> bool {
+        let busy = self.foes.iter().filter(|f| f.id != t && matches!(f.act, Act::Warn { .. })).count();
+        busy < TOKENS * self.party() as usize
+    }
+
+    fn elite_ways(&mut self, t: u16) {
+        let f = self.foe(t).unwrap();
+        let Some(way) = f.elite else { return };
+        let (at, max, damage) = (f.pos, f.max, f.damage);
+        let beat = (self.tick + t as u32) % 120;
+        match way {
+            Trait::Burning if beat.is_multiple_of(12) => {
+                self.zone(ZoneKind::Flame, None, at, 850, 6, 70, 8 + damage / 6);
+            }
+            Trait::Mending if beat.is_multiple_of(20) => {
+                let f = self.foe_mut(t).unwrap();
+                f.hp = (f.hp + max / 60).min(max);
+            }
+            Trait::Armoured if beat == 0 => {
+                let f = self.foe_mut(t).unwrap();
+                f.shield = f.shield.max(max / 5);
+            }
+            Trait::Stormy if beat == 30 => {
+                if let Some((_, to)) = self.prey(at) {
+                    self.zone(ZoneKind::Slam, None, to, 1_500, 22, 1, damage);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Shows on the ground what is about to happen.
+    fn telegraph(&mut self, t: u16, aim: V, at: V) {
+        let f = self.foe(t).unwrap();
+        let (info, pos, r, damage) = (f.kind.info(), f.pos, f.radius(), f.damage);
+        let warn = info.warn as u16;
+        match info.mind {
+            Mind::Burst => self.zone(ZoneKind::Slam, None, pos, 2_000, warn + 1, 1, damage),
+            Mind::Lob => {
+                self.zone(ZoneKind::Slam, None, at, 1_500, warn + 14, 1, damage);
+                self.zone(ZoneKind::Acid, None, at, 1_500, warn + 14, 90, damage / 3);
+            }
+            Mind::Burrow => {
+                self.zone(ZoneKind::Slam, None, at, 1_300, warn + 16, 1, damage);
+                let f = self.foe_mut(t).unwrap();
+                f.pos = at;
+                f.act = Act::Under { ticks: warn as i32 + 16 };
+            }
+            Mind::Leap => {
+                let to = self.room.keep(pos + aim, r);
+                self.zone(ZoneKind::Slam, None, to, r + 900, warn + 9, 1, damage);
+            }
+            Mind::Bite => {
+                let front = pos + aim.clamp_len(info.reach);
+                self.zone(ZoneKind::Slam, None, front, 520 + r, warn, 1, damage);
+            }
+            _ => {}
+        }
+    }
+
+    /// The warning is over.
+    fn strike(&mut self, t: u16, aim: V) {
+        let f = self.foe(t).unwrap().clone();
+        let (info, at) = (f.kind.info(), f.pos);
+        match info.mind {
+            Mind::Shoot(count, apart) => {
+                self.events.push(Event::FoeShot { at });
+                for n in 0..count as i32 {
+                    let turn = (2 * n - count as i32 + 1) * apart as i32 / 2;
+                    self.spit(at, turned(aim, turn), 290, f.damage, Shot::Spit);
+                }
+            }
+            Mind::Turret(count) => {
+                let turn = self.rng.below(60) as i32;
+                self.spit_around(at, count as i32, turn, f.damage, Shot::Spit);
+            }
+            Mind::Charge => {
+                let dir = aim.with_len(560);
+                self.foe_mut(t).unwrap().act = Act::Rush { ticks: 13, dir, hit: 0 };
+            }
+            Mind::Leap => {
+                let to = self.room.keep(at + aim, f.radius());
+                self.foe_mut(t).unwrap().act = Act::Jump { ticks: 9, total: 9, from: at, to };
+            }
+            Mind::Burst => {
+                if let Some(f) = self.foe_mut(t) {
+                    f.hp = 0;
+                }
+                self.events.push(Event::FoeDown { at, kind: f.kind, elite: f.elite.is_some() });
+            }
+            Mind::Heal => {
+                let hurt = self.foes.iter().filter(|o| o.id != t && o.here() && o.hp < o.max && o.pos.within(at, 7_000));
+                if let Some(o) = hurt.min_by_key(|o| o.hp * 100 / o.max).map(|o| o.id) {
+                    let o = self.foe_mut(o).unwrap();
+                    let more = if o.kind.boss() { o.max / 40 } else { o.max * 3 / 10 };
+                    o.hp = (o.hp + more).min(o.max);
+                    let to = o.pos;
+                    self.events.push(Event::Boom { at: to, radius: 700, by: None, paint: Paint::Spore });
+                }
+            }
+            Mind::Guard => {
+                for o in self.foes_within(at, 5_000) {
+                    if o != t {
+                        let o = self.foe_mut(o).unwrap();
+                        o.shield = o.shield.max(o.max / 4);
+                    }
+                }
+                self.events.push(Event::Ring { at });
+            }
+            Mind::Call(kind) => {
+                if self.foes.len() < 26 {
+                    for n in 0..3 {
+                        let p = self.room.keep(at + turned(v(1_300, 0), n * 120), 300);
+                        self.appear(kind, p, None, 14);
+                    }
+                }
+            }
+            Mind::Blow => self.gust(at, 1_500, true, 6_000, f.damage),
+            Mind::Bite | Mind::Lob | Mind::Burrow | Mind::Boss => {}
+        }
+    }
+
+    pub(crate) fn push_hero(&mut self, i: usize, by: V) {
+        let h = &self.heroes[i];
+        if h.has(crate::gifts::Relic::HeavySoles) || h.storm > 0 || h.down {
+            return;
+        }
+        let p = self.room.keep(h.pos + by, HERO_RADIUS);
+        self.heroes[i].pos = p;
+    }
+
+    /// Wind that pushes heroes away or pulls them in.
+    fn gust(&mut self, at: V, by: i32, out: bool, reach: i32, damage: i32) {
+        self.events.push(Event::Gust { at, out });
+        for i in 0..SEATS {
+            let away = self.heroes[i].pos - at;
+            if self.heroes[i].alive() && away.len() < reach {
+                let dir = if away == V::ZERO { v(0, -1) } else { away };
+                self.push_hero(i, if out { dir.with_len(by) } else { -dir.with_len(by.min(away.len())) });
+                if damage > 0 {
+                    self.hurt(i, damage, None);
+                }
+            }
+        }
+    }
+
+    // ---- bosses ----
+
+    fn step_boss(&mut self, t: u16) {
+        let f = self.foe(t).unwrap().clone();
+        let phase = match f.hp * 3 / f.max.max(1) {
+            2.. => 0,
+            1 => 1,
+            _ => 2,
+        };
+        if phase > f.boss.phase {
+            let f = self.foe_mut(t).unwrap();
+            f.boss.phase = phase;
+            f.boss.left = 0;
+            f.boss.index = 0;
+            f.cd = 45;
+            f.act = Act::Walk;
+            let at = f.pos;
+            self.events.push(Event::Phase { foe: t });
+            // Everything of the old phase goes, with a push.
+            self.shots.retain(|s| s.by.is_some());
+            self.zones.retain(|z| z.by.is_some());
+            self.gust(at, 1_800, true, 6_000, 0);
+            if self.setup.depth >= 19 && phase == 1 {
+                let world = self.run.world;
+                let kind = self.random_foe(world);
+                let way = self.random_trait();
+                let p = self.room.anywhere(&mut self.rng.clone(), &[at], 4_000);
+                self.appear(kind, p, Some(way), 20);
+            }
+            return;
+        }
+        match f.act {
+            Act::Rush { ticks, dir, hit } => {
+                let to = self.room.keep(f.pos + dir, f.radius());
+                let mut hit = hit;
+                for i in 0..SEATS {
+                    let near = self.heroes[i].alive() && self.heroes[i].pos.within(to, f.radius() + HERO_RADIUS);
+                    if near && hit & (1 << i) == 0 {
+                        hit |= 1 << i;
+                        self.hurt(i, f.damage, Some(t));
+                        let side = if dir.left().dot(self.heroes[i].pos - to) > 0 { dir.left() } else { -dir.left() };
+                        self.push_hero(i, side.with_len(1_500));
+                    }
+                }
+                let stuck = to.dist(f.pos) < dir.len() / 3;
+                // It may just have died of what hurting someone did to it.
+                let Some(f) = self.foe_mut(t) else { return };
+                f.pos = to;
+                f.act = if ticks <= 1 || stuck { Act::Walk } else { Act::Rush { ticks: ticks - 1, dir, hit } };
+                return;
+            }
+            Act::Jump { ticks, total, from, to } => {
+                let f = self.foe_mut(t).unwrap();
+                f.pos = from + (to - from).scale(total - ticks + 1, total);
+                f.act = if ticks <= 1 { Act::Walk } else { Act::Jump { ticks: ticks - 1, total, from, to } };
+                return;
+            }
+            Act::Under { ticks } => {
+                let f = self.foe_mut(t).unwrap();
+                f.act = if ticks <= 1 { Act::Walk } else { Act::Under { ticks: ticks - 1 } };
+                return;
+            }
+            Act::Warn { ticks, aim } => {
+                let f = self.foe_mut(t).unwrap();
+                f.act = if ticks <= 1 {
+                    Act::Rush { ticks: 22, dir: aim.with_len(620), hit: 0 }
+                } else {
+                    Act::Warn { ticks: ticks - 1, aim }
+                };
+                return;
+            }
+            _ => {}
+        }
+        let Some((hero, at)) = self.prey(f.pos) else { return };
+        let list = moves(f.kind, f.boss.phase as usize);
+        let next = list[f.boss.index as usize % list.len()];
+        if f.boss.left > 0 {
+            if f.boss.wait > 0 {
+                self.foe_mut(t).unwrap().boss.wait -= 1;
+                return;
+            }
+            self.boss_part(t, next, at);
+            let short = self.setup.depth >= 13;
+            let Some(f) = self.foe_mut(t) else { return };
+            f.boss.left -= 1;
+            if f.boss.left == 0 {
+                f.boss.index = f.boss.index.wrapping_add(1);
+                let rest = [46, 36, 26][f.boss.phase as usize];
+                f.cd = if short { rest * 7 / 10 } else { rest };
+            }
+            return;
+        }
+        let tick = self.tick;
+        let f = self.foe_mut(t).unwrap();
+        f.cd -= 1;
+        if f.cd <= 0 {
+            f.boss.left = match next {
+                Move::Slams(n, _) | Move::Rings(n) | Move::Charges(n) | Move::Dive(n) => n,
+                Move::Spiral(_) => 14,
+                Move::Burst(_) => 2,
+                Move::Inhale => 14,
+                _ => 1,
+            };
+            f.boss.wait = 6;
+            f.boss.spin = (tick % 360) as i32;
+            self.events.push(Event::FoeWarn { foe: t });
+            return;
+        }
+        // Between moves it comes closer.
+        let speed = f.kind.info().speed * self.pace() / 100;
+        let f = self.foe(t).unwrap();
+        let away = at - f.pos;
+        let face = if away == V::ZERO { f.face } else { away.with_len(1000) };
+        let mut p = f.pos;
+        if speed > 0 && away.len() > f.radius() + 1_600 {
+            let way = match hero {
+                Some(i) if !self.room.sees(f.pos, at) => self.room.way(i, f.pos),
+                _ => away,
+            };
+            p = self.room.keep(f.pos + way.with_len(speed), f.radius());
+        }
+        let f = self.foe_mut(t).unwrap();
+        (f.pos, f.face) = (p, face);
+    }
+
+    /// One part of a boss's move.
+    fn boss_part(&mut self, t: u16, what: Move, at: V) {
+        let f = self.foe(t).unwrap().clone();
+        let (pos, r, damage) = (f.pos, f.radius(), f.damage);
+        let mut wait = 0;
+        let toward = if at == pos { v(0, -1000) } else { (at - pos).with_len(1000) };
+        match what {
+            Move::Slams(_, radius) => {
+                for i in 0..SEATS {
+                    if self.seen(i) {
+                        let to = self.heroes[i].pos;
+                        self.zone(ZoneKind::Slam, None, to, radius, 19, 1, damage);
+                    }
+                }
+                wait = 12;
+            }
+            Move::Rain(count) => {
+                for n in 0..count {
+                    let to = self.somewhere();
+                    self.zone(ZoneKind::Slam, None, to, 1_700, 22 + n as u16 * 3, 1, damage);
+                }
+            }
+            Move::Lines(count) => {
+                for n in 0..count as i32 {
+                    let dir = turned(toward, (2 * n - count as i32 + 1) * 180 / (count as i32).max(4) / 2 * 2);
+                    let id = self.id();
+                    self.zones.push(Zone {
+                        id,
+                        kind: ZoneKind::Line,
+                        by: None,
+                        pos,
+                        to: pos + dir.with_len(17_000),
+                        radius: 640,
+                        delay: 24,
+                        total: 24,
+                        ticks: 1,
+                        damage,
+                        hit: 0,
+                    });
+                }
+            }
+            Move::Burst(count) => {
+                self.spit_around(pos, count as i32, f.boss.left as i32 * 180 / count as i32, damage * 6 / 10, Shot::Orb);
+                wait = 16;
+            }
+            Move::Spiral(arms) => {
+                self.spit_around(pos, arms as i32, f.boss.spin, damage * 6 / 10, Shot::Orb);
+                self.foe_mut(t).unwrap().boss.spin += 13 * f.turn as i32;
+                wait = 4;
+            }
+            Move::Fan(count) => {
+                self.events.push(Event::FoeShot { at: pos });
+                for n in 0..count as i32 {
+                    let dir = turned(toward, (2 * n - count as i32 + 1) * 7);
+                    self.spit(pos, dir, 270, damage * 6 / 10, Shot::Orb);
+                }
+            }
+            Move::Rings(_) => {
+                self.events.push(Event::Ring { at: pos });
+                let gap = turned(v(0, 1000), self.rng.below(360) as i32);
+                let id = self.id();
+                let reach = 17_000;
+                self.zones.push(Zone {
+                    id,
+                    kind: ZoneKind::Ring,
+                    by: None,
+                    pos,
+                    to: gap,
+                    radius: reach,
+                    delay: 12,
+                    total: 12,
+                    ticks: ((reach - r) / RING_SPEED) as u16,
+                    damage: damage * 8 / 10,
+                    hit: 0,
+                });
+                wait = 30;
+            }
+            Move::Charges(_) => {
+                let f = self.foe_mut(t).unwrap();
+                f.face = toward;
+                f.act = Act::Warn { ticks: if f.boss.phase == 2 { 13 } else { 17 }, aim: toward };
+                let id = self.id();
+                self.zones.push(Zone {
+                    id,
+                    kind: ZoneKind::Line,
+                    by: None,
+                    pos,
+                    to: pos + toward.with_len(13_000),
+                    radius: r,
+                    delay: 17,
+                    total: 17,
+                    ticks: 1,
+                    // Only the warning. Its body does the damage.
+                    damage: 0,
+                    hit: 0,
+                });
+                wait = 8;
+            }
+            Move::Jump => {
+                let to = self.room.keep(at, r);
+                self.zone(ZoneKind::Slam, None, to, r + 1_100, 20, 1, damage);
+                let id = self.id();
+                let gap = toward.left();
+                let reach = 13_000;
+                self.zones.push(Zone {
+                    id,
+                    kind: ZoneKind::Ring,
+                    by: None,
+                    pos: to,
+                    to: gap,
+                    radius: reach,
+                    delay: 22,
+                    total: 22,
+                    ticks: ((reach - r) / RING_SPEED) as u16,
+                    damage: damage * 7 / 10,
+                    hit: 0,
+                });
+                self.foe_mut(t).unwrap().act = Act::Jump { ticks: 19, total: 19, from: pos, to };
+            }
+            Move::Dive(_) => {
+                let to = self.room.keep(at, r);
+                self.zone(ZoneKind::Slam, None, to, r + 900, 30, 1, damage);
+                let f = self.foe_mut(t).unwrap();
+                f.act = Act::Under { ticks: 30 };
+                f.pos = to;
+                wait = 14;
+            }
+            Move::Call(kind, count) => {
+                let count = count as i32 + (self.party() - 1) * count as i32 / 2;
+                let room = 22 - self.foes.len() as i32;
+                for n in 0..count.min(room) {
+                    let to = self.room.keep(pos + turned(v(r + 1_800, 0), n * 360 / count), 400);
+                    self.appear(kind, to, None, 18);
+                }
+            }
+            Move::Pools(count) => {
+                for n in 0..count {
+                    let to = if n == 0 { at } else { self.somewhere() };
+                    self.zone(ZoneKind::Acid, None, to, 1_900, 20 + n as u16 * 2, 150, damage / 3);
+                }
+            }
+            Move::Inhale => {
+                self.gust(pos, 165, false, 14_000, 0);
+                if f.boss.left == 14 {
+                    self.zone(ZoneKind::Slam, None, pos, r + 2_300, 34, 1, damage * 5 / 4);
+                }
+                wait = 1;
+            }
+            Move::Exhale => self.gust(pos, 2_600, true, 14_000, damage / 4),
+        }
+        if let Some(f) = self.foe_mut(t) {
+            f.boss.wait = wait;
+        }
+    }
+
+    fn somewhere(&mut self) -> V {
+        let mut rng = self.rng.clone();
+        let p = self.room.anywhere(&mut rng, &[], 0);
+        self.rng = rng;
+        p
+    }
+}
