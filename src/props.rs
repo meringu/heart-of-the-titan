@@ -51,6 +51,7 @@ pub struct Props {
     plates: [Vec<(Vec3, Clay)>; 4],
     walls: [Clay; 4],
     bush: [Clay; 2],
+    doll: [Clay; 2],
 }
 
 impl Default for Props {
@@ -62,7 +63,7 @@ impl Default for Props {
             bell: bell(),
             fire: fire(),
             merchant: merchant(),
-            shrines: (0..16).map(shrine).collect(),
+            shrines: (0..32).map(|n| if n < 16 { shrine(n) } else { later_shrine(n) }).collect(),
             nerve: nerve(),
             doors: [0, 1, 2, 3].map(door),
             gate: gate(),
@@ -72,6 +73,7 @@ impl Default for Props {
             plates: [1, 2, 3, 4].map(plate),
             walls: [1, 2, 3, 4].map(wall_stone),
             bush: bush(),
+            doll: doll(),
         }
     }
 }
@@ -533,6 +535,371 @@ fn orb(n: usize) -> Clay {
 
 // ---- event places ----
 
+/// One of the two spirits that argue: of fire, and of night.
+fn spirit(first: bool) -> Clay {
+    let (paint, tail) = if first { (glow(0xff9a4a, 0.7), glow(0xffd880, 1.6)) } else { (glow(0x9d8cff, 0.7), glow(0xd8f0ff, 1.6)) };
+    lathe(&[(-0.62, 0.0), (-0.40, 0.12), (-0.15, 0.27), (0.08, 0.32), (0.26, 0.22), (0.36, 0.0)], 8, paint)
+        .and(needle(vec3(0.0, 0.26, -0.05), vec3(0.0, 0.34, -0.20), 0.13, paint, tail))
+        .and(ball(Vec3::splat(0.08), 0, tail).at(0.36, -0.05, 0.10).both())
+        .and(eyes(0.12, 0.06, 0.27, 0.06))
+}
+
+/// The hand of whoever takes the toll.
+fn toll_hand() -> Clay {
+    let skin = rgb(0x8ac0a0);
+    tube(&[(vec3(0.0, -0.10, 0.0), 0.13), (vec3(0.0, 0.42, 0.0), 0.11)], 7, skin)
+        .and(ball(vec3(0.21, 0.09, 0.20), 1, skin).turn(rx(0.5)).at(0.0, 0.50, 0.03))
+        .and(many(4, |n| {
+            let k = n as f32 - 1.5;
+            tube(&[(vec3(k * 0.10, 0.52, 0.10), 0.05), (vec3(k * 0.15, 0.54, 0.30), 0.045), (vec3(k * 0.15, 0.66, 0.38), 0.03)], 5, skin)
+        }))
+        .and(tube(&[(vec3(0.16, 0.50, 0.0), 0.05), (vec3(0.32, 0.60, 0.08), 0.035)], 5, skin))
+}
+
+/// The climber whose lamp broke. Her hips are at the origin.
+fn climber(sits: bool) -> Clay {
+    let (coat, scarf, skin, hair, dark) = (rgb(0xf0b040), rgb(0x2f8f98), rgb(0xe8b088), rgb(0x7a3a2c), rgb(0x4a4460));
+    let leg = if sits {
+        tube(&[(vec3(0.12, 0.04, 0.0), 0.11), (vec3(0.13, 0.05, 0.34), 0.10), (vec3(0.13, -0.32, 0.38), 0.075)], 6, dark).and(ball(vec3(0.09, 0.07, 0.14), 0, rgb(0x5a3a34)).at(0.13, -0.38, 0.43))
+    } else {
+        tube(&[(vec3(0.12, 0.04, 0.0), 0.11), (vec3(0.13, -0.36, 0.0), 0.08)], 6, dark).and(ball(vec3(0.09, 0.07, 0.14), 0, rgb(0x5a3a34)).at(0.13, -0.38, 0.04))
+    };
+    lathe(&[(-0.06, 0.24), (0.06, 0.25), (0.34, 0.20), (0.50, 0.13)], 8, coat)
+        .and(leg.both())
+        .and(lathe(&[(0.44, 0.17), (0.50, 0.19), (0.57, 0.15)], 8, scarf))
+        .and(ball(vec3(0.19, 0.19, 0.18), 1, skin).at(0.0, 0.70, 0.03))
+        .and(eyes(0.075, 0.70, 0.185, 0.035))
+        .and(ball(vec3(0.215, 0.19, 0.19), 1, hair).at(0.0, 0.77, -0.045))
+        .and(tube(&[(vec3(0.0, 0.76, -0.20), 0.08), (vec3(0.08, 0.50, -0.27), 0.075), (vec3(0.12, 0.26, -0.27), 0.03)], 6, hair))
+}
+
+/// The print of a boot that points to +z.
+fn print(paint: Paint) -> Clay {
+    lathe(&[(0.0, 0.10), (0.015, 0.09)], 8, paint).put(size(1.0, 1.0, 1.6)).at(0.0, 0.0, 0.07).and(lathe(&[(0.0, 0.075), (0.015, 0.065)], 7, paint).at(0.0, 0.0, -0.17))
+}
+
+/// Where the feet stood in an old fight: x, z and turn.
+const STEPS: [(f32, f32, f32); 10] = [
+    (-0.95, 0.62, 1.9),
+    (-0.72, 0.30, 1.7),
+    (-0.42, 0.52, 1.5),
+    (-0.12, 0.20, 1.2),
+    (0.30, 0.42, 0.7),
+    (0.62, 0.10, -0.1),
+    (0.72, -0.34, -1.2),
+    (0.28, -0.42, -2.0),
+    (-0.08, -0.72, -2.6),
+    (-0.50, -0.42, 2.7),
+];
+
+/// The hull of a boat along x, 1.2 to each side.
+fn hull(paint: Paint) -> Clay {
+    // Along, half as wide, the edge and the keel.
+    let stations = [(-1.10f32, 0.30f32, 0.52f32, 0.10f32), (-0.55, 0.46, 0.44, 0.0), (0.15, 0.48, 0.44, 0.0), (0.75, 0.32, 0.54, 0.05), (1.25, 0.02, 0.76, 0.30)];
+    let mut out = Clay::default();
+    let ring = |(x, w, high, low): (f32, f32, f32, f32), side: f32| [vec3(x, high, w * side), vec3(x, (high + low) / 2.0, w * 0.85 * side), vec3(x, low, w * 0.12 * side)];
+    let mut skin = |q: [Vec3; 4], paint: Paint| {
+        out.quad(q[0], q[1], q[2], q[3], paint);
+        out.quad(q[3], q[2], q[1], q[0], paint);
+    };
+    for side in [1.0f32, -1.0] {
+        for w in stations.windows(2) {
+            let (a, b) = (ring(w[0], side), ring(w[1], side));
+            skin([a[0], b[0], b[1], a[1]], paint);
+            skin([a[1], b[1], b[2], a[2]], shade(paint, 0.7));
+        }
+    }
+    let (l, r) = (ring(stations[0], 1.0), ring(stations[0], -1.0));
+    skin([l[0], r[0], r[1], l[1]], shade(paint, 0.85));
+    skin([l[1], r[1], r[2], l[2]], shade(paint, 0.6));
+    for side in [1.0f32, -1.0] {
+        let rim: Vec<_> = stations.iter().map(|s| (ring(*s, side)[0], 0.04)).collect();
+        out = out.and(tube(&rim, 4, BONE));
+    }
+    out
+}
+
+/// The places of the events that came after the first 16.
+fn later_shrine(event: usize) -> Vec<Clay> {
+    let slab = |w: f32, h: f32, paint: Paint| block(vec3(w, h, 0.34), paint).rough(0.06, event as u32 + 2).at(0.0, h / 2.0, 0.0);
+    let rope = rgb(0xe8cc8a);
+    match event {
+        // The egg hatches, on the scarf that kept it warm.
+        16 => {
+            let shell = glow(0xbdf0e4, 0.5);
+            let spots = |r: f32, y: f32| many(5, move |n| ball(Vec3::splat(0.06), 0, rgb(0x4a8a90)).at((n as f32 * 1.256).sin() * r, y + 0.05 * (n % 2) as f32, (n as f32 * 1.256).cos() * r));
+            let scarf = many(3, |n| hoop(0.62 - 0.13 * n as f32, 0.17, 0.17, 12, [rgb(0xd8584a), rgb(0xf0d8a8), rgb(0xd8584a)][n]).at(0.0, 0.12 + 0.03 * n as f32, 0.0))
+                .and(sheet(&[vec3(0.50, 0.10, 0.45), vec3(0.95, 0.05, 0.80), vec3(1.15, 0.05, 0.60), vec3(0.72, 0.10, 0.25)], rgb(0xf0d8a8)));
+            let teeth = many(8, |n| {
+                let a = n as f32 / 8.0 * TAU;
+                needle(vec3(a.sin() * 0.37, 0.48, a.cos() * 0.37), vec3(a.sin() * 0.03, 0.16, a.cos() * 0.03), 0.12, shell, shell)
+            });
+            let low = lathe(&[(0.10, 0.18), (0.24, 0.35), (0.42, 0.41), (0.52, 0.39)], 10, shell).and(teeth).and(spots(0.38, 0.32));
+            let piece = |x: f32, z: f32, a: f32| lathe(&[(0.0, 0.15), (0.06, 0.09), (0.08, 0.0)], 5, shell).turn(rx(a)).at(x, 0.10, z);
+            let yellow = rgb(0xffd850);
+            let bird = ball(vec3(0.33, 0.33, 0.31), 1, yellow)
+                .and(eyes(0.13, 0.06, 0.27, 0.065))
+                .and(lathe(&[(0.0, 0.08), (0.16, 0.0)], 4, rgb(0xff8a30)).turn(rx(PI / 2.0)).at(0.0, -0.03, 0.27))
+                .and(leaf(0.26, 0.20, -0.04, shade(yellow, 0.85)).turn(ry(1.1)).turn(rz(0.5)).at(0.26, -0.06, 0.0).both())
+                // The top of the egg is its hat.
+                .and(lathe(&[(0.22, 0.27), (0.34, 0.20), (0.44, 0.08), (0.46, 0.0)], 9, shell).and(spots(0.19, 0.32)).turn(rz(-0.22) * rx(-0.12)));
+            vec![scarf.and(low).and(piece(-0.75, 0.55, 0.4)).and(piece(0.30, 0.85, -0.5)).and(piece(-0.42, 0.88, 0.2)), bird]
+        }
+        // The other end of the rope.
+        17 => {
+            let (rock, iron) = (rgb(0xa89cac), rgb(0x565c70));
+            let pillar = tube(&[(vec3(-0.75, 0.0, -0.45), 0.46), (vec3(-0.70, 0.9, -0.50), 0.36), (vec3(-0.45, 1.65, -0.45), 0.32), (vec3(0.05, 2.00, -0.35), 0.24), (vec3(0.32, 1.98, -0.28), 0.08)], 7, rock)
+                .rough(0.05, 5)
+                .top(MOSS, 0.75)
+                .and(stones(5, 0.62, 0.17, rock).at(-0.55, 0.0, -0.30));
+            let hook = tube(&[(vec3(0.10, 1.92, -0.12), 0.07), (vec3(0.12, 1.74, 0.02), 0.065), (vec3(0.12, 1.60, 0.14), 0.065), (vec3(0.12, 1.76, 0.30), 0.03)], 5, iron);
+            let bag = lathe(&[(-1.42, 0.16), (-1.34, 0.30), (-1.08, 0.31), (-0.88, 0.13), (-0.84, 0.10), (-0.74, 0.19)], 8, rgb(0xc8784a))
+                .and(lathe(&[(-0.90, 0.145), (-0.83, 0.135)], 8, rope))
+                .and(block(vec3(0.20, 0.18, 0.04), rgb(0xe8b060)).turn(rz(0.12)).at(0.02, -1.18, 0.30));
+            let line = hoop(0.10, 0.05, 0.05, 8, rope).turn(rz(PI / 2.0)).and(lathe(&[(-0.86, 0.05), (-0.05, 0.05)], 5, rope));
+            vec![pillar.and(hook), line.and(bag)]
+        }
+        // Someone knocks back.
+        18 => {
+            let paint = rgb(0xb0a0b4);
+            let wall = many(7, |n| {
+                let (x, w, h) = [(-0.92, 0.55, 1.35), (0.92, 0.55, 1.45), (-0.62, 0.50, 1.85), (0.62, 0.52, 1.80), (0.0, 0.90, 0.42), (-0.22, 0.60, 2.15), (0.28, 0.55, 2.05)][n];
+                slab(w, h, shade(paint, [0.9, 0.84, 1.0, 1.08, 0.92, 0.95, 1.04][n])).at(x, 0.0, if n > 4 { -0.24 } else { -0.05 * (n % 2) as f32 })
+            })
+            .top(MOSS, 0.7)
+            .at(0.0, 0.0, -0.35);
+            let stone = ball(vec3(0.44, 0.46, 0.22), 1, shade(paint, 1.25)).rough(0.05, 9);
+            let ring = hoop(1.0, 0.055, 0.055, 14, glow(0xffe8a8, 1.3)).turn(rx(PI / 2.0));
+            vec![wall.and(stones(3, 0.24, 0.09, paint).at(0.15, 0.0, 0.25)), stone, ring]
+        }
+        // They are back: on one stone, side by side.
+        19 => vec![
+            pool(0.95, 0.05, rgb(0x8a78a8)).and(ball(vec3(0.95, 0.20, 0.50), 1, STONE).rough(0.05, 4).at(0.0, 0.10, -0.05)).and(many(6, |n| {
+                let a = n as f32 / 6.0 * TAU + 0.3;
+                ball(Vec3::splat(0.07), 0, if n % 2 == 0 { glow(0xffd880, 1.6) } else { glow(0xd8f0ff, 1.6) }).at(a.sin() * 0.95, 0.09, a.cos() * 0.95)
+            })),
+            spirit(true),
+            spirit(false),
+        ],
+        // The toll, again.
+        20 => {
+            let floor = many(7, |n| {
+                let a = n as f32 / 7.0 * TAU + 0.2;
+                let k = [1.0, 0.8, 1.15][n % 3];
+                block(vec3(0.62 * k, 0.12, 0.46), shade(STONE, [1.0, 0.86, 1.12][n % 3])).rough(0.04, n as u32 + 1).turn(rx(-0.55)).at(0.0, 0.18, 0.80).turn(ry(a))
+            });
+            vec![pool(0.72, 0.03, INK).and(floor).and(stones(5, 1.12, 0.10, STONE)), toll_hand().put(even(1.75))]
+        }
+        // The climber with the lamp.
+        21 => {
+            let bag = pack(rgb(0xc8584a)).put(even(1.35)).turn(ry(-0.35)).at(0.62, 0.44, 0.10).and(lathe(&[(0.0, 0.09), (0.26, 0.09), (0.32, 0.04)], 6, GOLD).turn(rz(-0.5)).at(0.88, 0.72, -0.02));
+            let arm = |side: f32, hand: Vec3| tube(&[(vec3(side * 0.15, 0.42, 0.0), 0.075), (vec3(side * 0.30, 0.32, 0.10), 0.06), (hand, 0.05)], 5, rgb(0xf0b040)).and(ball(Vec3::splat(0.065), 0, rgb(0xe8b088)).at(hand.x, hand.y, hand.z));
+            let her = climber(false).and(arm(-1.0, vec3(-0.44, 0.56, 0.22))).and(arm(1.0, vec3(0.38, 0.12, 0.10))).turn(ry(-0.1));
+            vec![bag.and(her.at(-0.20, 0.44, 0.0)).and(stones(4, 1.05, 0.12, STONE)), lamp_clay(LAMP)]
+        }
+        // A climber in the dark: nothing here glows.
+        22 => {
+            let ledge = block(vec3(1.90, 0.58, 0.80), STONE).rough(0.07, 3).top(MOSS, 0.8).at(0.0, 0.29, -0.35).and(slab(1.5, 1.35, shade(STONE, 0.8)).at(-0.1, 0.0, -0.80)).and(stones(4, 0.90, 0.13, STONE));
+            let arm = tube(&[(vec3(0.15, 0.42, 0.0), 0.075), (vec3(0.24, 0.24, 0.12), 0.06), (vec3(0.12, 0.14, 0.28), 0.05)], 5, rgb(0xf0b040)).both();
+            let glass = rgb(0x9ab0b8);
+            let lamp = lamp_clay(rgb(0x3a3446))
+                .put(even(1.1))
+                .turn(rz(1.25))
+                .at(0.40, 0.76, -0.12)
+                .and(many(6, |n| needle(vec3(0.42 + 0.09 * n as f32, 0.60, 0.02 - 0.09 * (n % 3) as f32), vec3(0.08, 0.05, 0.10 - 0.07 * (n % 3) as f32), 0.05, glass, glass)));
+            vec![ledge.and(lamp), climber(true).and(arm)]
+        }
+        // A loose scale.
+        23 => {
+            let shell = rgb(0xc4b49c);
+            let shape = [(0.0, 0.12), (0.70, 0.12), (1.14, -0.10), (1.20, -0.95), (0.98, -1.45), (0.55, -1.72), (0.10, -1.45), (-0.10, -0.80)];
+            // Rings of growth, from the corner that holds.
+            let scale = many(5, |n| {
+                let k = 1.0 - 0.18 * n as f32;
+                cut(&shape.map(|(x, y)| (x * k, y * k)), (0.52 * k, -0.78 * k), 0.10 + 0.07 * n as f32, shade(shell, [0.62, 1.08][n % 2]))
+            });
+            let wall = slab(0.62, 2.15, STONE).at(-0.86, 0.0, 0.0).and(slab(0.60, 1.95, shade(STONE, 0.9)).at(0.86, 0.0, 0.0)).and(slab(1.7, 0.42, shade(STONE, 1.08)).at(0.0, 1.90, 0.0)).and(slab(1.4, 2.0, rgb(0x3a2c40)).at(0.0, 0.0, -0.22));
+            vec![wall.top(MOSS, 0.6).at(0.0, 0.0, -0.40).and(stones(3, 0.55, 0.11, shell).at(0.2, 0.0, 0.35)), scale.and(ball(Vec3::splat(0.09), 0, shade(STONE, 0.6)).at(0.05, 0.0, 0.10))]
+        }
+        // Rain through the roof.
+        24 => {
+            let roof = tube(&[(vec3(-1.10, 0.0, -0.55), 0.27), (vec3(-0.98, 1.15, -0.60), 0.20), (vec3(-0.50, 1.80, -0.55), 0.20), (vec3(0.45, 1.85, -0.55), 0.20), (vec3(0.98, 1.20, -0.60), 0.20), (vec3(1.10, 0.0, -0.55), 0.27)], 7, STONE).rough(0.05, 8).top(MOSS, 0.6);
+            let pools = many(RAIN.len(), |n| {
+                let (x, z, r) = RAIN[n];
+                pool(r, 0.05, shade(STONE, 0.75)).and(pool(r * 0.86, 0.07, WATER)).and(pool(r * 0.45, 0.075, glow(0xa8ecff, 0.9))).at(x, 0.0, z)
+            });
+            vec![roof.and(pools), lathe(&[(-0.09, 0.0), (-0.04, 0.045), (0.26, 0.0)], 5, glow(0xc8f4ff, 1.0)), hoop(1.0, 0.09, 0.09, 12, glow(0xe8fcff, 0.9))]
+        }
+        // The feather room.
+        25 => {
+            let paints = [rgb(0xfffcf4), rgb(0x3f74c8), rgb(0xf08aa8), rgb(0xfffcf4), rgb(0xf4c860)];
+            let feather = |n: usize, k: f32| leaf(0.84 * k, 0.32 * k, 0.12, paints[n % 5]).and(tube(&[(vec3(0.0, 0.02, -0.12 * k), 0.012), (vec3(0.0, 0.035, 0.55 * k), 0.010)], 3, BONE));
+            let heap = ball(vec3(1.15, 0.36, 0.95), 1, rgb(0xe8e0f4)).rough(0.05, 2).and(many(44, |n| {
+                let a = n as f32 * 2.399_963;
+                let r = (n as f32 / 44.0).sqrt() * 1.12;
+                let h = 0.40 * (1.0 - (r / 1.25).powi(2)).max(0.0).sqrt();
+                feather(n, 1.0).turn(rx(0.12 + 0.35 * r)).turn(rz(0.3 * (n as f32 * 1.7).sin())).turn(ry(a + 0.9 * (n as f32 * 2.3).sin())).at(a.sin() * r, h + 0.03, a.cos() * r * 0.88)
+            }));
+            vec![heap.put(size(0.86, 1.0, 0.86)), feather(0, 0.85), feather(1, 0.85), feather(2, 0.85)]
+        }
+        // A pipe out of tune.
+        26 => {
+            let (wall, bone) = (rgb(0xc4a8cc), rgb(0xf4e4c8));
+            let back = many(8, |n| {
+                let (x, y) = ((n % 4) as f32 * 0.58 - 0.87, 0.42 + 0.75 * (n / 4) as f32);
+                ball(vec3(0.42, 0.50, 0.26), 1, shade(wall, [0.85, 1.0, 0.92][n % 3])).rough(0.05, n as u32 + 1).at(x, y, 0.0)
+            })
+            .at(0.0, 0.0, -0.40);
+            let pipe = tube(&[(vec3(-0.95, 0.98, -0.25), 0.17), (vec3(-0.55, 1.00, 0.0), 0.19), (vec3(0.55, 1.00, 0.0), 0.19), (vec3(0.95, 1.02, 0.02), 0.22), (vec3(1.20, 1.04, 0.04), 0.34)], 9, bone)
+                .and(ball(vec3(0.03, 0.27, 0.27), 1, INK).at(1.20, 1.04, 0.04))
+                .and(many(4, |n| hoop(0.195, 0.03, 0.03, 9, rgb(0x8a6a9a)).turn(rz(PI / 2.0)).at([-0.60, -0.02, 0.28, 0.68][n], 1.0, 0.0)));
+            let holes = many(PIPE.len(), |n| {
+                let wrong = n == PIPE_WRONG;
+                let (a, r) = if wrong { (0.45, 0.10) } else { (0.85, 0.065) };
+                lathe(&[(0.17, r * 1.4), (0.215, r * 1.3)], 7, if wrong { glow(0xff7a3a, 1.2) } else { rgb(0x8a6a9a) }).and(lathe(&[(0.18, r * 0.9), (0.225, r * 0.85)], 7, INK)).turn(rx(a)).at(PIPE[n], 1.0, 0.0)
+            });
+            vec![back.and(pipe).and(holes), ball(Vec3::splat(0.10), 0, glow(0xe8f0ff, 0.9)), ball(vec3(0.13, 0.08, 0.10), 0, glow(0xff8a4a, 1.4))]
+        }
+        // The sunken boat.
+        27 => {
+            let pool = pool(1.20, 0.05, rgb(0x2a6a78)).and(many(3, |n| hoop(0.45 + 0.27 * n as f32, 0.018, 0.018, 14, glow(0x7ad0d0, 0.5)).at(0.05, 0.055, 0.05)));
+            let boat = hull(rgb(0xe0604a))
+                .and(block(vec3(0.16, 0.05, 0.84), WOOD).at(-0.50, 0.36, 0.0))
+                .and(block(vec3(0.16, 0.05, 0.84), WOOD).at(0.22, 0.36, 0.0))
+                .and(tube(&[(vec3(-0.12, 0.05, 0.0), 0.055), (vec3(-0.12, 1.45, 0.0), 0.035)], 5, WOOD))
+                .and(tube(&[(vec3(-0.12, 1.20, 0.0), 0.03), (vec3(-0.72, 0.95, 0.0), 0.025)], 4, WOOD))
+                // The board with its name, worn away.
+                .and(block(vec3(0.42, 0.13, 0.03), BONE).and(many(3, |n| block(vec3(0.07, 0.035, 0.035), INK).turn(rz([0.3, -0.2, 0.1][n])).at(0.12 * n as f32 - 0.12, 0.0, 0.0))).turn(ry(0.28)).at(0.62, 0.42, 0.40));
+            // The nets lie on the water.
+            let knot = |i: usize, j: usize| {
+                let (u, v) = (i as f32 / 5.0, j as f32 / 4.0);
+                vec3(-0.75 + 1.05 * u - 0.12 * v, 0.48 * (1.0 - v).powi(2) + 0.08, 0.16 + 0.82 * v + 0.05 * (i as f32 * 2.0).sin() * v)
+            };
+            let cord = |points: Vec<Vec3>| tube(&points.into_iter().map(|p| (p, 0.014)).collect::<Vec<_>>(), 3, rope);
+            let net = many(6, |i| cord((0..5).map(|j| knot(i, j)).collect())).and(many(4, |j| cord((0..6).map(|i| knot(i, j + 1)).collect()))).and(many(4, |n| ball(Vec3::splat(0.075), 1, rgb(0xff7a4a)).at(knot(n + 1, 4).x, 0.10, knot(n + 1, 4).z)));
+            vec![pool.and(boat.turn(rx(-0.20) * rz(0.10)).at(0.0, 0.02, -0.28)).and(net).and(stones(5, 1.22, 0.13, rgb(0xa88a58)))]
+        }
+        // A pot on the fire.
+        28 => {
+            let (iron, soup) = (rgb(0x4a5068), rgb(0xf09a3c));
+            let pot = lathe(&[(0.36, 0.20), (0.44, 0.40), (0.66, 0.47), (0.84, 0.40), (0.88, 0.45), (0.92, 0.44)], 10, iron)
+                .and(lathe(&[(0.90, 0.38), (0.935, 0.37)], 10, soup))
+                .and(many(5, |n| ball(vec3(0.075, 0.04, 0.075), 0, [rgb(0xe85a3a), rgb(0x8fd05a), rgb(0xfff0c8)][n % 3]).at((n as f32 * 2.4).sin() * 0.21, 0.945, (n as f32 * 2.4).cos() * 0.21)))
+                .and(tube(&[(vec3(0.10, 0.88, -0.08), 0.03), (vec3(0.42, 1.28, -0.30), 0.03)], 5, WOOD));
+            let logs = many(4, |n| tube(&[(vec3(0.0, 0.07, 0.10), 0.08), (vec3(0.0, 0.10, 0.58), 0.08)], 6, WOOD).turn(ry(n as f32 * TAU / 4.0 + 0.5))).and(stones(8, 0.68, 0.14, rgb(0xb0a8b8))).and(stones(3, 0.32, 0.17, rgb(0x8a8298)).put(size(1.0, 1.7, 1.0)));
+            let bowl = lathe(&[(0.0, 0.09), (0.10, 0.18), (0.12, 0.17)], 8, BONE).and(lathe(&[(0.10, 0.14), (0.125, 0.13)], 8, WOOD));
+            let seat = lathe(&[(0.0, 0.25), (0.30, 0.24)], 9, WOOD).and(lathe(&[(0.29, 0.21), (0.32, 0.20)], 9, rgb(0xd8a870)));
+            vec![pot.and(logs).and(bowl.at(0.62, 0.0, 0.78)).and(seat.at(-0.95, 0.0, 0.42)), flame(0.62), ball(Vec3::splat(0.12), 1, rgb(0xf4ecdc))]
+        }
+        // The beating wall.
+        29 => {
+            let (flesh, vein) = (rgb(0xd87a90), glow(0xff7a90, 0.9));
+            let wall = many(7, |n| {
+                let x = (n as f32 - 3.0) * 0.36;
+                let high = [1.62, 1.95, 1.80, 2.05, 1.85, 1.98, 1.55][n];
+                tube(&[(vec3(x * 1.05, 0.0, 0.10), 0.27), (vec3(x, 0.5, 0.0), 0.22), (vec3(x, high - 0.25, -0.05), 0.22), (vec3(x, high, -0.10), 0.12)], 7, shade(flesh, [0.62, 0.80, 0.70][n % 3]))
+            })
+            .at(0.0, 0.0, -0.45);
+            let pipes = many(6, |n| {
+                let side = [1.0, -1.0][n % 2];
+                let (x, y) = [(0.98, 1.72), (1.12, 0.92), (0.80, 0.10)][n / 2];
+                tube(&[(vec3(side * 0.35, 0.98, -0.20), 0.08), (vec3(side * (0.40 + x * 0.36), 0.98 + (y - 0.98) * 0.62, -0.19), 0.055), (vec3(side * x, y, -0.22), 0.02)], 5, vein)
+            });
+            let bulge = ball(vec3(0.58, 0.58, 0.30), 2, flesh).and(many(2, |n| {
+                let r = 0.62 - 0.36 * n as f32;
+                hoop(r * 0.58, 0.04, 0.04, 14, vein).turn(rx(PI / 2.0)).at(0.0, 0.0, 0.30 * (1.0 - r * r).sqrt())
+            }));
+            let wall = wall.and(pipes);
+            vec![wall, bulge]
+        }
+        // Eight masks.
+        30 => {
+            let rack = tube(&[(vec3(-1.42, 1.62, -0.30), 0.06), (vec3(1.42, 1.62, -0.30), 0.06)], 6, WOOD).and(tube(&[(vec3(1.36, 0.0, -0.45), 0.09), (vec3(1.36, 1.72, -0.30), 0.06)], 6, WOOD).both()).and(stones(3, 0.18, 0.12, STONE).at(1.36, 0.0, -0.40).both());
+            let masks = many(8, |n| {
+                let x = (n as f32 - 3.5) * 0.345;
+                let y = 1.06;
+                lathe(&[(1.30, 0.012), (1.60, 0.012)], 3, rope).at(x, 0.0, -0.28).and(mask(n).turn(rx(-0.45)).at(x, y, -0.18))
+            });
+            vec![rack.and(masks)]
+        }
+        // Footprints.
+        _ => {
+            let dust = rgb(0xd8ccb4);
+            let ground = lathe(&[(0.0, 1.32), (0.03, 1.26)], 12, dust).rough(0.03, 6).put(size(1.0, 1.0, 0.84)).and(stones(5, 1.25, 0.10, STONE));
+            let prints = many(STEPS.len(), |n| {
+                let (x, z, a) = STEPS[n];
+                print(rgb(0x4a3a4c)).turn(ry(a)).at(x, 0.055, z)
+            });
+            // Where a foot slid round.
+            let slide = tube(&(0..6).map(|n| { let a = 0.2 + n as f32 * 0.34; (vec3(0.10 + a.sin() * 0.88, 0.035, -0.12 + a.cos() * 0.62), 0.035 * (n as f32 / 5.0 * PI).sin() + 0.008) }).collect::<Vec<_>>(), 4, rgb(0x9a8a80));
+            vec![ground.and(prints).and(slide), print(glow(0xffe08a, 1.5))]
+        }
+    }
+}
+
+/// Pools of rain: x, z and radius.
+const RAIN: [(f32, f32, f32); 6] = [(-0.62, 0.0, 0.36), (0.22, -0.12, 0.27), (0.80, 0.18, 0.31), (-0.12, 0.52, 0.33), (0.52, 0.78, 0.25), (-0.80, 0.72, 0.22)];
+
+/// The holes of the pipe, and the one with the wrong note.
+const PIPE: [f32; 5] = [-0.42, -0.20, 0.13, 0.44, 0.56];
+const PIPE_WRONG: usize = 2;
+
+/// The mask of a spirit, in the order of `SPIRITS`.
+fn mask(n: usize) -> Clay {
+    let c = glow(SPIRIT_COLORS[n], 0.45);
+    let light = mix(c, glow(0xffffff, 0.5), 0.45);
+    let up = |x: f32, y: f32, long: f32| needle(vec3(x, y, 0.0), vec3(x * 0.8, long, 0.0), 0.06, c, light);
+    let sign = match n {
+        0 => up(0.0, 0.16, 0.30).and(up(0.09, 0.12, 0.20).both()),
+        1 => many(3, |k| block(vec3(0.05, 0.22, 0.05), light).at(0.0, 0.30, 0.0).turn(rz((k as f32 - 1.0) * 0.55))),
+        2 => cut(&[(0.06, 0.20), (-0.09, 0.0), (0.0, -0.01), (-0.05, -0.18), (0.10, 0.04), (0.02, 0.05)], (0.0, 0.02), 0.06, light).at(0.0, 0.30, 0.0),
+        3 => lathe(&[(0.0, 0.20), (0.07, 0.19), (0.16, 0.0)], 8, c).and(many(3, |k| ball(Vec3::splat(0.035), 0, light).at(0.09 * k as f32 - 0.09, 0.09, 0.11))).at(0.0, 0.14, 0.0),
+        4 => ball(Vec3::splat(0.065), 1, c).at(0.13, 0.22, 0.0).both().and(many(3, |k| block(vec3(0.035, 0.05, 0.03), INK).at(0.06 * k as f32 - 0.06, -0.15, 0.075))),
+        5 => lathe(&[(0.10, 0.13), (0.22, 0.07), (0.36, 0.0)], 7, c).and(ball(vec3(0.03, 0.05, 0.02), 0, light).at(0.075, -0.08, 0.08)),
+        6 => tube(&[(vec3(0.05, 0.16, 0.0), 0.018), (vec3(0.10, 0.32, 0.03), 0.014)], 3, c).and(ball(Vec3::splat(0.05), 0, light).at(0.10, 0.34, 0.03)).both(),
+        _ => tube(&(0..7).map(|k| { let a = (k as f32 / 6.0 - 0.5) * 3.4; (vec3(a.sin() * 0.14, 0.32 - a.cos() * 0.12, 0.0), 0.012 + 0.045 * (k as f32 / 6.0 * PI).sin()) }).collect::<Vec<_>>(), 5, light),
+    };
+    ball(vec3(0.155, 0.215, 0.07), 1, c)
+        .and(ball(vec3(0.042, 0.052, 0.03), 0, INK).at(0.065, 0.03, 0.062).both())
+        .and(block(vec3(0.03, 0.10, 0.04), light).at(0.0, -0.03, 0.07))
+        .and(sign)
+}
+
+/// A figure of straw on a stick: the stick, and what sways on it, from its foot.
+fn doll() -> [Clay; 2] {
+    let (straw, dark, rope) = (rgb(0xf0cc68), rgb(0xc89a48), rgb(0x8a5a3c));
+    let blue = rgb(0x3f7fd0);
+    let foot = many(5, |n| tube(&[(vec3(0.0, 0.05, 0.12), 0.05), (vec3(0.0, 0.04, 0.42), 0.035)], 4, WOOD).turn(ry(n as f32 * TAU / 5.0)));
+    // Ends of straw stick out where a rope is tied.
+    let brush = |count: usize, r: f32, long: f32| {
+        many(count, move |n| {
+            let a = n as f32 / count as f32 * TAU;
+            needle(vec3(a.sin() * r * 0.6, 0.0, a.cos() * r * 0.6), vec3(a.sin() * r, long * [1.0, 0.8][n % 2], a.cos() * r), 0.055, dark, straw)
+        })
+    };
+    let tie = |r: f32| lathe(&[(-0.035, r), (0.035, r)], 8, rope);
+    let arm = tube(&[(Vec3::ZERO, 0.11), (vec3(0.0, 0.42, 0.0), 0.10)], 7, straw).and(tie(0.115).at(0.0, 0.36, 0.0)).and(brush(6, 0.09, 0.20).at(0.0, 0.40, 0.0)).turn(rz(-PI / 2.0 + 0.10)).at(0.12, 0.86, 0.0);
+    let cross = |x: f32, y: f32| many(2, |n| block(vec3(0.035, 0.13, 0.03), INK).turn(rz(PI / 4.0 + n as f32 * PI / 2.0))).at(x, y, 0.245);
+    let head = ball(vec3(0.27, 0.26, 0.25), 1, rgb(0xf8dc92))
+        // A painted face: crosses for eyes, red cheeks and a smile.
+        .and(cross(0.10, 0.04).and(cross(-0.10, 0.04)))
+        .and(ball(vec3(0.05, 0.04, 0.02), 0, rgb(0xf06a50)).at(0.17, -0.06, 0.20).both())
+        .and(tube(&[(vec3(-0.09, -0.08, 0.235), 0.014), (vec3(0.0, -0.125, 0.235), 0.018), (vec3(0.09, -0.08, 0.235), 0.014)], 3, rgb(0xd0402c)))
+        .and(tie(0.13).at(0.0, 0.25, 0.0))
+        .and(brush(7, 0.12, 0.24).at(0.0, 0.25, 0.0))
+        .turn(rx(-0.38))
+        .at(0.0, 1.22, 0.02);
+    let figure = lathe(&[(0.0, 0.045), (0.50, 0.045)], 5, WOOD)
+        .and(lathe(&[(0.50, 0.24), (0.66, 0.17), (0.92, 0.22), (1.02, 0.12)], 8, straw))
+        .and(brush(10, 0.24, 0.26).turn(rx(PI)).at(0.0, 0.58, 0.0))
+        .and(tie(0.185).at(0.0, 0.67, 0.0))
+        .and(arm.both())
+        .and(lathe(&[(0.95, 0.19), (1.02, 0.21), (1.08, 0.15)], 8, blue))
+        .and(sheet(&[vec3(0.02, 1.00, 0.19), vec3(0.16, 0.98, 0.17), vec3(0.20, 0.72, 0.24), vec3(0.08, 0.70, 0.25)], blue))
+        .and(head);
+    [foot, figure]
+}
+
 fn shrine(event: usize) -> Vec<Clay> {
     let slab = |w: f32, h: f32, paint: Paint| block(vec3(w, h, 0.34), paint).rough(0.06, event as u32 + 2).at(0.0, h / 2.0, 0.0);
     match event {
@@ -706,14 +1073,8 @@ fn shrine(event: usize) -> Vec<Clay> {
         }
         // Two spirits: one of fire, one of night.
         12 => {
-            let spirit = |paint: Paint, tail: Paint| {
-                lathe(&[(-0.62, 0.0), (-0.40, 0.12), (-0.15, 0.27), (0.08, 0.32), (0.26, 0.22), (0.36, 0.0)], 8, paint)
-                    .and(needle(vec3(0.0, 0.26, -0.05), vec3(0.0, 0.34, -0.20), 0.13, paint, tail))
-                    .and(ball(Vec3::splat(0.08), 0, tail).at(0.36, -0.05, 0.10).both())
-                    .and(eyes(0.12, 0.06, 0.27, 0.06))
-            };
             let circle = stones(9, 0.95, 0.13, STONE);
-            vec![circle, spirit(glow(0xff9a4a, 0.7), glow(0xffd880, 1.6)), spirit(glow(0x9d8cff, 0.7), glow(0xd8f0ff, 1.6))]
+            vec![circle, spirit(true), spirit(false)]
         }
         // The toll.
         13 => {
@@ -727,15 +1088,7 @@ fn shrine(event: usize) -> Vec<Clay> {
             });
             let water = block(vec3(1.2, 0.03, 2.1), rgb(0x1c1428)).at(0.0, 0.02, 0.05);
             // Someone below holds up a hand.
-            let skin = rgb(0x8ac0a0);
-            let hand = tube(&[(vec3(0.0, -0.10, 0.0), 0.13), (vec3(0.0, 0.42, 0.0), 0.11)], 7, skin)
-                .and(ball(vec3(0.21, 0.09, 0.20), 1, skin).turn(rx(0.5)).at(0.0, 0.50, 0.03))
-                .and(many(4, |n| {
-                    let k = n as f32 - 1.5;
-                    tube(&[(vec3(k * 0.10, 0.52, 0.10), 0.05), (vec3(k * 0.15, 0.54, 0.30), 0.045), (vec3(k * 0.15, 0.66, 0.38), 0.03)], 5, skin)
-                }))
-                .and(tube(&[(vec3(0.16, 0.50, 0.0), 0.05), (vec3(0.32, 0.60, 0.08), 0.035)], 5, skin));
-            vec![planks.and(rails).and(water), hand]
+            vec![planks.and(rails).and(water), toll_hand()]
         }
         // A clean spring.
         14 => vec![
@@ -881,6 +1234,14 @@ impl Props {
         }
     }
 
+    /// A straw figure that creatures attack. `hurt` is 1 at a hit and falls to 0.
+    pub fn doll(&self, s: &mut Stage, root: Affine3A, time: f32, hurt: f32) {
+        let flash = [1.0, 0.95, 0.8, 0.5 * hurt];
+        s.draw(&self.doll[0], root, flash);
+        let sway = 0.05 * (time * 2.2).sin() + 0.38 * hurt * (time * 21.0).sin();
+        s.draw(&self.doll[1], root * bone(Vec3::ZERO, rz(sway) * rx(-0.22 * hurt)), flash);
+    }
+
     /// One stone of a wall, about 0.4 in radius.
     pub fn wall_stone(&self, s: &mut Stage, root: Affine3A, seed: u32) {
         s.draw(&self.walls[seed as usize % self.walls.len()], root, PLAIN);
@@ -1002,6 +1363,82 @@ impl Props {
             13 => put(1, bone(vec3(0.0, 0.08 + 0.03 * breath, 0.62), rz(0.10 * (time * 1.9).sin()))),
             14 => put(1, bone(vec3(0.18, 0.17, 0.22), rx(0.15 * breath) * rz(0.12 * (time * 1.1).cos()))),
             15 => put(1, at(0.62, 0.24, 0.45) * size(1.0, 1.0 + 0.15 * (time * 9.0).sin(), 1.0)),
+            16 => {
+                let hop = (time * 5.0).sin().max(0.0) * (time * 0.9).sin().max(0.0) * 0.08;
+                put(1, bone(vec3(0.0, 0.62 + hop, 0.0), ry(0.30 * (time * 0.8).sin()) * rx(-0.30) * rz(0.10 * breath)));
+            }
+            17 => put(1, bone(vec3(0.12, 1.66, 0.14), rz(0.07 * breath) * rx(0.03 * (time * 1.1).cos()))),
+            18 => {
+                // Three knocks, then a pause.
+                let clock = time.rem_euclid(3.2);
+                let mut jolt = 0.0f32;
+                for n in 0..3 {
+                    let k = clock - 0.4 * n as f32;
+                    if (0.0..0.9).contains(&k) {
+                        jolt = jolt.max(1.0 - k * 4.0);
+                        put(2, bone(vec3(0.0, 0.98, 0.02), rx(-0.2)) * size(0.45 + 0.55 * k, 0.45 + 0.55 * k, 1.0 - k));
+                    }
+                }
+                put(1, at(0.0, 0.98, -0.22 + 0.10 * jolt.max(0.0)));
+            }
+            19 => {
+                // They nod together.
+                let nod = 0.05 + 0.16 * (time * 2.6).sin().max(0.0);
+                for (n, side) in [(1, 1.0f32), (2, -1.0)] {
+                    put(n, bone(vec3(-side * 0.38, 0.98 + 0.05 * breath, 0.0), ry(side * 0.10) * rx(nod - 0.15)));
+                }
+            }
+            20 => put(1, bone(vec3(0.0, 0.04 * breath, -0.05), ry(0.12 * (time * 0.9).sin()) * rz(0.07 * (time * 1.7).sin()))),
+            21 => put(1, bone(vec3(-0.68, 0.98, 0.26), rz(0.12 * breath) * rx(0.06 * (time * 1.2).cos()))),
+            22 => put(1, bone(vec3(-0.22, 0.62, -0.18), rx(0.04 + 0.02 * breath) * ry(0.10 * (time * 0.6).sin()))),
+            23 => put(1, bone(vec3(-0.44, 1.92, -0.12), rz(-0.34 + 0.05 * (time * 1.3).sin()) * rx(-0.06))),
+            24 => {
+                for (n, (x, z, r)) in RAIN.into_iter().enumerate() {
+                    let k = (time * 0.9 + n as f32 * 0.37).fract();
+                    if k < 0.5 {
+                        put(1, at(x, 0.15 + 1.9 * (1.0 - 4.0 * k * k), z));
+                    } else {
+                        let k = 2.0 * k - 1.0;
+                        put(2, at(x, 0.08, z) * size(r * (0.2 + 0.6 * k), 0.4 * r * (1.0 - k), r * (0.2 + 0.6 * k)));
+                    }
+                }
+            }
+            25 => {
+                for n in 0..3 {
+                    let k = (time * 0.13 + n as f32 / 3.0).fract();
+                    let a = n as f32 * 2.2;
+                    let sway = (time * 1.6 + a).sin();
+                    put(n + 1, bone(vec3(a.sin() * 0.6 + 0.18 * sway, 1.65 - 1.25 * k, a.cos() * 0.5), ry(a + time * 0.4) * rz(0.5 * sway)));
+                }
+            }
+            26 => {
+                // The holes blow one after the other.
+                for (n, x) in PIPE.into_iter().enumerate() {
+                    let k = (time * 0.8 + n as f32 * 0.4).fract();
+                    let wrong = n == PIPE_WRONG;
+                    let shake = if wrong { 0.05 * (time * 31.0).sin() } else { 0.0 };
+                    put(1 + wrong as usize, at(x + shake, 1.20 + 0.60 * k, 0.16 + 0.25 * k) * even((0.4 + k) * (1.0 - k) * 1.8));
+                }
+            }
+            28 => {
+                for (n, (x, z)) in [(0.0, 0.36), (0.32, 0.10), (-0.32, 0.12), (0.0, -0.30)].into_iter().enumerate() {
+                    let f = time * (7.0 + n as f32) + n as f32 * 2.0;
+                    put(1, bone(vec3(x, 0.08, z), rz(f.sin() * 0.10)) * size(1.0, 1.0 + 0.2 * (f * 1.3).sin(), 1.0));
+                }
+                for n in 0..3 {
+                    let k = (time * 0.4 + n as f32 / 3.0).fract();
+                    put(2, at(0.12 * (k * 5.0 + n as f32 * 2.0).sin(), 1.0 + 0.9 * k, -0.05) * even((k * PI).sin()));
+                }
+            }
+            29 => {
+                let beat = (time * 5.5).sin().max(0.0).powi(4);
+                put(1, bone(vec3(0.0, 0.98, -0.24), rx(-0.18)) * size(1.0 + 0.05 * beat, 1.0 + 0.05 * beat, 1.0 + 0.75 * beat));
+            }
+            31 => {
+                // A light goes through the steps.
+                let (x, z, a) = STEPS[(time * 2.2) as usize % STEPS.len()];
+                put(1, bone(vec3(x, 0.066, z), ry(a)) * size(1.04, 1.0, 1.04));
+            }
             _ => {}
         }
     }
