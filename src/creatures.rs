@@ -35,14 +35,48 @@ impl Stage {
     /// `tint` colours the part by its alpha.
     pub fn draw(&mut self, clay: &Clay, at: Affine3A, tint: Paint) {
         let normals = at.matrix3.inverse().transpose();
-        self.corners.extend(clay.corners.iter().map(|c| {
-            let mut paint = c.paint;
-            if tint[3] > 0.0 {
-                paint = mix(paint, [tint[0], tint[1], tint[2], paint[3].max(tint[3] * GLOW)], tint[3]);
-            }
-            Corner { at: at.transform_point3(c.at), normal: (normals * c.normal).normalize_or_zero(), paint, sway: 0.0 }
+        self.corners.extend(clay.corners.iter().map(|c| Corner {
+            at: at.transform_point3(c.at),
+            normal: (normals * c.normal).normalize_or_zero(),
+            paint: tinted(c.paint, tint),
+            sway: 0.0,
         }));
     }
+}
+
+fn tinted(paint: Paint, tint: Paint) -> Paint {
+    if tint[3] > 0.0 { mix(paint, [tint[0], tint[1], tint[2], paint[3].max(tint[3] * GLOW)], tint[3]) } else { paint }
+}
+
+/// Colours of a skin from dark to light: for the coloured parts, and for the grey and pale ones.
+struct Skin {
+    strong: [Paint; 3],
+    pale: [Paint; 3],
+    /// Lies on what faces up.
+    top: Paint,
+}
+
+const SKINS: [Skin; 2] = [
+    // Moss: the Titan's shell.
+    Skin { strong: [rgb(0x2c4426), rgb(0x7a9636), rgb(0xd4dc74)], pale: [rgb(0x3a2c26), rgb(0x94785a), rgb(0xe4d4ac)], top: rgb(0x6cb444) },
+    // Gilded: gold and bone.
+    Skin { strong: [rgb(0x6a3a10), rgb(0xe0a02c), rgb(0xffe48a)], pale: [rgb(0x46302c), rgb(0xd8c09a), rgb(0xfff6e0)], top: rgb(0xf0ae30) },
+];
+
+/// A paint in the colours of a skin. Eyes and glowing parts keep theirs, which tell the forms apart.
+fn dressed(paint: Paint, normal: Vec3, skin: &Skin) -> Paint {
+    let [r, g, b, glow] = paint;
+    let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+    if glow > 0.3 || high < 0.02 {
+        return paint;
+    }
+    // Square roots bring linear light close to what eyes see.
+    let light = (0.3 * r + 0.55 * g + 0.15 * b).sqrt();
+    let ramp = |c: &[Paint; 3]| if light < 0.5 { mix(c[0], c[1], (light - 0.12) / 0.38) } else { mix(c[1], c[2], (light - 0.5) / 0.4) };
+    let colour = ((1.0 - low / high) * 2.2 - 0.9).clamp(0.0, 1.0);
+    let top = ((normal.y - 0.45) / 0.45).clamp(0.0, 1.0) * (0.85 - 0.45 * colour);
+    let new = mix(mix(ramp(&skin.pale), ramp(&skin.strong), colour), skin.top, top);
+    [new[0], new[1], new[2], glow]
 }
 
 /// How much a full tint glows by itself.
@@ -493,6 +527,23 @@ fn thorn(form: usize) -> [Clay; 5] {
 
 impl Models {
     pub fn hero(&self, s: &mut Stage, kind: Kind, form: u8, root: Affine3A, p: Pose, flash: Paint) {
+        self.hero_in(s, kind, form, 0, root, p, flash);
+    }
+
+    /// `skin` 0 is the hero's own look, 1 moss and stone, 2 gold and bone.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hero_in(&self, s: &mut Stage, kind: Kind, form: u8, skin: u8, root: Affine3A, p: Pose, flash: Paint) {
+        let Some(skin) = (skin as usize).checked_sub(1).map(|n| &SKINS[n.min(1)]) else {
+            return self.stand(s, kind, form, root, p, flash);
+        };
+        let from = s.corners.len();
+        self.stand(s, kind, form, root, p, [0.0; 4]);
+        for c in &mut s.corners[from..] {
+            c.paint = tinted(dressed(c.paint, c.normal, skin), flash);
+        }
+    }
+
+    fn stand(&self, s: &mut Stage, kind: Kind, form: u8, root: Affine3A, p: Pose, flash: Paint) {
         let n = form.min(2) as usize;
         if p.down {
             // On its back, a little smaller, with stars going round above.
