@@ -67,23 +67,11 @@ export function artForms(a) {
   return names.length < 3 ? `For ${names.join(" and ")}` : "";
 }
 
-/** For each omen, which parts of its text give (+), take (-) or do neither (=), in their order. */
-const SIGNS = {
-  ClosedDoors: "-+", PackedChests: "-+", HalfAwake: "-+", TwoVoices: "-+", GlassBones: "+-", ShallowSleep: "-+", Crowds: "-+",
-  Giants: "+-=", DryWounds: "-+", QuickBlood: "+-", IdleHands: "+-", BareHands: "+-", LoudHearts: "+-", NoRest: "-+",
-  HeavyPockets: "+-", ThinShells: "+-", ThickShells: "-+", ManyTasks: "=+-", UneasyGround: "-+-", OwnWay: "+-",
-};
-/** The text of an omen in parts: [sign, text]. In one part without a sign when it reads differently than expected. */
-export function omenParts(o) {
-  const signs = SIGNS[o.id] ?? "";
-  // A part after "and" goes on with the sentence of the one before.
-  for (const cut of [/(?<=\.) /, /(?<=\.) |, (?=and )/, /(?<=\.) |,? (?=and )/]) {
-    const parts = o.text.split(cut);
-    if (parts.length === signs.length) return parts.map((p, i) => [signs[i], parts[i + 1]?.startsWith("and ") ? p : stop(p)]);
-  }
-  return [["=", stop(o.text)]];
-}
+/** An omen in two parts: [sign, text], + for what it gives and - for what it takes. */
+export const omenParts = (o) => [["+", stop(o.gives)], ["-", stop(o.takes)]];
 
+/** What turning a reward down pays. One relic changes it, and its text begins with the new number. */
+export const turnDown = (relics) => (relics.includes("TwoHeadedCoin") && +/\d+/.exec(relic("TwoHeadedCoin").text)?.[0]) || cat.turn_down;
 
 export const ROOMS = { fight: "Fight", elite: "Elite", rest: "Fire", shop: "Merchant", event: "Event", boss: "Boss" };
 

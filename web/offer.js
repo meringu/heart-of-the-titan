@@ -1,15 +1,13 @@
 // What the hero is offered: cards at the bottom of the screen for rewards, a sheet for places in the room.
 import { $, fill, h, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { RARITY, art, cat, family, gift, hero, omen, omenParts, placeName, relic, rich, spirit, stop } from "./text.js";
+import { RARITY, art, cat, family, gift, hero, omen, omenParts, placeName, relic, rich, spirit, stop, turnDown } from "./text.js";
 import { app } from "./app.js";
 import * as sound from "./sound.js";
 
 export const LEAVE = 14, REROLL = 15;
 /** Cards don't listen right after they come up, so a thumb that is still fighting can't choose. */
 const GUARD = 650, GUARD_NEXT = 350;
-/** How much of the Titan's heart a struck nerve fills. */
-const NERVE_WAKES = 6;
 const TITLES = {
   omen: ["Choose an omen", "One rule for this whole run. It gives something and takes something"],
   art: ["Learn an art", "It is yours until the run ends"],
@@ -121,7 +119,7 @@ function describe(c, hud) {
     case "calm":
       return { sign: "calm", name: "Calm the Titan", text: rich("Empties the Titan's heart by {}%", c.amount / 10) };
     case "nerve":
-      return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Fills the Titan's heart by ${NERVE_WAKES}%`, c.amount) };
+      return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Fills the Titan's heart by ${cat.nerve}%`, c.amount) };
     case "choice": {
       const x = cat.events[now.event].choices[c.choice];
       return { sign: "event", name: x.name, text: app.song ? x.known : x.text, plain: true };
@@ -145,8 +143,7 @@ function card(c, i, at, hud) {
           d.label ? h("span.rarity", null, d.label) : null,
           d.rarity === undefined ? null : h("span.rarity", null, h("span.gems", { ariaHidden: "true" }, [0, 1, 2].map((n) => h(n <= d.rarity ? "i.on" : "i"))), RARITY[d.rarity])),
         d.parts
-          ? h("span.parts", null, d.parts.map(([sign, text]) => (sign === "=" ? h("span", null, text)
-            : h(sign === "+" ? "span.gives" : "span.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text)))))
+          ? h("span.parts", null, d.parts.map(([sign, text]) => h(sign === "+" ? "span.gives" : "span.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text))))
           : h("span.text", null, d.text),
         d.note ? h("span.note", null, d.note) : null,
         d.tags && now.kind !== "shop" ? h("span.tags", null, d.tags.filter(Boolean).join(" · ")) : null,
@@ -159,8 +156,8 @@ function card(c, i, at, hud) {
 export function drawOffer(hud, thumb) {
   push = thumb.push;
   const o = hud.offer;
-  // Whoever has chosen waits for the rest, and the game does so for 45 seconds.
-  const waits = !!o && hud.phase === "begin" && hud.heroes.some((x, i) => i !== hud.me && !x.empty && !x.choosing);
+  // Whoever has chosen waits for the rest, and the game does so for 45 seconds. Bots don't count.
+  const waits = !!o && hud.phase === "begin" && hud.heroes.some((x, i) => i !== hud.me && x.person && !x.empty && !x.choosing);
   const key = o ? JSON.stringify([o, waits]) : "";
   if (key === shown.key || (!key && !shown)) return;
   const box = $("offer");
@@ -193,12 +190,12 @@ export function drawOffer(hud, thumb) {
     h("header", null,
       from || event ? icon(from ? from.id : "event") : null,
       h("div", null, h("h2", { id: "offer-title" }, title), small ? h("p", null, stop(small)) : null,
-        waits ? h("p.waits", { role: "status" }, "The others are waiting. 45 seconds after the start the first card is taken for you.") : null),
+        waits ? h("p.waits", { role: "status" }, "Someone is waiting for you. After 45 seconds the first card is taken for you.") : null),
       h("span.purse", { ariaLabel: `${hud.marrow} marrow`, role: "img" }, icon("marrow"), String(hud.marrow))),
     h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Everything is sold.")),
     o.leave || o.reroll || o.station
       ? h("footer", null,
-          o.leave ? chooser(LEAVE, "quiet", null, "Turn down, +15", icon("marrow"), h("span.off", null, "marrow")) : null,
+          o.leave ? chooser(LEAVE, "quiet", null, `Turn down, +${turnDown(hud.relics)}`, icon("marrow"), h("span.off", null, "marrow")) : null,
           o.reroll ? chooser(REROLL, "quiet", null, icon("other"), `Others (${hud.rerolls} left)`) : null,
           o.station ? h("p.soft", null, "Walk away to leave it") : null)
       : null,

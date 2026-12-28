@@ -81,7 +81,7 @@ const PAGES = {
     return [
       h("p.soft", null, "At the start of a run you choose one of two omens. It is a rule for the whole run."),
       h("ul.list", null, cat.omens.map((o) => h("li.item", { "--tint": "#cdbcff" }, icon("omen"), h("div", null, h("b", null, o.name),
-        omenParts(o).map(([sign, text]) => h(sign === "+" ? "p.gives" : sign === "-" ? "p.takes" : "p", null, sign === "=" ? null : icon(sign === "+" ? "gives" : "takes"), sign === "=" ? null : h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text))))))),
+        omenParts(o).map(([sign, text]) => h(sign === "+" ? "p.gives" : "p.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text))))))),
     ];
   },
   Rooms() {

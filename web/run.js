@@ -24,6 +24,7 @@ export function resetRun() {
   for (const id of ["marks", "toasts", "friends-bars"]) $(id).replaceChildren();
   for (const id of ["card", "memory", "notice", "boss", "task"]) $(id).hidden = true;
   toastsEnd = 0;
+  titled = -1;
   $("hint").textContent = "";
   $("fade").classList.remove("on");
 }
@@ -378,6 +379,8 @@ export function drawNumbers(now) {
 // ---- news ----
 
 /** Where the toasts end, so labels in the room can stay below them. */
+/** The world whose name was last shown. */
+let titled = -1;
 let toastsEnd = 0;
 const measure = () => (toastsEnd = $("toasts").childElementCount ? $("toasts").getBoundingClientRect().bottom + 6 : 0);
 
@@ -416,6 +419,9 @@ function news(n, hud) {
       navigator.vibrate?.([60, 80, 60]);
       return toast("heart", `The Titan: ${cat.stages[n.stage]}`, stop(stageText(n.stage)), "bad");
     case "world":
+      // The first room of a run is laid out again for its omen.
+      if (n.world === titled) return;
+      titled = n.world;
       return titleCard(`World ${n.world + 1} of ${cat.worlds.length}`, cat.worlds[n.world], "");
     case "boss":
       return titleCard("Boss", foe(n.foe).name, stop(foe(n.foe).text));

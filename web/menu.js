@@ -382,7 +382,7 @@ async function play() {
   if (!(await mayStart())) return;
   const { bots, depth } = choice();
   const picks = [myPick(), ...bots.filter(Boolean).map(botPick), null, null].slice(0, 3);
-  const setup = { seed: newSeed(), picks, depth, song: keep.songKnown() };
+  const setup = { seed: newSeed(), picks, depth, song: keep.songKnown(), first: !keep.played() };
   sound.play("button");
   app.begin({ id: `solo-${setup.seed}`, mode: "solo", setup, me: 0, leader: 0, people: [true, false, false] });
 }
