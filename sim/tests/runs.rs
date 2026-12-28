@@ -34,6 +34,12 @@ fn count(name: &str, or: u64) -> u64 {
     std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(or)
 }
 
+/// The omen every run has, if `OMEN` names one.
+fn omen_named() -> Option<omens::Omen> {
+    let name = std::env::var("OMEN").ok()?;
+    omens::OMENS.iter().copied().find(|o| format!("{o:?}") == name)
+}
+
 /// `RUNS=200 SKILL=2 DEPTH=0 PARTY=1 cargo test --release -p sim --test runs balance -- --nocapture`
 #[test]
 fn balance() {
@@ -58,7 +64,7 @@ fn balance() {
                                 let k = KINDS[(kind as usize + j * 3) % 8];
                                 *p = pick(k, skill).map(|p| Pick { form, talents: [talents; TALENTS], ..p });
                             }
-                            play(Setup { seed: 1_000 + r, picks, depth, song: false, omen: None }, 60 * 60 * 20)
+                            play(Setup { seed: 1_000 + r, picks, depth, song: false, omen: omen_named() }, 60 * 60 * 20)
                         }).collect::<Vec<_>>()
                     })
                 })
@@ -92,7 +98,8 @@ fn balance() {
         }
         for s in &done {
             let h = &s.heroes[0];
-            for name in h.gifts.iter().map(|o| format!("{:?}", o.gift)).chain(h.relics.iter().map(|r| format!("relic {r:?}"))) {
+            for name in h.gifts.iter().map(|o| format!("{:?}", o.gift)).chain(h.relics.iter().map(|r| format!("relic {r:?}")))
+                .chain(h.arts.iter().map(|a| format!("art {a:?}"))).chain([format!("omen {:?}", s.run.omen.unwrap())]) {
                 let e = won_by.entry(name).or_default();
                 e.0 += 1;
                 e.1 += (s.run.phase == Phase::Won) as u32;
@@ -115,7 +122,7 @@ fn balance() {
         let mut all: Vec<_> = won_by.into_iter().filter(|(_, (n, _))| *n > 3).collect();
         all.sort_by_key(|(_, (n, w))| w * 1000 / n);
         for (g, (n, w)) in all {
-            println!("{:20} {:4} {:3}%", g, n, w * 100 / n);
+            println!("{:24} {:4} {:3}%", g, n, w * 100 / n);
         }
     }
 }

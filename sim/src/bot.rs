@@ -250,6 +250,7 @@ fn stroll(sim: &mut Sim, i: usize, mem: &mut Memory) -> V {
         let mut best = (i32::MIN, V::ZERO);
         for d in doors {
             let mut like = match (d.kind, d.reward) {
+                _ if d.hidden => 50,
                 (RoomKind::Rest, _) => if hurt < 60 || sim.run.wake > 600 { 90 } else { 45 },
                 (RoomKind::Shop, _) => if sim.heroes[i].marrow > 110 { 70 } else { 15 },
                 (RoomKind::Event, _) => 45,
@@ -395,6 +396,9 @@ fn best(sim: &Sim, i: usize, o: &Offer) -> Option<u8> {
 
 fn pick(sim: &Sim, i: usize) -> u8 {
     let Some(o) = sim.offer(i) else { return 0 };
+    if o.kind == OfferKind::Omen {
+        return 1;
+    }
     // The end is for people to decide, if there are any.
     if o.kind == OfferKind::Song && sim.run.people != 0 {
         return 0;

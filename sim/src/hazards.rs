@@ -158,10 +158,12 @@ impl Sim {
                 spots.push(Spot { at, radius, plate: Plate::Whole, ahead: rng.below(TIDE) as u16 });
             }
         }
-        self.rng = rng;
         if count > 0 && spots.is_empty() {
-            return;
+            // A cramped room: one small one, as far from everything as it goes.
+            let at = self.room.anywhere(&mut rng, &free, 4_000);
+            spots.push(Spot { at, radius: low, plate: Plate::Whole, ahead: 0 });
         }
+        self.rng = rng;
         self.hazard = Some(Hazard { kind, spots, dir, clock: 0 });
     }
 

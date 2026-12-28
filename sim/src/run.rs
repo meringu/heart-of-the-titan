@@ -145,6 +145,8 @@ pub struct Run {
     pub wake: i32,
     wake_rest: i32,
     pub stage: u8,
+    /// The highest stage so far.
+    pub highest: u8,
     /// The boss of each world.
     pub bosses: [u8; 4],
     pub rooms: u16,
@@ -170,7 +172,7 @@ pub struct Run {
     /// The first choice of arts was given.
     first_art: bool,
     /// The goal on the door they left through.
-    next_goal: Goal,
+    pub(crate) next_goal: Goal,
     /// The last place with a door that leads to an art: world and step.
     art_door: (u8, u8),
     seen_events: Vec<u8>,
@@ -222,7 +224,7 @@ pub const WAIT_MOST: u32 = 900;
 impl Sim {
     /// Everything about the way down is drawn from a source of its own for each place, so it doesn't matter how the
     /// fights before it went.
-    fn drawn<T>(&mut self, what: u32, f: impl FnOnce(&mut Sim) -> T) -> T {
+    pub(crate) fn drawn<T>(&mut self, what: u32, f: impl FnOnce(&mut Sim) -> T) -> T {
         let place = (self.run.world as u64) << 40 | (self.run.step as u64) << 32 | what as u64;
         let mut own = Rng::new(self.setup.seed ^ (place + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
         own.roll();
@@ -234,7 +236,7 @@ impl Sim {
     }
 
     /// The same for what hero `i` is offered: the first cards of a room, the second, and so on.
-    fn drawn_for<T>(&mut self, i: usize, f: impl FnOnce(&mut Sim) -> T) -> T {
+    pub(crate) fn drawn_for<T>(&mut self, i: usize, f: impl FnOnce(&mut Sim) -> T) -> T {
         self.heroes[i].draws += 1;
         self.drawn(1_000 * (i as u32 + 1) + self.heroes[i].draws, f)
     }
@@ -265,6 +267,14 @@ impl Sim {
         self.run.reward = Reward::Gift(self.random_spirit());
         self.enter_room();
         self.run.phase = Phase::Begin;
+        match self.setup.omen {
+            Some(o) => self.take_omen(o),
+            None => self.offer_omens(),
+        }
+    }
+
+    /// Everyone's first gift, once the omen is known.
+    pub(crate) fn first_offers(&mut self) {
         for i in 0..SEATS {
             if self.heroes[i].empty {
                 continue;
@@ -293,14 +303,19 @@ impl Sim {
         };
         let less = self.heroes.iter().filter(|h| !h.empty).map(softer).max().unwrap_or(0);
         let more = if self.setup.depth >= 3 { 115 } else { 100 };
+        let more = if self.omen(Omen::ShallowSleep) { more * 8 / 5 } else { more };
         self.run.wake_rest += by * (100 - less.min(70)) * more / 100;
-        self.run.wake = (self.run.wake + self.run.wake_rest / 100).min(WAKE_FULL);
+        self.run.wake = (self.run.wake + self.run.wake_rest / 100).min(self.wake_most());
         self.run.wake_rest %= 100;
     }
 
     /// Wakes the Titan by exactly this much, however quiet the heroes are.
     pub(crate) fn rouse(&mut self, by: i32) {
-        self.run.wake = (self.run.wake + by).min(WAKE_FULL);
+        self.run.wake = (self.run.wake + by).min(self.wake_most());
+    }
+
+    fn wake_most(&self) -> i32 {
+        if self.omen(Omen::HalfAwake) { 799 } else { WAKE_FULL }
     }
 
     fn check_stage(&mut self) {
@@ -309,6 +324,15 @@ impl Sim {
         if stage > self.run.stage {
             self.run.stage = stage;
             self.events.push(Event::Stage { stage });
+            let new = stage.saturating_sub(self.run.highest);
+            self.run.highest = self.run.highest.max(stage);
+            if self.omen(Omen::ShallowSleep) {
+                for i in (0..SEATS).cycle().take(SEATS * new as usize) {
+                    if !self.heroes[i].empty {
+                        self.relic_by_chance(i);
+                    }
+                }
+            }
         } else if ((self.run.wake + 30) / 200) < self.run.stage as i32 {
             self.run.stage = stage;
             self.events.push(Event::Calmed);
@@ -434,7 +458,7 @@ impl Sim {
         self.art_for_all();
     }
 
-    fn art_for_all(&mut self) {
+    pub(crate) fn art_for_all(&mut self) {
         for i in 0..SEATS {
             if !self.heroes[i].empty {
                 self.drawn_for(i, |s| s.offer_art(i));
@@ -464,6 +488,8 @@ impl Sim {
         let (world, step) = (self.run.world as i32, self.run.step as i32);
         let party = [100, 175, 250][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
+        let crowds = self.omen(Omen::Crowds);
+        let budget = if crowds { budget * 3 / 2 } else { budget };
         let count = if world == 0 && step < 2 { 2 } else { 3 };
         let depth = self.setup.depth;
         // Each room is about two or three kinds, which makes rooms different from each other.
@@ -481,7 +507,7 @@ impl Sim {
         for w in 0..count {
             let mut left = budget * (80 + 20 * w) / 100;
             let mut wave = vec![];
-            while left > 0 && wave.len() < 15 {
+            while left > 0 && wave.len() < if crowds { 21 } else { 15 } {
                 let k = kinds[self.rng.below(kinds.len() as u32) as usize];
                 let helpers = wave.iter().filter(|(f, _): &&(Foe, _)| f.info().damage == 0).count();
                 if k.info().damage == 0 && helpers >= 2 {
@@ -493,6 +519,9 @@ impl Sim {
             }
             for _ in 0..(self.run.stage >= 2) as u8 + (depth >= 9) as u8 {
                 wave.push((kinds[0], None));
+            }
+            if self.omen(Omen::Giants) {
+                wave.truncate(((wave.len() + w as usize % 2) / 2).max(1));
             }
             self.run.waves.push(wave);
         }
@@ -509,8 +538,9 @@ impl Sim {
             let way = self.random_trait();
             // The heaviest kind of the room.
             let k = *kinds.iter().filter(|k| !matches!(k.info().mind, Mind::Burst)).max_by_key(|k| k.info().cost).unwrap_or(&kinds[0]);
+            let giants = self.omen(Omen::Giants);
             let last = self.run.waves.last_mut().unwrap();
-            last.truncate(last.len().max(5) - 2);
+            last.truncate(last.len().max(5) - if giants { 1 } else { 2 });
             last.push((k, Some(way)));
         }
         // The first wave is taken first.
@@ -647,6 +677,8 @@ impl Sim {
             }
             return;
         }
+        // What heals from here on heals after the fight.
+        self.run.phase = Phase::Clear;
         for i in 0..SEATS {
             if self.heroes[i].empty {
                 continue;
@@ -662,7 +694,16 @@ impl Sim {
             if boss {
                 heal += h.max_hp() * 35 / 100;
             }
+            if self.omen(Omen::DryWounds) {
+                heal += h.max_hp() * 15 / 100;
+            }
             self.heal(None, i, heal);
+            if boss && self.omen(Omen::NoRest) {
+                self.heroes[i].hp = self.heroes[i].max_hp();
+                for _ in 0..2 {
+                    self.drawn_for(i, |s| s.offer_improve(i));
+                }
+            }
             if self.heroes[i].has(Relic::Seedling) {
                 self.heroes[i].might += 1;
             }
@@ -697,7 +738,6 @@ impl Sim {
             }
         }
         self.run.ambush = false;
-        self.run.phase = Phase::Clear;
         self.open_doors();
     }
 
@@ -791,8 +831,12 @@ impl Sim {
             let count = 2 + self.rng.below(2) as usize + more;
             if next == ROOMS - 1 {
                 // The last room before a boss: always somewhere to rest or to spend.
-                out.push((RoomKind::Rest, Reward::None));
-                out.push((RoomKind::Shop, Reward::None));
+                if !self.omen(Omen::NoRest) {
+                    out.push((RoomKind::Rest, Reward::None));
+                }
+                if !self.omen(Omen::PackedChests) {
+                    out.push((RoomKind::Shop, Reward::None));
+                }
             }
             // Once in each world after the first, a door leads to an art.
             let here = (self.run.world, self.run.step);
@@ -827,13 +871,13 @@ impl Sim {
             // From a source of its own, so one more door doesn't change the others.
             let goal = self.drawn(10 + k as u32, |s| s.random_goal(reward));
             let goal = if kind == RoomKind::Fight { goal } else { Goal::None };
-            self.run.doors.push(Door { at: self.room.doors[*n], kind, reward, goal, hidden: false });
+            self.run.doors.push(Door { at: self.room.doors[*n], kind, reward, goal, hidden: self.run.omen == Some(Omen::ClosedDoors) });
         }
     }
 
     /// A third of the fights have a goal.
-    fn random_goal(&mut self, reward: Reward) -> Goal {
-        if self.rng.below(3) > 0 {
+    pub(crate) fn random_goal(&mut self, reward: Reward) -> Goal {
+        if self.rng.below(3) > 0 && !self.omen(Omen::ManyTasks) {
             return Goal::None;
         }
         // The prize of a hunt is a better gift.
@@ -842,15 +886,15 @@ impl Sim {
     }
 
     fn random_door(&mut self, next: u8) -> (RoomKind, Reward) {
-        let elite = if next >= 2 || self.run.world > 0 { 13 } else { 0 };
+        let elite = if (next >= 2 || self.run.world > 0) && !self.omen(Omen::ManyTasks) { 13 } else { 0 };
         let roll = self.rng.below(100);
         if roll < elite {
-            return (RoomKind::Elite, Reward::Relic);
+            return (RoomKind::Elite, if self.omen(Omen::HeavyPockets) { Reward::Marrow } else { Reward::Relic });
         }
         if roll < elite + 15 {
             return (RoomKind::Event, Reward::None);
         }
-        if roll < elite + 21 && next >= 2 {
+        if roll < elite + 21 && next >= 2 && !self.omen(Omen::PackedChests) {
             return (RoomKind::Shop, Reward::None);
         }
         let reward = match self.rng.below(100) {
@@ -1037,7 +1081,12 @@ impl Sim {
                 self.heroes[i].hp = (self.heroes[i].hp + more).max(1);
             }
             Card::Improve(g) => self.improve(i, g),
-            Card::Relic(r) => self.take_relic(i, r),
+            Card::Relic(r) => {
+                self.take_relic(i, r);
+                if self.omen(Omen::PackedChests) {
+                    self.relic_by_chance(i);
+                }
+            }
             Card::Heal(k) => {
                 let amount = self.heroes[i].max_hp() * k / 100;
                 self.heal(None, i, amount);
@@ -1065,10 +1114,7 @@ impl Sim {
                     arts.push(a);
                 }
             }
-            Card::Omen(o) => {
-                self.run.omen = Some(o);
-                self.events.push(Event::Omen { omen: o });
-            }
+            Card::Omen(o) => self.take_omen(o),
             Card::Stop | Card::Sing => {
                 // One singer is enough.
                 let sing = card == Card::Sing;
@@ -1102,6 +1148,13 @@ impl Sim {
         }
     }
 
+    /// A relic nobody chose.
+    pub(crate) fn relic_by_chance(&mut self, i: usize) {
+        let r = self.drawn_for(i, |s| s.random_relic(i, &[]));
+        self.take_relic(i, r);
+        self.events.push(Event::Took { hero: i as u8, card: Card::Relic(r) });
+    }
+
     fn outcome(&mut self, i: usize, o: Outcome) {
         match o {
             Outcome::Nothing => {}
@@ -1118,11 +1171,7 @@ impl Sim {
             Outcome::Marrow(n) => self.earn(i, n),
             Outcome::Wake(n) if n < 0 => self.calm(-n),
             Outcome::Wake(n) => self.rouse(n),
-            Outcome::Relic => {
-                let r = self.random_relic(i, &[]);
-                self.take_relic(i, r);
-                self.events.push(Event::Took { hero: i as u8, card: Card::Relic(r) });
-            }
+            Outcome::Relic => self.relic_by_chance(i),
             Outcome::Gifts | Outcome::RareGifts => {
                 let s = self.random_spirit();
                 let cards = self.gift_cards(i, s, (o == Outcome::RareGifts) as u8);
@@ -1177,9 +1226,13 @@ impl Sim {
     fn random_spirit(&mut self) -> Spirit {
         // Spirits someone already has gifts from come more often, so builds come together.
         let mut weights = [10u32; 8];
+        if let Some(two) = self.run.voices {
+            weights = SPIRITS.map(|s| if two.contains(&s) { 10 } else { 0 });
+        }
         for h in self.heroes.iter().filter(|_| !self.same_for_all()) {
             for o in &h.gifts {
-                weights[o.gift.info().spirit as usize] += 5;
+                let w = &mut weights[o.gift.info().spirit as usize];
+                *w += if *w > 0 { 5 } else { 0 };
             }
         }
         let mut n = self.rng.below(weights.iter().sum());
@@ -1202,11 +1255,12 @@ impl Sim {
             luck -= 12;
         }
         let roll = self.rng.below(100) as i32;
-        if roll < luck / 4 { 2 } else if roll < luck { 1 } else { 0 }
+        let rarity = if roll < luck / 4 { 2 } else if roll < luck { 1 } else { 0 };
+        if self.omen(Omen::ClosedDoors) { 2.min(rarity + 1) } else { rarity }
     }
 
     /// Gifts of one spirit that hero `i` can use.
-    fn gift_cards(&mut self, i: usize, s: Spirit, least: u8) -> Vec<(Card, i32)> {
+    pub(crate) fn gift_cards(&mut self, i: usize, s: Spirit, least: u8) -> Vec<(Card, i32)> {
         let h = &self.heroes[i];
         let has = |g: Gift| h.gifts.iter().any(|o| o.gift == g);
         let of = |s: Spirit| h.gifts.iter().filter(|o| o.gift.info().spirit == s && o.gift.info().other.is_none()).count();
@@ -1218,18 +1272,19 @@ impl Sim {
             .filter(|g| !has(*g) && g.info().spirit == s)
             .filter(|g| !matches!(g.info().place, crate::gifts::Place::Bond | crate::gifts::Place::Legend) && works(*g))
             .collect();
-        // Those that need others first: a legend four of its spirit, a bond two of each.
+        // Those that need others first: a legend four of its spirit, a bond two of each. One less with Two Voices.
+        let less = self.omen(Omen::TwoVoices) as usize;
         let mut special: Vec<Gift> = GIFTS
             .iter()
             .copied()
             .filter(|g| !has(*g) && works(*g))
             .filter(|g| match (g.info().place, g.info().other) {
-                (crate::gifts::Place::Legend, _) => g.info().spirit == s && of(s) >= 4,
-                (_, Some(o)) => (g.info().spirit == s || o == s) && of(g.info().spirit) >= 2 && of(o) >= 2,
+                (crate::gifts::Place::Legend, _) => g.info().spirit == s && of(s) >= 4 - less,
+                (_, Some(o)) => (g.info().spirit == s || o == s) && of(g.info().spirit) >= 2 - less && of(o) >= 2 - less,
                 _ => false,
             })
             .collect();
-        let count = if h.has(Relic::FourthLeaf) { 4 } else { 3 };
+        let count = if h.has(Relic::FourthLeaf) { 4 } else { 3 } - self.omen(Omen::OwnWay) as usize;
         let places: Vec<(crate::gifts::Place, Gift)> =
             h.gifts.iter().map(|o| (o.gift.info().place, o.gift)).collect();
         let mut out = vec![];
@@ -1255,13 +1310,18 @@ impl Sim {
         out
     }
 
-    /// Three attack or skill gifts from three spirits.
+    /// Attack and skill gifts from different spirits.
     fn first_gifts(&mut self, i: usize) -> Vec<(Card, i32)> {
-        let mut left = SPIRITS.to_vec();
+        let own = self.omen(Omen::OwnWay);
+        let two = self.run.voices.map(|v| v.to_vec());
+        let mut left = two.clone().unwrap_or(SPIRITS.to_vec());
         let mut out = vec![];
-        for n in 0..3 {
+        for n in 0..if own { 2 } else { 3 } {
+            if left.is_empty() {
+                left = two.clone().unwrap();
+            }
             let s = left.remove(self.rng.below(left.len() as u32) as usize);
-            let place = if n == 2 { crate::gifts::Place::Skill } else { crate::gifts::Place::Attack };
+            let place = if n == 2 || own && n == 1 { crate::gifts::Place::Skill } else { crate::gifts::Place::Attack };
             let gift = gift_for(s, place).unwrap();
             let rarity = self.rarity(i);
             out.push((Card::Gift(Owned { gift, rarity, level: 0 }, None), 0));

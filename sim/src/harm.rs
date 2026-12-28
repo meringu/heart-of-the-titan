@@ -1,6 +1,6 @@
 //! Damage, healing, and everything gifts and relics do about them.
 
-use crate::{arts::*, foes::*, gifts::*, heroes::*, math::*, run::LINGER, sim::*};
+use crate::{arts::*, foes::*, gifts::*, heroes::*, math::*, omens::*, run::LINGER, sim::*};
 
 impl Sim {
     /// Whether something near the hero burns.
@@ -83,6 +83,11 @@ impl Sim {
         let mut damage = base;
         if how == How::Attack {
             damage += h.shield * h.gift(Gift::BoneEdge) / 100;
+            damage = match self.run.omen {
+                Some(Omen::IdleHands) => damage * 75 / 100,
+                Some(Omen::BareHands) => damage * 135 / 100,
+                _ => damage,
+            };
         }
         damage = (damage as i64 * k as i64 * more as i64 / 10_000) as i32;
 
@@ -502,6 +507,9 @@ impl Sim {
         self.events.push(Event::FoeDown { at: f.pos, kind: f.kind, elite: f.elite.is_some() });
         self.heroes[i].kills += 1;
         self.run.kills += 1;
+        if self.omen(Omen::Crowds) {
+            self.heroes[i].marrow += 1;
+        }
         self.heroes[i].fill(15);
         if self.heroes[i].kind == Kind::Gale && how == How::Skill {
             self.heroes[i].skill_cd = 0;
@@ -909,7 +917,7 @@ impl Sim {
 
     /// `by` is the hero whose skill or ultimate it is, which only heal in a fight.
     pub(crate) fn heal(&mut self, by: Option<usize>, i: usize, amount: i32) {
-        if by.is_some() && !self.fighting() {
+        if by.is_some() && !self.fighting() || self.fighting() && self.omen(Omen::DryWounds) {
             return;
         }
         let amount = if self.setup.depth >= 6 { (amount * 3 / 4).max(amount.min(1)) } else { amount };

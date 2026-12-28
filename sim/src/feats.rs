@@ -1,6 +1,6 @@
 //! What a run is worth, the daily run, and feats: single things to do once.
 
-use crate::{gifts::*, heroes::*, math::Rng, run::*, sim::*};
+use crate::{gifts::*, heroes::*, math::Rng, omens::*, run::*, sim::*};
 
 pub struct Feat {
     pub name: &'static str,
@@ -107,14 +107,15 @@ pub fn score(s: &Sim) -> i32 {
     sum
 }
 
-/// The same run for everyone on day number `day`: one hero, no talents.
+/// The same run for everyone on day number `day`: one hero, one omen, no talents.
 pub fn daily(day: u32) -> Setup {
     let mut rng = Rng::new(day as u64 * 7_919 + 77);
     let kind = KINDS[rng.below(8) as usize];
     let pick = Pick { kind, form: rng.below(3) as u8, skin: 0, talents: [0; TALENTS], skill: 2 };
     let depth = rng.below(4) as u8;
     let seed = (rng.roll() as u64) << 20 | day as u64;
-    Setup { seed, picks: [Some(pick), None, None], depth, song: false, omen: None }
+    let omen = OMENS[rng.below(OMENS.len() as u32) as usize];
+    Setup { seed, picks: [Some(pick), None, None], depth, song: false, omen: Some(omen) }
 }
 
 /// What the next rank of a talent costs, for each rank.

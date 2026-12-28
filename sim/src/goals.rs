@@ -1,6 +1,6 @@
 //! Fights with something else to do than taking everyone down.
 
-use crate::{foes::*, math::*, sim::*};
+use crate::{foes::*, math::*, omens::*, sim::*};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -174,7 +174,7 @@ impl Sim {
             Goal::Light => LIGHT_MARROW[(k.hp == k.max) as usize],
             Goal::Hunt => HUNT_MARROW,
             _ => 0,
-        };
+        } + if self.omen(Omen::ManyTasks) { TASK_MARROW } else { 0 };
         if goal == Goal::Quiet {
             self.calm(QUIET_CALM);
         }

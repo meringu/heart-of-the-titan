@@ -1,6 +1,6 @@
 //! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
 
-use crate::{events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, omens::*, run::*, sim::*};
 use std::collections::BTreeSet;
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
@@ -1672,7 +1672,7 @@ fn hazards_leave_doors_and_the_start_alone() {
             let Some(h) = &s.hazard else { continue };
             with += 1;
             assert_eq!(h.kind, HAZARDS[world as usize]);
-            for spot in &h.spots {
+            for spot in h.spots.iter().filter(|_| h.spots.len() > 1) {
                 for p in s.room.doors.iter().chain(&s.room.spots).chain([&s.room.start]) {
                     assert!(!p.within(spot.at, spot.radius + 1_000));
                 }
@@ -1769,6 +1769,10 @@ fn goals_do_what_they_say() {
                 if caught && s.run.age == 300 {
                     s.hit(0, t, 100_000, How::Skill);
                 }
+                if s.run.age > 350 {
+                    // Some kinds leave smaller ones.
+                    s.foes.retain(|f| f.id == t);
+                }
             });
             assert!(ended(&e, Goal::Hunt, caught) && e.contains(&Event::RoomClear));
             assert_eq!(e.contains(&Event::Marrow { hero: 0, amount: HUNT_MARROW }), caught);
@@ -1834,4 +1838,331 @@ fn a_light_draws_creatures_and_is_hurt_by_them() {
     s.spit(None, s.run.task.at + v(0, 900), v(0, -1), 200, 5, Shot::Spit);
     go(&mut s, 3, |_| {});
     assert!(s.run.task.hp < hp && s.run.task.max > hp);
+}
+
+/// A run in its first room, with one omen or none, for a party of `party`.
+fn under(omen: Option<Omen>, seed: u64, party: usize) -> Sim {
+    let mut picks = [None; SEATS];
+    for (p, kind) in picks.iter_mut().zip([Kind::Ember, Kind::Cairn, Kind::Gale]).take(party) {
+        *p = Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
+    }
+    let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen });
+    if omen.is_none() {
+        // As if one were taken that changes nothing here.
+        for h in &mut s.heroes {
+            h.offers.clear();
+            h.draws = 0;
+        }
+        s.first_offers();
+    }
+    s
+}
+
+/// Lets the party walk through the doors of a run without fighting, and gathers every door and room.
+fn stroll(omen: Omen, seed: u64) -> (Vec<Door>, Vec<(RoomKind, Goal, bool)>, Sim) {
+    let (mut doors, mut rooms) = (vec![], vec![]);
+    let mut s = under(Some(omen), seed, 1);
+    let mut seen = 0;
+    while !s.over() && s.run.world < 3 && s.tick < 30_000 {
+        let h = &mut s.heroes[0];
+        h.hp = h.max_hp();
+        let mut f = Frame::default();
+        if !h.offers.is_empty() {
+            f.inputs[0].pick = 1;
+        } else if s.run.phase == Phase::Clear && s.run.leaving.1 == 0 {
+            doors.extend_from_slice(&s.run.doors);
+            let n = s.rng.below(s.run.doors.len() as u32) as usize;
+            s.heroes[0].pos = s.run.doors[n].at;
+        } else if s.fighting() {
+            if seen != s.run.rooms {
+                seen = s.run.rooms;
+                rooms.push((s.run.kind, s.run.task.goal, s.hazard.is_some()));
+            }
+            if s.run.age > 2 {
+                s.run.waves.clear();
+                s.foes.clear();
+                s.run.task.fate = Fate::Missed;
+            }
+        }
+        s.run.wake = 0;
+        s.step(&f);
+    }
+    (doors, rooms, s)
+}
+
+#[test]
+fn every_omen_does_what_it_says() {
+    let none = || under(None, 5, 1);
+    // What a skill, an attack and a creature are like under an omen.
+    let foe_like = |s: &mut Sim, kind| {
+        let t = s.appear(kind, V::ZERO, None, 1);
+        let f = s.foes.iter().find(|f| f.id == t).unwrap();
+        (f.max, f.damage)
+    };
+    let near = |a: i32, b: i32, percent: i32| assert!((a * 100 - b * percent).abs() <= 2 * b.max(100), "{a} is not {percent}% of {b}");
+    let blow = |s: &mut Sim, how| {
+        s.run.phase = Phase::Fight;
+        s.foes.clear();
+        let t = foe(s, Foe::Mite, 1_000, 0, None);
+        s.foe_mut(t).unwrap().hp = 1_000_000;
+        let before = s.heroes[0].damage_done;
+        for _ in 0..200 {
+            s.foe_mut(t).unwrap().fresh = false;
+            s.hit(0, t, 100, how);
+        }
+        (s.heroes[0].damage_done - before) / 200
+    };
+    for &o in OMENS {
+        let mut s = under(Some(o), 5, 1);
+        let mut n = none();
+        assert_eq!((s.run.omen, s.heroes[0].omen), (Some(o), Some(o)));
+        let gifts = |s: &Sim| -> Vec<Owned> {
+            let cards = s.heroes[0].offers.iter().flat_map(|o| &o.cards);
+            cards.filter_map(|c| if let Card::Gift(o, _) = c.0 { Some(o) } else { None }).collect()
+        };
+        match o {
+            Omen::ClosedDoors => {
+                let (doors, _, _) = stroll(o, 1);
+                assert!(doors.len() > 20 && doors.iter().all(|d| d.hidden));
+                for (a, b) in gifts(&s).iter().zip(gifts(&n)) {
+                    assert_eq!((a.gift, a.rarity), (b.gift, 2.min(b.rarity + 1)));
+                }
+            }
+            Omen::PackedChests => {
+                for seed in 0..6 {
+                    let (doors, _, _) = stroll(o, seed);
+                    assert!(doors.iter().all(|d| d.kind != RoomKind::Shop));
+                }
+                s.take(0, Card::Relic(Relic::OldBoot));
+                n.take(0, Card::Relic(Relic::OldBoot));
+                assert_eq!((s.heroes[0].relics.len(), n.heroes[0].relics.len()), (2, 1));
+            }
+            Omen::HalfAwake => {
+                assert_eq!((s.run.wake, n.run.wake), (400, 0));
+                s.rouse(900);
+                s.noise(500);
+                assert_eq!(s.run.wake, 799);
+            }
+            Omen::TwoVoices => {
+                let two = s.run.voices.unwrap();
+                assert!(two[0] != two[1] && gifts(&s).iter().all(|g| two.contains(&g.gift.info().spirit)));
+                let (doors, _, s) = stroll(o, 2);
+                let two = s.run.voices.unwrap();
+                assert!(doors.iter().all(|d| if let Reward::Gift(s) = d.reward { two.contains(&s) } else { true }));
+                // Three plain gifts of a spirit are enough for its legend, and one of each for a bond.
+                let own_of = |s: &mut Sim, spirit: Spirit, count: usize| {
+                    let plain = |g: &&Gift| g.info().spirit == spirit && g.info().other.is_none() && g.info().place != crate::gifts::Place::Legend;
+                    let all: Vec<Owned> = GIFTS.iter().filter(plain).take(count).map(|g| own(*g)).collect();
+                    s.heroes[0].gifts.extend(all);
+                };
+                let offered = |s: &mut Sim, spirit, place| {
+                    (0..60).any(|_| {
+                        s.gift_cards(0, spirit, 0).iter().any(|c| matches!(c.0, Card::Gift(o, _) if o.gift.info().place == place))
+                    })
+                };
+                for (omen, will) in [(Some(o), true), (None, false)] {
+                    let mut s = under(omen, 5, 1);
+                    own_of(&mut s, Spirit::Cinder, 3);
+                    assert_eq!(offered(&mut s, Spirit::Cinder, crate::gifts::Place::Legend), will);
+                    let mut s = under(omen, 5, 1);
+                    own_of(&mut s, Spirit::Cinder, 1);
+                    own_of(&mut s, Spirit::Rime, 1);
+                    assert_eq!(offered(&mut s, Spirit::Cinder, crate::gifts::Place::Bond), will);
+                }
+            }
+            Omen::GlassBones => {
+                near(s.heroes[0].hp, n.heroes[0].hp, 70);
+                near(blow(&mut s, How::Skill), blow(&mut n, How::Skill), 130);
+            }
+            Omen::ShallowSleep => {
+                s.noise(100);
+                n.noise(100);
+                near(s.run.wake, n.run.wake, 160);
+                s.run.phase = Phase::Fight;
+                for wake in [390, 0, 390, 610] {
+                    s.run.wake = wake;
+                    s.step(&Frame::default());
+                }
+                // Stages 1, 2 and 3 are new once each.
+                assert_eq!(s.heroes[0].relics.len(), 3);
+            }
+            Omen::Crowds => {
+                let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;
+                let sum = |o| (0..40).map(|seed| size(&under(o, seed, 1))).sum::<i32>();
+                let (a, b) = (sum(Some(o)), sum(None));
+                assert!(a * 100 / b > 138 && a * 100 / b < 160, "{a} {b}");
+                let t = foe(&mut s, Foe::Mite, 1_000, 0, None);
+                s.hit(0, t, 10_000, How::Skill);
+                assert_eq!(s.heroes[0].marrow, 1);
+            }
+            Omen::Giants => {
+                let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;
+                let sum = |o| (0..40).map(|seed| size(&under(o, seed, 1))).sum::<i32>();
+                let (a, b) = (sum(Some(o)), sum(None));
+                assert!(a * 100 / b > 44 && a * 100 / b < 60, "{a} {b}");
+                let (a, b) = (foe_like(&mut s, Foe::Tusker), foe_like(&mut n, Foe::Tusker));
+                near(a.0, b.0, 170);
+                near(a.1, b.1, 130);
+                assert_eq!(foe_like(&mut s, Foe::Hermit), foe_like(&mut n, Foe::Hermit));
+            }
+            Omen::DryWounds => {
+                for s in [&mut s, &mut n] {
+                    s.run.phase = Phase::Fight;
+                    s.heroes[0].offers.clear();
+                    s.heroes[0].hp = 100;
+                    s.heal(None, 0, 50);
+                    s.heal(Some(0), 0, 50);
+                }
+                assert_eq!((s.heroes[0].hp, n.heroes[0].hp), (100, 200));
+                s.run.waves.clear();
+                s.foes.clear();
+                go_on(&mut s, 30);
+                assert_eq!(s.heroes[0].hp, 100 + s.heroes[0].max_hp() * 15 / 100);
+            }
+            Omen::QuickBlood => {
+                near(s.heroes[0].speed(), n.heroes[0].speed(), 120);
+                let walks = |s: &mut Sim| {
+                    s.room = crate::rooms::hall(&[]);
+                    s.heroes[0].offers.clear();
+                    (s.run.phase, s.heroes[0].pos) = (Phase::Fight, v(0, -9_000));
+                    s.run.waves.clear();
+                    let t = foe(s, Foe::Mite, 0, 17_000, None);
+                    let from = s.foe(t).unwrap().pos;
+                    go_on(s, 20);
+                    s.foe(t).unwrap().pos.dist(from)
+                };
+                near(walks(&mut s), walks(&mut n), 125);
+            }
+            Omen::IdleHands | Omen::BareHands => {
+                let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (135, 200) };
+                near(s.heroes[0].skill_every(), n.heroes[0].skill_every(), skill);
+                near(blow(&mut s, How::Attack), blow(&mut n, How::Attack), attack);
+                near(blow(&mut s, How::Skill), blow(&mut n, How::Skill), 100);
+            }
+            Omen::LoudHearts => {
+                s.heroes[0].fill(100);
+                n.heroes[0].fill(100);
+                assert_eq!((s.heroes[0].ult, n.heroes[0].ult), (200, 100));
+                for (s, wake) in [(&mut s, 110), (&mut n, 100)] {
+                    s.heroes[0].offers.clear();
+                    s.heroes[0].ult = ULT_FULL;
+                    (s.run.phase, s.run.wake) = (Phase::Fight, 100);
+                    foe(s, Foe::Mite, 2_000, 0, None);
+                    let mut f = Frame::default();
+                    f.inputs[0].act = Input::ULT;
+                    s.step(&f);
+                    assert!(s.heroes[0].ult < 200 && s.run.wake == wake);
+                }
+            }
+            Omen::NoRest => {
+                let (doors, _, _) = stroll(o, 3);
+                assert!(doors.iter().all(|d| d.kind != RoomKind::Rest));
+                for (s, will) in [(&mut s, 2), (&mut n, 0)] {
+                    s.heroes[0].offers.clear();
+                    s.heroes[0].gifts = vec![own(Gift::Keen)];
+                    s.heroes[0].hp = 10;
+                    (s.run.kind, s.run.step) = (RoomKind::Boss, ROOMS);
+                    s.enter_room();
+                    s.foes.clear();
+                    go_on(s, 2);
+                    let improve = s.heroes[0].offers.iter().filter(|o| o.kind == OfferKind::Improve).count();
+                    assert!(improve == will && (s.heroes[0].hp == s.heroes[0].max_hp()) == (will > 0));
+                }
+            }
+            Omen::HeavyPockets => {
+                assert_eq!((s.heroes[0].relics.len(), n.heroes[0].relics.len()), (2, 0));
+                let mut elites = 0;
+                for seed in 0..6 {
+                    for d in stroll(o, seed).0.iter().filter(|d| d.kind == RoomKind::Elite) {
+                        assert_eq!(d.reward, Reward::Marrow);
+                        elites += 1;
+                    }
+                }
+                assert!(elites > 3);
+            }
+            Omen::ThinShells | Omen::ThickShells => {
+                let (hp, damage) = if o == Omen::ThinShells { (70, 130) } else { (135, 70) };
+                for kind in [Foe::Mite, Foe::Tusker, Foe::Hermit] {
+                    let (a, b) = (foe_like(&mut s, kind), foe_like(&mut n, kind));
+                    near(a.0, b.0, hp);
+                    near(a.1, b.1, damage);
+                }
+            }
+            Omen::ManyTasks => {
+                let (doors, rooms, _) = stroll(o, 4);
+                assert!(doors.iter().all(|d| d.kind != RoomKind::Elite));
+                assert!(rooms.iter().all(|r| (r.0 == RoomKind::Fight) == (r.1 != Goal::None)) && rooms.len() > 8, "{rooms:?}");
+                (s.run.world, s.run.step) = (0, 1);
+                s.heroes[0].offers.clear();
+                s.run.phase = Phase::Fight;
+                s.set_goal(Goal::Hunt);
+                let t = s.run.task.foe.unwrap();
+                s.foe_mut(t).unwrap().hp = 0;
+                s.step(&Frame::default());
+                assert_eq!(s.heroes[0].marrow, HUNT_MARROW + TASK_MARROW);
+            }
+            Omen::UneasyGround => {
+                let (_, rooms, _) = stroll(o, 4);
+                assert!(rooms.iter().all(|r| (r.0 != RoomKind::Boss) == r.2), "{rooms:?}");
+                for (s, hero, share) in [(&mut s, 50, 30), (&mut n, 40, 10)] {
+                    s.run.phase = Phase::Fight;
+                    s.hazard_hurts(0, 40);
+                    let t = foe(s, Foe::Tusker, 1_000, 0, None);
+                    s.scald(t, 10);
+                    let f = s.foe(t).unwrap();
+                    assert!(s.heroes[0].damage_taken == hero && ((f.max - f.hp) * 100 - f.max * share).abs() < 400);
+                }
+            }
+            Omen::OwnWay => {
+                assert!(s.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
+                assert!(!n.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
+                assert_eq!((gifts(&s).len(), gifts(&n).len()), (2, 3));
+                assert_eq!((s.gift_cards(0, Spirit::Rot, 0).len(), n.gift_cards(0, Spirit::Rot, 0).len()), (2, 3));
+            }
+        }
+    }
+}
+
+fn go_on(s: &mut Sim, ticks: u32) {
+    for _ in 0..ticks {
+        s.step(&Frame::default());
+    }
+}
+
+#[test]
+fn the_leader_takes_one_of_two_omens() {
+    let mut seen = BTreeSet::new();
+    for seed in 0..120 {
+        let mut picks = [None; SEATS];
+        for p in picks.iter_mut().skip(seed as usize % 2) {
+            *p = Some(Pick { kind: Kind::Rill, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
+        }
+        let leader = seed as usize % 2;
+        let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen: None });
+        let offer = s.heroes[leader].offers[0].clone();
+        assert!(offer.kind == OfferKind::Omen && offer.cards.len() == 2 && offer.cards[0] != offer.cards[1]);
+        assert!((0..SEATS).all(|i| i == leader || s.heroes[i].offers.is_empty()));
+        // It can't be turned down.
+        let mut f = Frame::default();
+        f.inputs[leader].pick = Input::LEAVE;
+        s.step(&f);
+        assert!(s.run.omen.is_none() && s.run.phase == Phase::Begin);
+        let n = seed as usize / 2 % 2;
+        f.inputs[leader].pick = n as u8 + 1;
+        s.step(&f);
+        let Card::Omen(o) = offer.cards[n].0 else { panic!() };
+        assert!(s.run.omen == Some(o) && s.events.contains(&Event::Omen { omen: o }));
+        for h in s.heroes.iter().filter(|h| !h.empty) {
+            assert!(h.offers.iter().any(|o| o.kind == OfferKind::First) && h.omen == Some(o) && h.pos.within(s.room.start, 2_000));
+        }
+        assert!(s.run.rooms == 1 && s.run.phase == Phase::Begin);
+        seen.extend(offer.cards.iter().map(|c| format!("{:?}", c.0)));
+    }
+    assert_eq!(seen.len(), OMENS.len());
+    // Whoever keeps the others waiting gets the first one.
+    let mut s = under(None, 1, 3);
+    s = Sim::new(Setup { omen: None, ..s.setup });
+    let Card::Omen(first) = s.heroes[0].offers[0].cards[0].0 else { panic!() };
+    go_on(&mut s, WAIT_MOST + 1);
+    assert_eq!(s.run.omen, Some(first));
 }

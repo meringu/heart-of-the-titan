@@ -1,6 +1,6 @@
 //! Omens: one rule for a whole run, taken at its start. Each gives something and takes something.
 
-use crate::gifts::table;
+use crate::{gifts::*, run::*, sim::*};
 use serde::{Deserialize, Serialize};
 
 pub struct OmenInfo {
@@ -34,3 +34,69 @@ table!(Omen, OMENS, OmenInfo, [
     UneasyGround = o("Uneasy Ground", "Every fight but a boss's has a hazard. Hazards hurt creatures three times as much, and heroes a quarter more"),
     OwnWay = o("Own Way", "Choose an art now. Spirits offer 2 gifts instead of 3"),
 ]);
+
+/// What a goal pays on top with Many Tasks.
+pub const TASK_MARROW: i32 = 20;
+
+impl Sim {
+    pub fn omen(&self, o: Omen) -> bool {
+        self.run.omen == Some(o)
+    }
+
+    /// Two omens for the one who leads, who takes one for everyone.
+    pub(crate) fn offer_omens(&mut self) {
+        let leader = (0..SEATS).find(|i| !self.heroes[*i].empty).unwrap_or(0);
+        let cards = self.drawn_for(leader, |s| {
+            let a = s.rng.below(OMENS.len() as u32) as usize;
+            let b = (a + 1 + s.rng.below(OMENS.len() as u32 - 1) as usize) % OMENS.len();
+            vec![(Card::Omen(OMENS[a]), 0), (Card::Omen(OMENS[b]), 0)]
+        });
+        self.give(leader, OfferKind::Omen, cards);
+    }
+
+    /// From now on this omen holds. The first room is laid out again by its rule, and everyone chooses a first gift.
+    pub(crate) fn take_omen(&mut self, o: Omen) {
+        self.run.omen = Some(o);
+        self.events.push(Event::Omen { omen: o });
+        for h in &mut self.heroes {
+            h.omen = Some(o);
+        }
+        match o {
+            Omen::GlassBones => {
+                for h in self.heroes.iter_mut().filter(|h| !h.empty) {
+                    h.extra_life -= h.max_hp() * 30 / 100;
+                    h.might += 30;
+                    h.hp = h.max_hp();
+                }
+            }
+            Omen::HalfAwake => self.run.wake = self.run.wake.max(400),
+            Omen::TwoVoices => {
+                let two = self.drawn(7, |s| {
+                    let a = s.rng.below(8) as usize;
+                    [SPIRITS[a], SPIRITS[(a + 1 + s.rng.below(7) as usize) % 8]]
+                });
+                self.run.voices = Some(two);
+                self.run.reward = Reward::Gift(two[0]);
+            }
+            Omen::ManyTasks => {
+                let reward = self.run.reward;
+                self.run.next_goal = self.drawn(8, |s| s.random_goal(reward));
+            }
+            Omen::HeavyPockets => {
+                for i in 0..2 * SEATS {
+                    if !self.heroes[i % SEATS].empty {
+                        self.relic_by_chance(i % SEATS);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.run.rooms -= 1;
+        self.enter_room();
+        self.run.phase = Phase::Begin;
+        self.first_offers();
+        if o == Omen::OwnWay {
+            self.art_for_all();
+        }
+    }
+}

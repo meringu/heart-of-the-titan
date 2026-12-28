@@ -1,6 +1,6 @@
 //! What creatures and bosses do each tick.
 
-use crate::{foes::*, goals::*, math::*, sim::*};
+use crate::{foes::*, goals::*, math::*, omens::*, sim::*};
 
 /// How many creatures may be about to attack at the same moment, for each hero.
 const TOKENS: usize = 5;
@@ -23,6 +23,12 @@ impl Sim {
         if elite.is_some() {
             hp = hp * (260 + 80 * on(10)) as i64 / 100;
         }
+        hp = match self.run.omen {
+            Some(Omen::Giants) if !kind.boss() => hp * 170 / 100,
+            Some(Omen::ThinShells) => hp * 70 / 100,
+            Some(Omen::ThickShells) => hp * 135 / 100,
+            _ => hp,
+        };
         hp as i32
     }
 
@@ -40,6 +46,12 @@ impl Sim {
         if elite.is_some() {
             damage = damage * 125 / 100;
         }
+        damage = match self.run.omen {
+            Some(Omen::Giants) if !kind.boss() => damage * 130 / 100,
+            Some(Omen::ThinShells) => damage * 130 / 100,
+            Some(Omen::ThickShells) => damage * 70 / 100,
+            _ => damage,
+        };
         let id = self.id() as u16;
         let turn = if self.rng.below(2) == 0 { 1 } else { -1 };
         let cd = 10 + self.rng.below(30) as i32;
@@ -125,7 +137,8 @@ impl Sim {
 
     /// The pace of everything creatures do, in percent.
     fn pace(&self) -> i32 {
-        100 + if self.wake_stage() >= 1 { 8 } else { 0 } + if self.setup.depth >= 12 { 10 } else { 0 }
+        let quick = if self.omen(Omen::QuickBlood) { 25 } else { 0 };
+        100 + quick + if self.wake_stage() >= 1 { 8 } else { 0 } + if self.setup.depth >= 12 { 10 } else { 0 }
     }
 
     pub(crate) fn step_foes(&mut self) {

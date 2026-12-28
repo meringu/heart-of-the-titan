@@ -158,6 +158,8 @@ pub struct Hero {
     pub charged: bool,
     pub extra_life: i32,
     pub might: i32,
+    /// The omen of the run.
+    pub omen: Option<Omen>,
     pub blocked: bool,
     pub tear: bool,
     pub kills: u16,
@@ -238,6 +240,7 @@ impl Hero {
             charged: false,
             extra_life: 0,
             might: 0,
+            omen: None,
             blocked: false,
             tear: false,
             kills: 0,
@@ -328,6 +331,9 @@ impl Hero {
         if self.wet > 0 {
             k += self.art(Art::WetGround);
         }
+        if self.omen == Some(Omen::QuickBlood) {
+            k += 20;
+        }
         if self.slow > 0 {
             k = k * 65 / 100;
         }
@@ -347,7 +353,12 @@ impl Hero {
 
     pub fn skill_every(&self) -> i32 {
         let less = self.talent(Talent::Skill) + self.gift(Gift::Focus) + if self.has(Relic::Hourglass) { 15 } else { 0 };
-        self.stats().skill_every * (100 - less.min(65)) / 100
+        let every = self.stats().skill_every * (100 - less.min(65)) / 100;
+        match self.omen {
+            Some(Omen::IdleHands) => every * 60 / 100,
+            Some(Omen::BareHands) => every * 2,
+            _ => every,
+        }
     }
 
     /// How much wider the skill and ultimate reach.
@@ -357,6 +368,7 @@ impl Hero {
 
     pub fn fill(&mut self, amount: i32) {
         let k = 100 + self.talent(Talent::Ultimate);
+        let k = if self.omen == Some(Omen::LoudHearts) { 2 * k } else { k };
         self.ult = (self.ult + amount * k / 100).min(ULT_FULL);
     }
 
@@ -868,6 +880,9 @@ impl Sim {
         if input.act & Input::ULT != 0 && self.heroes[i].ult >= ULT_FULL && self.fighting() && self.ultimate(i) {
             self.heroes[i].ult = 0;
             self.events.push(Event::Ult { hero: i as u8 });
+            if self.omen(Omen::LoudHearts) {
+                self.rouse(10);
+            }
             self.ultimate_gifts(i);
         }
         if let Some((c, left)) = self.heroes[i].cast {
