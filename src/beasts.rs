@@ -25,6 +25,10 @@ pub struct BeastPose {
     pub beat: f32,
     /// Bosses: 0, 1, 2 as they lose health.
     pub phase: u8,
+    /// 0 to 1, how far a Clam stands open.
+    pub open: f32,
+    /// 0 to 1, how full a Pilferer's pouch is.
+    pub full: f32,
 }
 
 /// The parts of every kind, in the order of `Foe`.
@@ -42,32 +46,42 @@ impl Default for Beasts {
 pub fn height(kind: Foe) -> f32 {
     match kind {
         Foe::Mite => 0.55,
-        Foe::Spitter | Foe::Webber => 1.15,
+        Foe::Spitter => 1.15,
         Foe::Tusker => 0.95,
         Foe::Puffcap => 1.05,
         Foe::Digger => 0.75,
-        Foe::Barnacle | Foe::Clam | Foe::Nest => 0.95,
-        Foe::Drifter | Foe::Kite => 1.25,
-        Foe::Whistler | Foe::Angler => 1.15,
+        Foe::Barnacle => 0.95,
+        Foe::Drifter => 1.25,
+        Foe::Whistler => 1.15,
         Foe::Clinger => 0.80,
         Foe::Bellow => 1.20,
         Foe::Gnat => 0.85,
         Foe::Veil => 1.35,
-        Foe::Leech | Foe::Pilferer => 0.65,
-        Foe::Blister | Foe::Moulter => 0.95,
+        Foe::Leech => 0.65,
+        Foe::Blister => 0.95,
         Foe::Slinger => 1.25,
         Foe::Stonebelly => 1.55,
         Foe::Brooder => 1.10,
-        Foe::Maggot | Foe::Egg => 0.45,
+        Foe::Maggot => 0.45,
         Foe::Lasher => 1.20,
         Foe::Cell => 0.95,
         Foe::Half => 0.70,
-        Foe::Clot | Foe::Drummer => 1.15,
-        Foe::Lancer | Foe::Sweeper => 1.35,
+        Foe::Clot => 1.15,
+        Foe::Lancer => 1.35,
         Foe::Pulser => 1.05,
         Foe::Caller => 1.55,
         Foe::Volley => 1.20,
         Foe::Antibody => 1.65,
+        Foe::Webber => 1.05,
+        Foe::Clam => 0.75,
+        Foe::Angler => 1.55,
+        Foe::Kite => 1.20,
+        Foe::Pilferer => 0.80,
+        Foe::Moulter => 0.90,
+        Foe::Egg => 0.90,
+        Foe::Drummer => 1.10,
+        Foe::Sweeper => 1.90,
+        Foe::Nest => 1.35,
         Foe::Hermit => 2.6,
         Foe::RootMother => 3.3,
         Foe::Choir => 3.3,
@@ -82,14 +96,21 @@ pub fn height(kind: Foe) -> f32 {
 /// Its main colour, for bursts when it dies.
 pub fn color(kind: Foe) -> Paint {
     match kind {
-        Foe::Mite | Foe::Spitter | Foe::Tusker | Foe::Puffcap | Foe::Barnacle | Foe::Webber | Foe::Clam | Foe::Nest | Foe::Hermit | Foe::RootMother => RUST,
+        Foe::Mite | Foe::Spitter | Foe::Tusker | Foe::Puffcap | Foe::Barnacle | Foe::Hermit | Foe::RootMother => RUST,
         Foe::Digger => BROWN,
-        Foe::Drifter | Foe::Whistler | Foe::Angler | Foe::Kite | Foe::Clinger | Foe::Bellow | Foe::Gnat | Foe::Veil | Foe::Choir | Foe::Eel => TEAL,
-        Foe::Leech | Foe::Pilferer | Foe::Slinger | Foe::Stonebelly | Foe::Brooder | Foe::Lasher | Foe::Gullet | Foe::Glutton => PLUM,
-        Foe::Blister | Foe::Moulter => ACID,
-        Foe::Maggot | Foe::Egg => PINK,
-        Foe::Clot | Foe::Drummer | Foe::TheHeart => BLOOD,
-        Foe::Cell | Foe::Half | Foe::Lancer | Foe::Pulser | Foe::Caller | Foe::Volley | Foe::Sweeper | Foe::Warden => IVORY,
+        Foe::Drifter | Foe::Whistler | Foe::Clinger | Foe::Bellow | Foe::Gnat | Foe::Veil | Foe::Choir | Foe::Eel => TEAL,
+        Foe::Leech | Foe::Slinger | Foe::Stonebelly | Foe::Brooder | Foe::Lasher | Foe::Gullet | Foe::Glutton => PLUM,
+        Foe::Blister => ACID,
+        Foe::Maggot => PINK,
+        Foe::Clot | Foe::TheHeart => BLOOD,
+        Foe::Cell | Foe::Half | Foe::Lancer | Foe::Pulser | Foe::Caller | Foe::Volley | Foe::Warden => IVORY,
+        Foe::Webber | Foe::Clam => RUST,
+        Foe::Angler | Foe::Kite => TEAL,
+        Foe::Pilferer => PLUM,
+        Foe::Moulter | Foe::Egg => HUSK,
+        Foe::Drummer => BLOOD,
+        Foe::Sweeper => IVORY,
+        Foe::Nest => STRAW,
         Foe::Antibody => FROST,
     }
 }
@@ -110,6 +131,8 @@ const MIST: Paint = glow(0xdff0ff, 0.25);
 const PLUM: Paint = rgb(0x7038b0);
 const PINK: Paint = rgb(0xe08ae8);
 const ACID: Paint = glow(0xc4f03a, 1.3);
+const HUSK: Paint = rgb(0xf0e2c0);
+const STRAW: Paint = rgb(0xe8c468);
 // The Heart.
 const IVORY: Paint = rgb(0xf8e8dc);
 const WINE: Paint = rgb(0x4e1a48);
@@ -183,6 +206,72 @@ fn striped(rings: &[(f32, f32)], sides: usize, paints: [Paint; 2]) -> Clay {
     rings.windows(2).enumerate().fold(Clay::default(), |c, (n, w)| c.and(open(w, sides, paints[n % 2])))
 }
 
+/// Half a clam: a ribbed fan that spreads from the hinge at the origin to +z, `deep` high.
+fn fan(deep: f32, out: [Paint; 2], inside: Paint) -> Clay {
+    const RIBS: usize = 11;
+    let point = |n: usize, k: f32, deep: f32| {
+        let a = (n as f32 / RIBS as f32 - 0.5) * 2.7;
+        let long = 1.12 * a.cos().max(0.0).powf(0.42) * if n % 2 == 0 { 1.0 } else { 0.94 };
+        let high = deep * (k.powf(0.7) * PI * 0.93).sin() * (0.35 + 0.65 * a.cos().max(0.0)) * if n % 2 == 0 { 1.0 } else { 0.88 };
+        vec3(a.sin() * long * k * 0.78, high, a.cos() * long * k)
+    };
+    let mut clay = Clay::default();
+    for n in 0..RIBS {
+        for w in [0.0f32, 0.30, 0.68, 1.0].windows(2) {
+            let paint = shade(out[n % 2], 0.85 + 0.2 * w[0]);
+            clay.quad(point(n, w[0], deep), point(n, w[1], deep), point(n + 1, w[1], deep), point(n + 1, w[0], deep), paint);
+        }
+        for w in [0.0f32, 0.55, 1.0].windows(2) {
+            let low = deep * 0.75;
+            clay.quad(point(n + 1, w[0], low), point(n + 1, w[1], low), point(n, w[1], low), point(n, w[0], low), inside);
+        }
+    }
+    clay
+}
+
+/// Sticks laid round a hollow, higher and wider than they are tidy.
+fn straw(count: usize, low: f32, high: f32, wide: impl Fn(f32) -> f32) -> Clay {
+    let mut dice = Dice(4_711);
+    let mut clay = Clay::default();
+    for n in 0..count {
+        let (a, k) = (n as f32 * 2.399_963, dice.range(0.0, 1.0));
+        let r = wide(k);
+        let at = vec3(a.sin() * r, low + (high - low) * k, a.cos() * r);
+        let along = vec3(a.cos(), dice.range(-0.45, 0.45), -a.sin()) * dice.range(0.30, 0.52);
+        let away = vec3(a.sin(), 0.1, a.cos()) * 0.14;
+        clay = clay.and(tube(&[(at - along, 0.055), (at + along + away, 0.02)], 3, shade(STRAW, dice.range(0.55, 1.15))));
+    }
+    clay
+}
+
+/// A long curved blade from 0.35 to 1.45 along +z, sharp towards -x, seen from both sides.
+fn cleaver() -> Clay {
+    let spine = [(0.02, 0.36), (0.10, 0.66), (0.10, 1.00), (-0.02, 1.28), (-0.26, 1.50)];
+    let edge = [(-0.10, 0.36), (-0.12, 0.66), (-0.13, 1.00), (-0.19, 1.24), (-0.26, 1.50)];
+    let mut out = Clay::default();
+    let p = |(x, z): (f32, f32), y: f32| vec3(x, y, z);
+    for n in 0..4 {
+        let (a, b, c, d) = (spine[n], spine[n + 1], edge[n + 1], edge[n]);
+        for (y, paint) in [(0.035f32, FROST), (-0.035, shade(FROST, 0.7))] {
+            let q = [p(a, y), p(b, y), p(c, 0.0), p(d, 0.0)];
+            if y > 0.0 { out.quad(q[3], q[2], q[1], q[0], paint) } else { out.quad(q[0], q[1], q[2], q[3], paint) }
+        }
+        out.quad(p(b, -0.035), p(a, -0.035), p(a, 0.035), p(b, 0.035), IVORY);
+        // The sharp side glows.
+        let (e, f) = (p(d, 0.012), p(c, 0.012));
+        let wide = Vec3::X * 0.045;
+        out.quad(e - wide, f - wide, f + wide, e + wide, HOT);
+    }
+    out
+}
+
+/// Coins that look out of a pouch.
+fn many_coins() -> Clay {
+    [(0.0, 0.03, 0.4), (0.08, -0.05, 1.2), (-0.08, -0.03, -0.9)]
+        .into_iter()
+        .fold(Clay::default(), |c, (x, z, a)| c.and(lathe(&[(-0.02, 0.085), (0.02, 0.085)], 6, glow(0xf0b440, 0.8)).turn(ry(a) * rx(1.1)).at(x, 0.50, z)))
+}
+
 /// A thin leg that points along +x: up to a knee, then down to a foot.
 fn leg(reach: f32, knee: f32, drop: f32, r: f32, paint: Paint) -> Clay {
     tube(&[(Vec3::ZERO, r), (vec3(reach * 0.55, knee, 0.0), r * 0.9), (vec3(reach, -drop, 0.0), r * 0.35)], 4, paint)
@@ -225,7 +314,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let jaw = needle(vec3(0.0, 0.0, 0.0), vec3(-0.10, 0.0, 0.26), 0.055, BONE, BONE);
             vec![body, jaw.clone(), jaw.mirrored(), leg(0.36, 0.10, 0.22, 0.035, BROWN)]
         }
-        Foe::Spitter | Foe::Webber => {
+        Foe::Spitter => {
             let body = lathe(&[(-0.34, 0.15), (-0.18, 0.34), (0.06, 0.36), (0.28, 0.22), (0.36, 0.14)], 8, RUST)
                 .and(lathe(&[(-0.21, 0.335), (-0.12, 0.352)], 8, BONE))
                 .and(glare(0.15, 0.10, 0.33, 0.065));
@@ -268,13 +357,13 @@ fn parts(kind: Foe) -> Vec<Clay> {
             }));
             vec![body, claw]
         }
-        Foe::Barnacle | Foe::Clam | Foe::Nest => {
+        Foe::Barnacle => {
             let shell = lathe(&[(0.0, 0.54), (0.16, 0.50), (0.60, 0.29), (0.56, 0.21), (0.34, 0.15)], 8, rgb(0xd0b494))
                 .and(around(8, 0.39, &lathe(&[(0.0, 0.10), (0.62, 0.05), (0.72, 0.0)], 3, RUST).turn(rx(-0.42)).at(0.0, 0.0, 0.50)));
             let feather = leaf(0.52, 0.15, 0.10, CORAL).turn(rx(-1.05));
             vec![shell, feather, gem(0.17, HOT)]
         }
-        Foe::Drifter | Foe::Kite => {
+        Foe::Drifter => {
             let body = ball(vec3(0.38, 0.34, 0.38), 1, TEAL)
                 .and(lathe(&[(-0.20, 0.33), (-0.10, 0.385), (-0.02, 0.38)], 9, HOT))
                 .and(around(6, 0.5, &needle(vec3(0.0, 0.14, 0.32), vec3(0.0, 0.10, 0.20), 0.06, CORAL, CORAL)))
@@ -283,7 +372,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let string = tube(&[(Vec3::ZERO, 0.045), (vec3(0.05, -0.20, 0.0), 0.035), (vec3(-0.03, -0.42, 0.0), 0.012)], 3, CORAL);
             vec![body, string]
         }
-        Foe::Whistler | Foe::Angler => {
+        Foe::Whistler => {
             let body = ball(vec3(0.29, 0.34, 0.27), 1, TEAL)
                 .and(ball(vec3(0.20, 0.24, 0.12), 0, CORAL).at(0.0, -0.08, 0.18))
                 .and(glare(0.13, 0.08, 0.23, 0.06))
@@ -335,7 +424,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let ring = hoop(0.60, 0.05, 0.05, 12, glow(0xe8d8ff, 1.0));
             vec![body, cloth.clone(), cloth.mirrored(), ring]
         }
-        Foe::Leech | Foe::Pilferer => {
+        Foe::Leech => {
             let head = ahead(lathe(&[(-0.16, 0.16), (0.0, 0.24), (0.16, 0.25), (0.20, 0.21), (0.10, 0.15)], 8, PLUM).and(disc(0.10, 0.155, HOT)))
                 .and((0..6).fold(Clay::default(), |c, n| {
                     let a = (n as f32 + 0.5) / 6.0 * TAU;
@@ -345,7 +434,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 .and(gem(0.055, HOT).at(0.12, 0.22, 0.02).both());
             vec![head, link(PLUM, PINK)]
         }
-        Foe::Blister | Foe::Moulter => {
+        Foe::Blister => {
             let mut body = ball(vec3(0.42, 0.36, 0.42), 1, PLUM).rough(0.03, 4).and(glare(0.15, 0.02, 0.39, 0.075));
             for (d, r) in [
                 (vec3(0.2, 0.85, 0.1), 0.18),
@@ -400,7 +489,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             }
             vec![body, ball(vec3(0.17, 0.23, 0.17), 0, egg), stub(0.15, WINE)]
         }
-        Foe::Maggot | Foe::Egg => {
+        Foe::Maggot => {
             let head = ball(vec3(0.19, 0.17, 0.17), 0, PINK)
                 .and(ahead(lathe(&[(0.10, 0.13), (0.19, 0.14), (0.15, 0.10)], 6, WINE).and(disc(0.155, 0.11, HOT))).turn(rx(-0.35)))
                 .and(needle(vec3(0.10, 0.0, 0.14), vec3(-0.03, 0.0, 0.16), 0.04, INK, INK).both())
@@ -437,7 +526,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 }));
             vec![body]
         }
-        Foe::Clot | Foe::Drummer => {
+        Foe::Clot => {
             let red = lathe(&[(-0.07, 0.20), (0.0, 0.29), (0.07, 0.24), (0.03, 0.10)], 7, BLOOD);
             let mut body = Clay::default();
             for (x, y, z, a, b) in [(0.0, 0.10, 0.0, 0.1, 0.0), (0.20, 0.26, -0.10, 0.4, 0.5), (-0.22, 0.30, -0.06, 0.3, -0.5), (0.02, 0.42, 0.10, 0.5, 0.1), (-0.02, 0.60, -0.10, -0.2, 0.2)] {
@@ -451,7 +540,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
             let plate = lathe(&[(-0.04, 0.12), (0.0, 0.17), (0.04, 0.12)], 6, glow(0xff8a90, 0.5));
             vec![body, plate, stub(0.15, WINE)]
         }
-        Foe::Lancer | Foe::Sweeper => {
+        Foe::Lancer => {
             let body = lathe(&[(-0.30, 0.10), (-0.12, 0.24), (0.14, 0.27), (0.26, 0.14)], 7, IVORY)
                 .and(lathe(&[(-0.16, 0.232), (-0.08, 0.255)], 7, WINE))
                 .and(leaf(0.62, 0.42, 0.42, BLOOD).turn(ry(PI)).at(0.0, 0.20, -0.10));
@@ -512,6 +601,132 @@ fn parts(kind: Foe) -> Vec<Clay> {
                 .and(needle(vec3(0.52, 0.52, 0.04), vec3(0.10, 0.26, 0.10), 0.09, FROST, HOT));
             let shield = ahead(lathe(&[(-0.03, 0.30), (0.02, 0.32), (0.07, 0.20), (0.10, 0.0)], 8, rgb(0xf6faff))).and(ahead(gem(0.07, blue)).at(0.0, 0.0, 0.10));
             vec![stem, arm.clone(), arm.mirrored(), shield]
+        }
+        Foe::Webber => {
+            let body = ball(vec3(0.22, 0.17, 0.24), 1, RUST).and(glare(0.095, 0.06, 0.20, 0.062));
+            // The sac carries threads, wound round.
+            let sac = ball(vec3(0.29, 0.27, 0.31), 1, glow(0xf4ecff, 0.35))
+                .and(hoop(0.295, 0.018, 0.018, 9, rgb(0xb8a8c8)).turn(rx(0.5)))
+                .and(gem(0.09, HOT).at(0.0, 0.0, -0.30));
+            let long = tube(&[(Vec3::ZERO, 0.035), (vec3(0.34, 0.40, 0.0), 0.03), (vec3(0.66, -0.50, 0.0), 0.012)], 3, BROWN);
+            vec![body, sac, long]
+        }
+        Foe::Clam => {
+            let lid = fan(0.44, [RUST, BONE], CORAL);
+            let bed = fan(0.26, [BROWN, rgb(0xc8a88c)], CORAL).turn(rz(PI));
+            let inside = ball(vec3(0.26, 0.16, 0.24), 1, HOT);
+            vec![lid, bed, inside, glare(0.15, 0.10, 0.18, 0.08)]
+        }
+        Foe::Angler => {
+            let body = lathe(&[(-0.62, 0.02), (-0.44, 0.09), (-0.10, 0.17), (0.18, 0.19), (0.32, 0.12)], 7, TEAL)
+                .put(size(vec3(0.85, 1.0, 1.35)))
+                .and(dyed(ball(vec3(0.20, 0.19, 0.26), 1, TEAL), CORAL, |m| m.y < -0.04 && m.z > 0.0).at(0.0, 0.34, 0.05))
+                .and(glare(0.12, 0.38, 0.23, 0.07))
+                .and(needle(vec3(0.05, 0.22, 0.26), vec3(0.0, 0.10, 0.05), 0.03, BONE, BONE).both())
+                // Fins at the sides, on the back and at the end.
+                .and(leaf(0.42, 0.30, 0.06, CORAL).turn(rz(0.5) * ry(PI / 2.0 + 0.5)).at(0.12, 0.10, 0.0).both())
+                .and(sheet(&[vec3(0.0, 0.30, -0.18), vec3(0.0, 0.44, -0.40), vec3(0.0, 0.16, -0.46), vec3(0.0, -0.14, -0.34), vec3(0.0, -0.30, -0.14)], CORAL))
+                .and(leaf(0.40, 0.34, 0.0, CORAL).turn(rx(0.7) * ry(PI)).at(0.0, -0.54, 0.0));
+            let rod = tube(&[(Vec3::ZERO, 0.04), (vec3(0.0, 0.52, 0.06), 0.035), (vec3(0.0, 0.82, 0.40), 0.028), (vec3(0.0, 0.80, 0.86), 0.014)], 4, DEEP);
+            let thread = lathe(&[(0.0, 1.0), (1.0, 1.0)], 3, BONE);
+            let hook = gem(0.095, HOT).and(tube(&[(vec3(0.0, -0.06, 0.0), 0.022), (vec3(0.0, -0.20, 0.03), 0.022), (vec3(0.0, -0.17, 0.13), 0.004)], 3, BONE));
+            vec![body, rod, thread, hook]
+        }
+        Foe::Kite => {
+            let wing = sheet(&[vec3(0.0, 0.02, 0.40), vec3(0.34, 0.03, 0.26), vec3(0.76, 0.06, -0.10), vec3(0.42, 0.02, -0.12), vec3(0.24, 0.0, -0.40), vec3(0.0, 0.0, -0.22)], TEAL)
+                .and(sheet(&[vec3(0.30, 0.055, 0.22), vec3(0.76, 0.075, -0.10), vec3(0.42, 0.035, -0.10)], CORAL))
+                .and(sheet(&[vec3(0.10, 0.04, -0.14), vec3(0.30, 0.035, -0.14), vec3(0.23, 0.02, -0.34)], CORAL));
+            let body = wing.both().and(ball(vec3(0.13, 0.10, 0.27), 1, DEEP).at(0.0, 0.03, 0.12)).and(glare(0.075, 0.08, 0.31, 0.055));
+            let seed = tube(&[(Vec3::ZERO, 0.010), (vec3(0.0, -0.16, 0.0), 0.010)], 3, BONE)
+                .and(lathe(&[(-0.40, 0.0), (-0.28, 0.095), (-0.16, 0.0)], 5, HOT));
+            let bow = leaf(0.18, 0.13, 0.02, CORAL).turn(ry(PI / 2.0)).both();
+            vec![body, seed, lathe(&[(0.0, 1.0), (1.0, 0.8)], 3, DEEP), bow]
+        }
+        Foe::Pilferer => {
+            let body = ball(vec3(0.17, 0.15, 0.36), 1, PLUM)
+                .top(rgb(0x8c50cc), 0.8)
+                .and(ahead(lathe(&[(-0.10, 0.15), (0.08, 0.15), (0.34, 0.03)], 6, PLUM)).at(0.0, 0.03, 0.32))
+                .and(ball(Vec3::splat(0.045), 0, PINK).at(0.0, 0.03, 0.67))
+                .and(leaf(0.24, 0.25, -0.05, PINK).turn(rx(-1.05)).turn(ry(PI - 0.6)).at(0.10, 0.12, 0.32).both())
+                .and(glare(0.085, 0.10, 0.42, 0.048));
+            let pouch = lathe(&[(-0.02, 0.10), (0.06, 0.25), (0.22, 0.27), (0.36, 0.15), (0.40, 0.08), (0.48, 0.13)], 7, rgb(0x78c0e0)).and(open(&[(0.365, 0.15), (0.41, 0.10)], 7, WINE));
+            let coins = many_coins();
+            vec![body, pouch, coins, stub(0.075, PINK), lathe(&[(0.0, 1.0), (1.0, 0.7)], 4, PINK)]
+        }
+        Foe::Moulter => {
+            let body = ball(vec3(0.33, 0.30, 0.42), 1, PLUM)
+                .and(ball(vec3(0.21, 0.19, 0.17), 1, PINK).at(0.0, 0.02, 0.36))
+                .and(glare(0.095, 0.08, 0.48, 0.06))
+                .and(needle(vec3(0.10, -0.07, 0.46), vec3(-0.05, -0.02, 0.17), 0.05, INK, INK).both())
+                .and(block(vec3(0.05, 0.05, 0.50), ACID).at(0.0, 0.285, -0.10));
+            // Half of the old skin, with a torn edge.
+            let mut skin = Clay::default();
+            for t in ball(vec3(0.41, 0.38, 0.49), 1, HUSK).corners.chunks(3) {
+                let middle = (t[0].at + t[1].at + t[2].at) / 3.0;
+                if middle.x > 0.09 && middle.y > -0.14 && middle.z < 0.20 {
+                    let [a, b, c] = [t[0].at, t[1].at, t[2].at];
+                    skin.tri(a, b, c, shade(HUSK, 0.86 + 0.5 * (middle.z * 9.0).sin().abs() * 0.3));
+                    skin.tri(c * 0.95, b * 0.95, a * 0.95, shade(HUSK, 0.45));
+                }
+            }
+            let ring = (0..3).fold(Clay::default(), |c, n| c.and(needle(vec3(0.20, 0.30 - 0.07 * n as f32, 0.02 - 0.18 * n as f32), vec3(0.06, 0.16, -0.05), 0.07, HUSK, HUSK)));
+            let skin = skin.and(ring);
+            vec![body, skin.clone(), skin.mirrored(), stub(0.12, WINE)]
+        }
+        Foe::Egg => {
+            const RINGS: [(f32, f32); 6] = [(-0.02, 0.18), (0.10, 0.32), (0.32, 0.38), (0.56, 0.31), (0.74, 0.17), (0.82, 0.0)];
+            let on = |a: f32, h: f32| {
+                let k = RINGS.windows(2).find(|w| h <= w[1].0).map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (h - w[0].0) / (w[1].0 - w[0].0));
+                vec3(a.sin() * k, h, a.cos() * k) * vec3(1.01, 1.0, 1.01)
+            };
+            let line = |a: f32, r: f32, bend: f32, paint: Paint| {
+                let points: Vec<_> = [0.10, 0.32, 0.50, 0.70].into_iter().enumerate().map(|(n, h)| (on(a + bend * [0.0, 0.5, -0.2, 0.3][n], h), r * [1.2, 1.0, 0.7, 0.2][n])).collect();
+                tube(&points, 3, paint)
+            };
+            let shell = lathe(&RINGS, 9, HUSK).and((0..6).fold(Clay::default(), |c, n| c.and(line(n as f32 / 6.0 * TAU + 0.5, 0.035, if n % 2 == 0 { 0.6 } else { -0.6 }, PLUM))));
+            let slime = lathe(&[(0.0, 0.47), (0.07, 0.36)], 7, PINK).rough(0.03, 3);
+            let cracks = (0..3).fold(Clay::default(), |c, n| {
+                let a = [0.0, 1.0, -1.1][n];
+                c.and(seam(&[on(a, 0.74), on(a + 0.35, 0.58), on(a - 0.10, 0.44), on(a + 0.25, 0.26)], 0.05))
+            });
+            vec![shell, slime, cracks]
+        }
+        Foe::Drummer => {
+            let body = lathe(&[(-0.26, 0.30), (0.0, 0.44), (0.22, 0.46), (0.30, 0.42)], 10, WINE)
+                .and(open(&[(0.17, 0.485), (0.27, 0.485), (0.31, 0.43)], 10, BLOOD))
+                .and(disc(0.312, 0.43, IVORY))
+                // A mark in the middle of the skin.
+                .and(disc(0.318, 0.20, BLOOD))
+                .and(disc(0.324, 0.11, IVORY))
+                .and(around(5, PI / 5.0, &block(vec3(0.05, 0.36, 0.03), IVORY).turn(rx(0.25)).at(0.0, 0.0, 0.435)));
+            let face = glare(0.16, -0.02, 0.44, 0.085);
+            let arm = tube(&[(Vec3::ZERO, 0.075), (vec3(0.16, 0.30, 0.02), 0.06), (vec3(0.02, 0.50, 0.10), 0.055)], 5, WINE).and(ball(vec3(0.15, 0.13, 0.15), 1, IVORY).at(-0.02, 0.54, 0.12));
+            vec![body, face, arm.clone(), arm.mirrored(), stub(0.17, BLOOD)]
+        }
+        Foe::Sweeper => {
+            let robe = lathe(&[(-0.78, 0.30), (-0.68, 0.31), (-0.10, 0.15), (0.24, 0.24), (0.34, 0.12)], 7, IVORY)
+                .and(open(&[(-0.70, 0.325), (-0.56, 0.29)], 7, BLOOD))
+                .and(open(&[(0.12, 0.225), (0.24, 0.25)], 7, WINE));
+            // A tall split hood with one upright slit.
+            let hood = lathe(&[(0.0, 0.17), (0.18, 0.19), (0.34, 0.14)], 6, WINE)
+                .and(needle(vec3(0.07, 0.30, 0.0), vec3(0.09, 0.42, -0.06), 0.11, WINE, IVORY).both())
+                .and(block(vec3(0.07, 0.26, 0.09), HOT).turn(rx(-0.25)).at(0.0, 0.18, 0.205));
+            // The blade lies along +z.
+            let blade = tube(&[(vec3(0.0, 0.0, -0.40), 0.035), (vec3(0.0, 0.0, 0.40), 0.035)], 5, WINE)
+                .and(ball(Vec3::splat(0.085), 0, BLOOD).at(0.0, 0.0, 0.38))
+                .and(cleaver());
+            vec![robe, hood, blade, link(WINE, WINE)]
+        }
+        Foe::Nest => {
+            let inside = open(&[(0.92, 0.50), (0.55, 0.40), (0.42, 0.34)], 9, INK).and(disc(0.43, 0.36, HOT));
+            let wall = open(&[(0.0, 0.72), (0.30, 0.86), (0.66, 0.74), (0.92, 0.50)], 9, rgb(0x8a5a34)).rough(0.04, 7);
+            let ribs = (0..7).fold(Clay::default(), |c, n| {
+                let a = n as f32 / 7.0 * TAU + 0.45;
+                let long = [1.0, 0.8, 1.12][n % 3];
+                let rib = tube(&[(vec3(0.0, 0.10, 0.88), 0.09), (vec3(0.0, 0.62 * long, 0.98), 0.075), (vec3(0.0, 1.25 * long, 0.66), 0.012)], 5, BONE);
+                c.and(rib.turn(ry(a)))
+            });
+            vec![wall.and(straw(24, 0.10, 0.92, |k| 0.90 - 0.36 * k * k)).and(ribs), inside, ball(vec3(0.24, 0.22, 0.22), 1, WINE).and(glare(0.11, 0.05, 0.20, 0.08))]
         }
         _ => boss_parts(kind),
     }
@@ -985,7 +1200,7 @@ impl Beasts {
                 r.put(2, body * bone(vec3(-0.13, -0.03, 0.27), ry(-open)));
                 r.legs(3, root * at(0.0, 0.22, 0.0), &p, &[0.75, 1.57, 2.4], 0.12, 9.0);
             }
-            Foe::Spitter | Foe::Webber => {
+            Foe::Spitter => {
                 r.feet(2, root, &p, 0.17, 0.02, 7.0);
                 let body = root * bone(vec3(shake, 0.44 + hop(7.0, 0.07), 0.0), rx(lean * 0.6) * rz((p.steps * 3.5).sin() * 0.1 * p.speed));
                 r.put(0, body * squash(-0.10 * w + 0.12 * hit + breath * 0.02) * even(1.0 + 0.16 * w));
@@ -1013,7 +1228,7 @@ impl Beasts {
                     r.put(1, body * bone(vec3(side * 0.36, -0.10 + 0.30 * w, 0.20 + 0.10 * dig), ry(side * 0.35) * rx(-up)));
                 }
             }
-            Foe::Barnacle | Foe::Clam | Foe::Nest => {
+            Foe::Barnacle => {
                 r.put(0, root * squash(-0.10 * w + 0.12 * hit + 0.015 * breath));
                 r.put(2, root * at(0.0, 0.40 + 0.24 * w, 0.0) * even(0.85 + 0.75 * w + 0.4 * hit + 0.05 * breath));
                 for n in 0..5 {
@@ -1022,7 +1237,7 @@ impl Beasts {
                     r.put(1, root * bone(vec3(a.sin() * 0.14, 0.46, a.cos() * 0.14), ry(a) * rx(0.15 + wave + 0.75 * w)) * even(1.0 - 0.35 * w + 0.3 * hit));
                 }
             }
-            Foe::Drifter | Foe::Kite => {
+            Foe::Drifter => {
                 let body = root * bone(vec3(shake * 2.0, 0.78 + 0.07 * (t * 1.9).sin(), 0.0), rx(0.25 * p.speed));
                 r.put(0, body * even(1.0 + 0.45 * w + 0.03 * breath));
                 for n in 0..5 {
@@ -1031,7 +1246,7 @@ impl Beasts {
                     r.put(1, body * bone(vec3(a.sin() * 0.2, -0.24, a.cos() * 0.2), rx(0.5 * p.speed + trail) * rz(trail * 0.7)));
                 }
             }
-            Foe::Whistler | Foe::Angler => {
+            Foe::Whistler => {
                 r.feet(2, root, &p, 0.13, 0.03, 8.0);
                 let body = root * bone(vec3(shake, 0.44 + hop(8.0, 0.09), 0.0), rx(lean * 0.7));
                 r.put(0, body * squash(-0.14 * w + 0.12 * hit + 0.02 * breath));
@@ -1082,7 +1297,7 @@ impl Beasts {
                     r.put(3, root * at(0.0, 0.55, 0.0) * even(1.9 - hit));
                 }
             }
-            Foe::Leech | Foe::Pilferer => {
+            Foe::Leech => {
                 let mut spine = [Vec3::ZERO; 5];
                 for (n, v) in spine.iter_mut().enumerate() {
                     let k = n as f32;
@@ -1099,7 +1314,7 @@ impl Beasts {
                 }
                 r.put(0, root * bone(spine[0] + Vec3::Z * 0.06, rx(-0.5 * w + 0.15 * breath)) * even(1.0 + 0.25 * w));
             }
-            Foe::Blister | Foe::Moulter => {
+            Foe::Blister => {
                 r.feet(1, root, &p, 0.22, 0.05, 6.0);
                 let wobble = 0.05 * (t * 4.0).sin() + (p.steps * 12.0).sin() * 0.06 * p.speed;
                 let body = root * bone(vec3(shake, 0.44 + hop(6.0, 0.06), 0.15 * hit), rx(lean * 0.8));
@@ -1133,7 +1348,7 @@ impl Beasts {
                 // The top egg is about to hatch.
                 r.put(1, body * bone(vec3(0.0, 0.42 + 0.20 * w, -0.08), rz(shake * 12.0)) * even(1.0 + 0.45 * w + 0.03 * breath));
             }
-            Foe::Maggot | Foe::Egg => {
+            Foe::Maggot => {
                 let wave = p.steps * 9.0 + t * 2.0;
                 let y = |k: f32| 0.13 + (wave - k * 2.0).sin().max(0.0) * 0.10 * (0.2 + p.speed);
                 let head = vec3(shake, y(0.0) + 0.14 * w, 0.15 + 0.14 * hit - 0.06 * w);
@@ -1173,7 +1388,7 @@ impl Beasts {
                 let body = root * bone(vec3(shake, 0.38 * big + hop(3.5, 0.10), 0.20 * hit - 0.10 * w), rx(lean * 0.8));
                 r.put(0, body * squash(wobble + 0.20 * w - 0.22 * hit));
             }
-            Foe::Clot | Foe::Drummer => {
+            Foe::Clot => {
                 r.feet(2, root, &p, 0.20, 0.03, 5.0);
                 let body = root * bone(vec3(shake, 0.22 + hop(5.0, 0.05), 0.0), rx(-0.1 * w) * rz((p.steps * 2.5).sin() * 0.1 * p.speed));
                 r.put(0, body * squash(0.03 * breath - 0.06 * w));
@@ -1183,7 +1398,7 @@ impl Beasts {
                     r.put(1, root * bone(vec3(a.sin() * far, 0.55 + 0.08 * (a * 2.0).sin(), a.cos() * far), ry(a) * rx(PI / 2.0)));
                 }
             }
-            Foe::Lancer | Foe::Sweeper => {
+            Foe::Lancer => {
                 let run = if p.rush { 1.0 } else { 0.0 };
                 let body = root * bone(vec3(shake, 0.72 + hop(8.0, 0.07) - 0.08 * w, -0.14 * w), rx(0.45 * run + 0.12 * p.speed - 0.18 * w));
                 for side in [-1.0f32, 1.0] {
@@ -1227,6 +1442,134 @@ impl Beasts {
                 r.put(1, body * bone(vec3(0.10, 0.12, 0.0), rx(grab) * rz(0.06 * breath - 0.2 * w)));
                 r.put(2, body * bone(vec3(-0.10, 0.12, 0.0), rx(grab) * rz(-0.06 * breath + 0.2 * w)));
                 r.put(3, body * bone(vec3(0.30, -0.12, 0.26), ry(0.35)));
+            }
+            Foe::Webber => {
+                let body = root * bone(vec3(shake, 0.52 + hop(8.0, 0.04) - 0.08 * w + 0.03 * breath, 0.0), rx(0.30 * w - 0.30 * hit));
+                r.put(0, body * at(0.0, 0.0, 0.10));
+                // It throws over its head.
+                let sac = body * bone(vec3(0.0, 0.16, -0.26), rx(0.25 + 1.1 * w));
+                r.put(1, sac * even(0.95 + 0.30 * w - 0.35 * hit + 0.03 * breath));
+                r.legs(2, root * at(0.0, 0.50, 0.04), &p, &[0.50, 1.20, 1.90, 2.60], 0.10, 8.0);
+            }
+            Foe::Clam => {
+                let wide = ease(p.open.max(p.warn));
+                let hinge = root * bone(vec3(0.0, 0.24, -0.56), rx(-0.06));
+                r.put(1, hinge);
+                r.put(2, hinge * at(0.0, 0.0, 0.52) * size(vec3(1.0, 0.45 + 0.55 * wide + 0.3 * hit, 1.0)));
+                r.put(0, hinge * bone(vec3(shake, 0.03, 0.0), rx(-0.05 - 0.98 * wide + 0.015 * breath)));
+                if wide > 0.1 {
+                    r.put(3, hinge * at(0.0, 0.08 * wide, 0.56));
+                }
+            }
+            Foe::Angler => {
+                let sway = (t * 2.3 + p.steps * 2.0).sin();
+                let body = root * bone(vec3(shake, 0.82 + 0.05 * (t * 1.7).sin(), -0.10 * w), rx(0.20 + 0.15 * p.speed + 0.25 * hit) * ry(sway * 0.14) * rz(sway * 0.05));
+                r.put(0, body * even(1.25));
+                // The rod goes back and whips forward.
+                let place = bone(vec3(0.0, 0.58, 0.10), rx(0.05 * breath - 0.85 * w + 0.65 * hit));
+                r.put(1, body * place);
+                let tip = (body * place).transform_point3(vec3(0.0, 0.80, 0.86));
+                let back = root.inverse().transform_point3(tip);
+                let hang = back + vec3(0.10 * sway, -0.62 + 0.20 * w, 0.75 * hit - 0.25 * w);
+                r.span(2, root, hang, back, 0.014);
+                r.put(3, root * bone(hang, ry(t * 1.4)) * even(1.0 + 0.7 * w + 0.3 * hit));
+            }
+            Foe::Kite => {
+                let bank = (t * 1.9).sin();
+                let body = root * bone(vec3(0.0, 1.0 + 0.07 * (t * 2.6).sin(), 0.0), rz(0.20 * bank) * rx(0.10 + 0.05 * breath));
+                r.put(0, body);
+                for (n, (x, z)) in [(0.0, -0.02), (0.30, 0.0), (-0.30, 0.0)].into_iter().enumerate() {
+                    // The middle seed falls and grows again.
+                    let k = if n == 0 { 1.0 - hit } else { 1.0 };
+                    if k > 0.1 {
+                        r.put(1, body * bone(vec3(x, 0.0, z), rz(-0.25 * bank) * rx(0.25 + 0.1 * (t * 3.0 + x * 9.0).sin())) * even(k));
+                    }
+                }
+                let tail = |k: f32| vec3((t * 3.4 - k * 1.1).sin() * 0.09 * k, 0.02 - 0.05 * k, -0.18 - 0.23 * k);
+                for n in 0..4 {
+                    let k = n as f32;
+                    r.span(2, body, tail(k), tail(k + 1.0), 0.026);
+                    if n % 2 == 1 {
+                        r.put(3, body * bone(tail(k + 1.0), ry((t * 3.4 - k).sin() * 0.4)));
+                    }
+                }
+            }
+            Foe::Pilferer => {
+                let run = p.steps * 9.0;
+                let body = root * bone(vec3(shake, 0.21 + hop(9.0, 0.07), 0.18 * hit - 0.10 * w), rx(0.16 * run.sin() * p.speed - 0.25 * w + 0.15 * hit) * ry((run * 0.5).sin() * 0.10 * p.speed));
+                r.put(0, body);
+                let swell = 0.55 + 0.75 * p.full;
+                let pouch = body * bone(vec3(0.0, 0.10, -0.12), rx(-0.18) * rz((run * 0.5).sin() * 0.14 * p.speed)) * size(vec3(swell, 0.65 + 0.55 * p.full, swell));
+                r.put(1, pouch);
+                if p.full > 0.3 {
+                    r.put(2, pouch);
+                }
+                for (n, (x, z)) in [(0.14, 0.20), (-0.14, 0.20), (-0.15, -0.20), (0.15, -0.20)].into_iter().enumerate() {
+                    let a = run + if n < 2 { 0.0 } else { PI * 0.8 };
+                    r.put(3, root * at(x, a.cos().max(0.0) * 0.07 * p.speed, z + a.sin() * 0.12 * p.speed));
+                }
+                let tail = |k: f32| vec3((t * 4.0 + run * 0.5 - k).sin() * 0.05 * k, 0.02 + 0.03 * k, -0.32 - 0.17 * k);
+                for n in 0..3 {
+                    let k = n as f32;
+                    r.span(4, body, tail(k), tail(k + 1.0), 0.045 - 0.012 * k);
+                }
+            }
+            Foe::Moulter => {
+                r.feet(3, root, &p, 0.20, 0.08, 6.0);
+                let body = root * bone(vec3(shake, 0.36 + hop(6.0, 0.05), 0.16 * hit - 0.06 * w), rx(lean * 0.8) * rz((p.steps * 3.0).sin() * 0.09 * p.speed));
+                r.put(0, body * squash(0.03 * breath - 0.08 * w + 0.10 * hit));
+                let apart = 0.10 + 0.03 * breath + 0.38 * w;
+                r.put(1, body * bone(vec3(0.02, 0.0, -0.02), rz(-apart)));
+                r.put(2, body * bone(vec3(-0.02, 0.0, -0.02), rz(apart)));
+            }
+            Foe::Egg => {
+                // It rocks now and then, and at last all the time.
+                let late = p.warn * p.warn;
+                let rock = (t * 17.0).sin() * (0.03 * (t * 1.3).sin().max(0.0) + 0.17 * late);
+                r.put(1, root * size(vec3(1.0 + 0.03 * breath, 1.0, 1.0 + 0.03 * breath)));
+                let egg = root * bone(vec3(0.0, 0.03, 0.0), rz(rock) * rx((t * 13.0).cos() * 0.10 * late)) * size(vec3(1.0 + 0.10 * late, 1.0, 1.0 + 0.10 * late));
+                r.put(0, egg);
+                if p.warn > 0.35 {
+                    r.put(2, egg);
+                }
+            }
+            Foe::Drummer => {
+                r.feet(4, root, &p, 0.24, 0.10, 5.0);
+                // Tilted, so that the skin shows.
+                let body = root * bone(vec3(shake, 0.46 + hop(5.0, 0.05), 0.0), rx(0.28 - 0.18 * w + 0.12 * hit) * rz((p.steps * 2.5).sin() * 0.10 * p.speed));
+                r.put(0, body * squash(0.08 * hit - 0.03 * p.beat));
+                r.put(1, body);
+                for side in [0, 1] {
+                    let s = if side == 0 { 1.0 } else { -1.0 };
+                    let up = 0.08 * (t * 3.0 + s).sin() + 0.35 * w;
+                    r.put(2 + side, body * bone(vec3(s * 0.44, 0.10 + 0.24 * w - 0.10 * hit, 0.0), rz(s * (0.10 - up + 0.55 * hit))));
+                }
+            }
+            Foe::Sweeper => {
+                let body = root * bone(vec3(shake, 0.80 + 0.03 * breath, 0.0), rx(0.10 * p.speed) * ry(-0.40 * w + 0.35 * hit) * rz((p.steps * 3.0).sin() * 0.05 * p.speed));
+                r.put(0, body);
+                r.put(1, body * bone(vec3(0.0, 0.33, 0.02), rx(-0.10)));
+                // Across from one side to the other, then back to rest.
+                let (rest, back) = (0.75, 2.05);
+                let turn = if hit > 0.0 {
+                    let k = 1.0 - hit;
+                    if k < 0.5 { back - 3.6 * ease(k / 0.5) } else { back - 3.6 + (rest - back + 3.6) * ease((k - 0.5) / 0.5) }
+                } else {
+                    rest + (back - rest) * w + 0.04 * breath
+                };
+                let hand = ry(turn) * vec3(0.0, 0.02 + 0.16 * w, 0.40);
+                r.span(3, body, vec3(0.20, 0.20, 0.0), hand, 0.055);
+                r.span(3, body, vec3(-0.20, 0.20, 0.0), hand * vec3(0.8, 1.0, 0.8), 0.055);
+                r.put(2, body * bone(hand - Vec3::Y * 0.02, ry(turn) * rx(0.16 * (1.0 - w) * (1.0 - hit))));
+            }
+            Foe::Nest => {
+                let jolt = (t * 43.0).sin() * 0.07 * hit;
+                let body = root * bone(vec3(jolt, 0.0, 0.0), rz(jolt)) * squash(0.012 * breath - 0.10 * hit);
+                r.put(0, body);
+                r.put(1, body * size(vec3(1.0 + 0.1 * hit, 1.0, 1.0 + 0.1 * hit)));
+                // Something looks out.
+                let look = (t * 0.7).sin();
+                r.put(2, body * bone(vec3(0.06 * look, 0.60 + 0.06 * breath + 0.10 * hit, 0.02), ry(look * 0.4) * rx(-0.3)));
             }
             _ => boss(r, kind, root, &p),
         }
