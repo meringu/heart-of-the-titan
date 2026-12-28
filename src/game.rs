@@ -535,11 +535,12 @@ impl Game {
         // Watching a friend while lying on the ground.
         let who = if s.heroes[me].down { s.heroes.iter().position(|h| h.alive()).unwrap_or(me) } else { me };
         let mut want = between(before.heroes[who].pos, s.heroes[who].pos, t).with_y(0.0);
-        // Leaning towards the fight shows more of it.
+        // Leaning towards the fight shows more of it, and a boss needs the most room.
+        let boss = s.run.kind == sim::run::RoomKind::Boss;
         let near: Vec<Vec3> = s.foes.iter().map(|f| place(f.pos)).filter(|p| p.distance(want) < 9.0).collect();
         if !near.is_empty() {
             let mid = near.iter().sum::<Vec3>() / near.len() as f32;
-            want += (mid - want).with_y(0.0) * 0.22;
+            want += (mid - want).with_y(0.0) * if boss { 0.42 } else { 0.22 };
         }
         want.z += 0.9;
         // Not further down than the room goes.
@@ -550,7 +551,8 @@ impl Game {
         }
         self.focus += (want - self.focus) * (1.0 - (-6.0 * dt).exp());
         // 12.5 units across on a phone, and 15.5 units of height on a wide screen.
-        let zoom = (12.5 / aspect).max(15.5) / (2.0 * (FOV / 2.0).tan());
+        let (wide, high) = if boss { (13.5, 18.5) } else { (12.5, 15.5) };
+        let zoom = (wide / aspect).max(high) / (2.0 * (FOV / 2.0).tan());
         let pitch = 1.0f32;
         let mut eye = self.focus + vec3(0.0, pitch.sin(), pitch.cos()) * zoom;
         if self.shake > 0.0 {
