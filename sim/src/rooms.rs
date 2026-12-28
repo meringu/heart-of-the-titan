@@ -170,6 +170,29 @@ impl Room {
 }
 
 impl Room {
+    /// The corners of a way from one place to another, the last one being `to`.
+    pub fn route(&self, from: V, to: V) -> Vec<V> {
+        let mut field = vec![];
+        flood(&self.walkable, cell(self.open_near(to)), &mut field);
+        let mut cells = vec![];
+        let mut n = cell(self.open_near(from));
+        while field[n] > 0 && field[n] < FAR {
+            let next = around(n).map(|(m, _)| m).filter(|m| open_way(&self.walkable, n, *m)).min_by_key(|m| (field[*m], *m)).unwrap();
+            n = next;
+            cells.push(middle(n));
+        }
+        cells.push(to);
+        let (mut out, mut at, mut next) = (vec![], from, 0);
+        while next < cells.len() {
+            // As far as one can see from here.
+            let far = (next..cells.len()).rev().find(|k| self.passes(at, cells[*k], 420)).unwrap_or(next);
+            at = cells[far];
+            out.push(at);
+            next = far + 1;
+        }
+        out
+    }
+
     /// The way hero `i` walks from `p` to `to`: back along the steps that lead to them.
     pub fn way_from(&self, i: usize, p: V, to: V) -> Option<V> {
         let mut q = to;

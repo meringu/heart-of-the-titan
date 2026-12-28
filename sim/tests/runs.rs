@@ -42,6 +42,7 @@ fn balance() {
     let (form, talents) = (count("FORM", 0) as u8, count("TALENTS", 0) as u8);
     let mut won_by: std::collections::BTreeMap<String, (u32, u32)> = Default::default();
     let mut hurt_by = Sources::new();
+    let mut goals = [(0, 0); 5];
     println!("hero   won  room  min  min if won  wake  dps/world        lost to");
     // The machine may be shared, so how many threads play is up to the caller.
     let threads = count("THREADS", 4).max(1);
@@ -97,10 +98,17 @@ fn balance() {
                 e.1 += (s.run.phase == Phase::Won) as u32;
             }
         }
+        for s in &done {
+            for (sum, g) in goals.iter_mut().zip(s.run.goals) {
+                *sum = (sum.0 + g[0], sum.1 + g[1]);
+            }
+        }
         println!("{:6} {:3}% {:5.1} {:4.1} {:4.1} {:4} {:?} {:?}", format!("{kind:?}"), won * 100 / n, rooms as f32 / n as f32,
             ticks as f32 / n as f32 / 1200.0, long as f32 / 1200.0, wake / n as i32, dps, deaths);
     }
     if std::env::var("HURT").is_ok() {
+        println!("goals missed, reached: {:?}", goals::GOALS.iter().zip(goals).collect::<Vec<_>>());
+        hurt_by.retain(|what, _| !what.contains("does") || std::env::var("HOW").is_ok());
         println!("{hurt_by:?}");
     }
     if std::env::var("GIFTS").is_ok() {

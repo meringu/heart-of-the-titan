@@ -163,10 +163,14 @@ pub struct Run {
     /// 1 stopped the heart, 2 sang.
     pub ending: u8,
     pub ambush: bool,
+    /// How often each of `GOALS` was missed and reached.
+    pub goals: [[u16; 2]; 5],
     /// Seats people play right now, one bit each.
     pub people: u8,
     /// The first choice of arts was given.
     first_art: bool,
+    /// The goal on the door they left through.
+    next_goal: Goal,
     /// The last place with a door that leads to an art: world and step.
     art_door: (u8, u8),
     seen_events: Vec<u8>,
@@ -379,12 +383,17 @@ impl Sim {
         run.leaving = (0, 0);
         run.hurt_in_room = false;
         run.ambush = false;
+        run.task = Task::default();
         run.rooms += 1;
         run.phase = Phase::Fight;
         self.events.push(Event::Enter);
         match self.run.kind {
             RoomKind::Fight | RoomKind::Elite => {
                 self.plan_waves();
+                if self.run.kind == RoomKind::Fight {
+                    let goal = self.run.next_goal;
+                    self.set_goal(goal);
+                }
                 if self.rng.below(3) == 0 {
                     self.add_station(Place::Nerve, 0);
                 }
@@ -451,7 +460,7 @@ impl Sim {
         TRAITS[self.rng.below(TRAITS.len() as u32) as usize].0
     }
 
-    fn plan_waves(&mut self) {
+    pub(crate) fn plan_waves(&mut self) {
         let (world, step) = (self.run.world as i32, self.run.step as i32);
         let party = [100, 175, 250][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
@@ -584,6 +593,7 @@ impl Sim {
                 self.zone(ZoneKind::Slam, None, at, 1_200, 26, 1, damage);
             }
         }
+        self.step_task();
         // Antibodies go when the others are gone.
         let left = self.foes.iter().filter(|f| f.hp > 0 && f.kind != Foe::Antibody).count();
         if self.run.kind == RoomKind::Boss {
@@ -596,15 +606,17 @@ impl Sim {
             return;
         }
         if !self.run.waves.is_empty() {
-            if left <= 2 {
+            // Nests don't count for the next wave.
+            if left <= 2 + self.foes.iter().filter(|f| f.kind == Foe::Nest && f.hp > 0).count() {
                 self.next_wave();
             }
-        } else if left == 0 {
+        } else if left == 0 && !self.task(Goal::Light) {
             self.room_clear();
         }
     }
 
     fn room_clear(&mut self) {
+        self.end_task();
         self.events.push(Event::RoomClear);
         self.foes.clear();
         self.hazard = None;
@@ -693,7 +705,8 @@ impl Sim {
         match reward {
             Reward::None => {}
             Reward::Gift(s) => {
-                let cards = self.gift_cards(i, s, 0);
+                let caught = self.run.task.goal == Goal::Hunt && self.run.task.fate == Fate::Reached;
+                let cards = self.gift_cards(i, s, caught as u8);
                 self.give(i, OfferKind::Spirit(s), cards);
             }
             Reward::Relic => {
@@ -809,11 +822,23 @@ impl Sim {
             4 => &[3, 0, 2, 4],
             _ => &[3, 0, 1, 2, 4],
         };
-        self.run.doors = out
-            .into_iter()
-            .zip(places)
-            .map(|((kind, reward), n)| Door { at: self.room.doors[*n], kind, reward, goal: Goal::None, hidden: false })
-            .collect();
+        self.run.doors.clear();
+        for (k, ((kind, reward), n)) in out.into_iter().zip(places).enumerate() {
+            // From a source of its own, so one more door doesn't change the others.
+            let goal = self.drawn(10 + k as u32, |s| s.random_goal(reward));
+            let goal = if kind == RoomKind::Fight { goal } else { Goal::None };
+            self.run.doors.push(Door { at: self.room.doors[*n], kind, reward, goal, hidden: false });
+        }
+    }
+
+    /// A third of the fights have a goal.
+    fn random_goal(&mut self, reward: Reward) -> Goal {
+        if self.rng.below(3) > 0 {
+            return Goal::None;
+        }
+        // The prize of a hunt is a better gift.
+        let all = if matches!(reward, Reward::Gift(_)) { &GOALS[..] } else { &[Goal::Hold, Goal::Nests, Goal::Light, Goal::Quiet] };
+        all[self.rng.below(all.len() as u32) as usize]
     }
 
     fn random_door(&mut self, next: u8) -> (RoomKind, Reward) {
@@ -867,6 +892,7 @@ impl Sim {
         }
         self.run.kind = d.kind;
         self.run.reward = d.reward;
+        self.run.next_goal = d.goal;
         self.run.phase = Phase::Travel(12);
     }
 
@@ -1130,6 +1156,7 @@ impl Sim {
                     self.run.doors.clear();
                     self.run.stations.clear();
                     self.run.reward = Reward::None;
+                    self.run.task = Task::default();
                     self.run.ambush = true;
                     self.run.age = 0;
                     self.plan_waves();

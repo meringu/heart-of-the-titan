@@ -1,6 +1,6 @@
 //! What the ground of each world does by itself. It hurts creatures as well as heroes, and shows itself first.
 
-use crate::{foes::*, gifts::Relic, math::*, omens::*, rooms::push_out, run::*, sim::*};
+use crate::{foes::*, gifts::Relic, goals::*, math::*, omens::*, rooms::push_out, run::*, sim::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -140,6 +140,10 @@ impl Sim {
         };
         // Never at a door, where heroes come in, or where something stands.
         let free: Vec<V> = self.room.doors.iter().chain(&self.room.spots).copied().chain([self.room.start]).collect();
+        // Nests stand still, and a circle has to stay a place to stand in.
+        let hold = self.run.task.goal == Goal::Hold;
+        let free: Vec<V> = free.into_iter().chain(self.foes.iter().filter(|f| f.kind == Foe::Nest).map(|f| f.pos)).collect();
+        let circle = self.run.task.at;
         let mut rng = self.rng.clone();
         for _ in 0..count * 6 {
             if spots.len() >= count {
@@ -147,7 +151,8 @@ impl Sim {
             }
             let radius = rng.range(low, high);
             let at = self.room.anywhere(&mut rng, &free, radius + 1_200);
-            let clear = free.iter().all(|p| !p.within(at, radius + 1_200))
+            let clear = !(hold && circle.within(at, radius + 2_000))
+                && free.iter().all(|p| !p.within(at, radius + 1_200))
                 && spots.iter().all(|s| !s.at.within(at, radius + s.radius + apart));
             if clear {
                 spots.push(Spot { at, radius, plate: Plate::Whole, ahead: rng.below(TIDE) as u16 });

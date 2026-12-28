@@ -1,6 +1,6 @@
 //! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
 
-use crate::{events::*, feats::*, foes::*, gifts::*, hazards::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, run::*, sim::*};
 use std::collections::BTreeSet;
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
@@ -1680,4 +1680,158 @@ fn hazards_leave_doors_and_the_start_alone() {
         }
     }
     assert!((all * 4 / 10..all * 6 / 10).contains(&with), "{with} of {all}");
+}
+
+/// A fight room of a world with a goal, just entered.
+fn with_goal(goal: Goal, seed: u64, world: u8) -> Sim {
+    let mut s = sim(Kind::Ember, 0, seed, 0);
+    (s.run.world, s.run.step, s.run.kind) = (world, 1, RoomKind::Fight);
+    s.run.reward = Reward::Gift(Spirit::Cinder);
+    s.enter_room();
+    s.set_goal(goal);
+    s.hazard = None;
+    s
+}
+
+fn go(s: &mut Sim, ticks: u32, mut each: impl FnMut(&mut Sim)) -> Vec<Event> {
+    let mut all = vec![];
+    for _ in 0..ticks {
+        if s.run.phase != Phase::Fight {
+            break;
+        }
+        s.heroes[0].hp = 600;
+        s.heroes[0].attack_cd = 9;
+        s.heroes[0].windup = 0;
+        each(s);
+        s.step(&Frame::default());
+        all.extend_from_slice(&s.events);
+    }
+    all
+}
+
+#[test]
+fn goals_do_what_they_say() {
+    let ended = |e: &[Event], goal, reached| e.contains(&Event::Goal { goal, reached });
+    for seed in 0..6 {
+        let world = seed as u8 % 4;
+        // Hold: full after 24 seconds inside; it empties while nobody is there, and creatures keep coming.
+        let mut s = with_goal(Goal::Hold, seed, world);
+        let at = s.run.task.at;
+        go(&mut s, 200, |s| s.heroes[0].pos = at);
+        // An angler may pull someone out for a moment.
+        let first = s.run.task.progress;
+        assert!((190..=200).contains(&first));
+        go(&mut s, 100, |s| s.heroes[0].pos = s.room.start);
+        assert_eq!(s.run.task.progress, first - 50);
+        let e = go(&mut s, 400, |s| {
+            s.heroes[0].pos = at;
+            for f in &mut s.foes {
+                f.hp = f.hp.min(1);
+            }
+        });
+        assert!(ended(&e, Goal::Hold, true) && e.contains(&Event::RoomClear) && e.iter().any(|e| matches!(e, Event::FoeGone { .. })));
+        // Nests hatch until all three are broken.
+        let mut s = with_goal(Goal::Nests, seed, world);
+        assert_eq!(s.foes.iter().filter(|f| f.kind == Foe::Nest).count(), 3);
+        let e = go(&mut s, 500, |_| {});
+        assert!(e.iter().filter(|e| matches!(e, Event::FoeAppear { .. })).count() > 8 && !ended(&e, Goal::Nests, true));
+        let all: Vec<u16> = s.foes.iter().filter(|f| f.kind == Foe::Nest).map(|f| f.id).collect();
+        for t in all {
+            s.hit(0, t, 100_000, How::Skill);
+        }
+        let e = go(&mut s, 300, |s| s.foes.iter_mut().for_each(|f| f.burn = 100_000));
+        assert!(ended(&e, Goal::Nests, true) && e.contains(&Event::RoomClear));
+        // Light gets across and pays 60, or 20 after a hit, and nothing once it is out.
+        for hit in [0, 1, 100_000] {
+            let mut s = with_goal(Goal::Light, seed, world);
+            let before = s.heroes[0].marrow;
+            let mut done = false;
+            let e = go(&mut s, 2_000, |s| {
+                s.foes.clear();
+                if !done && hit > 0 {
+                    done = true;
+                    assert!(s.light_hurt(hit, |_| true));
+                }
+            });
+            assert!((s.run.task.fate == Fate::Reached) == (hit < 2) && e.contains(&Event::RoomClear), "{seed} {hit}");
+            let pay: i32 = e.iter().map(|e| if let Event::Marrow { amount, .. } = e { *amount } else { 0 }).sum();
+            assert!(pay == s.heroes[0].marrow - before && (pay - [60, 20, 0][hit.min(2) as usize] - 8 - 2 * world as i32) < 6, "{pay}");
+            assert_eq!(hit == 1, s.run.task.hp == s.run.task.max - 1);
+        }
+        // The marked one runs. Caught, it pays 40 and a better gift; after 35 seconds it is gone.
+        for caught in [false, true] {
+            let mut s = with_goal(Goal::Hunt, seed, world);
+            s.run.waves.clear();
+            let t = s.run.task.foe.unwrap();
+            let mut near = i32::MAX;
+            let e = go(&mut s, 750, |s| {
+                near = near.min(s.foe(t).map_or(i32::MAX, |f| f.pos.dist(s.heroes[0].pos)));
+                if caught && s.run.age == 300 {
+                    s.hit(0, t, 100_000, How::Skill);
+                }
+            });
+            assert!(ended(&e, Goal::Hunt, caught) && e.contains(&Event::RoomClear));
+            assert_eq!(e.contains(&Event::Marrow { hero: 0, amount: HUNT_MARROW }), caught);
+            assert!(near > 2_500, "{near}");
+            let cards = &s.heroes[0].offers[0].cards;
+            assert!(!caught || cards.iter().all(|c| matches!(c.0, Card::Gift(o, _) if o.rarity > 0)));
+        }
+        // Few hits calm the Titan, and too many don't.
+        for loud in [false, true] {
+            let mut s = with_goal(Goal::Quiet, seed, world);
+            s.run.wake = 500;
+            s.run.waves.clear();
+            foe(&mut s, Foe::Mite, 0, 6_000, None);
+            s.foes[0].hp = 100_000;
+            let t = s.foes[0].id;
+            let most = s.run.task.full;
+            for _ in 0..most + loud as i32 {
+                s.hit(0, t, 1, How::Skill);
+            }
+            assert_eq!(s.run.task.fate, if loud { Fate::Missed } else { Fate::Open });
+            s.foes[0].hp = 0;
+            go(&mut s, 30, |_| {});
+            assert!((s.run.task.fate == Fate::Missed) == loud && s.run.wake == if loud { 500 } else { 370 }, "{}", s.run.wake);
+        }
+        let mut s = with_goal(Goal::Quiet, seed, world);
+        s.hurt(0, 10, None);
+        assert_eq!(s.run.task.progress, QUIET_HURT);
+    }
+}
+
+#[test]
+fn a_third_of_the_fights_have_a_goal() {
+    let mut count = [0; 6];
+    for seed in 0..200 {
+        let mut s = sim(Kind::Ember, 0, seed, 0);
+        (s.run.world, s.run.step, s.run.kind) = (seed as u8 % 4, 1, RoomKind::Fight);
+        s.enter_room();
+        assert_eq!(s.run.task.goal, Goal::None);
+        s.run.waves.clear();
+        go(&mut s, 60, |s| s.foes.clear());
+        for d in &s.run.doors {
+            assert!(d.goal == Goal::None || d.kind == RoomKind::Fight);
+            assert!(d.goal != Goal::Hunt || matches!(d.reward, Reward::Gift(_)));
+            count[if d.kind == RoomKind::Fight { d.goal as usize } else { continue }] += 1;
+        }
+    }
+    let with: i32 = count[1..].iter().sum();
+    assert!(count.iter().all(|c| *c > 5) && (25..42).contains(&(100 * with / (with + count[0]))), "{count:?}");
+}
+
+#[test]
+fn a_light_draws_creatures_and_is_hurt_by_them() {
+    let mut s = with_goal(Goal::Light, 3, 0);
+    s.room = crate::rooms::hall(&[]);
+    s.run.task.at = v(0, 0);
+    s.run.task.route = vec![v(0, 9_000)];
+    s.run.waves.clear();
+    s.heroes[0].pos = v(0, -9_500);
+    let t = s.appear(Foe::Mite, v(2_500, 1_500), None, 1);
+    let e = go(&mut s, 120, |_| {});
+    assert!(e.iter().any(|e| matches!(e, Event::LightHurt { .. })) && s.foe(t).is_some());
+    let hp = s.run.task.hp;
+    s.spit(None, s.run.task.at + v(0, 900), v(0, -1), 200, 5, Shot::Spit);
+    go(&mut s, 3, |_| {});
+    assert!(s.run.task.hp < hp && s.run.task.max > hp);
 }

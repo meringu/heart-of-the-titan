@@ -1,6 +1,6 @@
 //! What creatures and bosses do each tick.
 
-use crate::{foes::*, math::*, sim::*};
+use crate::{foes::*, goals::*, math::*, sim::*};
 
 /// How many creatures may be about to attack at the same moment, for each hero.
 const TOKENS: usize = 5;
@@ -8,11 +8,11 @@ const TOKENS: usize = 5;
 const EGG_TICKS: i32 = 100;
 
 impl Sim {
-    pub(crate) fn appear(&mut self, kind: Foe, at: V, elite: Option<Trait>, delay: u16) -> u16 {
-        let info = kind.info();
+    /// The full health of a creature that comes now.
+    pub(crate) fn hp_of(&self, kind: Foe, elite: Option<Trait>) -> i32 {
         let (world, depth) = (self.run.world.min(3) as usize, self.setup.depth as i32);
         let on = |n: i32| (depth >= n) as i32;
-        let mut hp = info.hp as i64;
+        let mut hp = kind.info().hp as i64;
         if !kind.boss() {
             hp = hp * [108, 185, 235, 365][world] / 100;
             // Later rooms of a world are harder than its first.
@@ -20,6 +20,17 @@ impl Sim {
         }
         hp = hp * [100, 195, 285][(self.party() - 1).clamp(0, 2) as usize] / 100;
         hp = hp * (100 + 12 * on(1) + 25 * on(18) + if kind.boss() { 25 * on(5) } else { 0 }) as i64 / 100;
+        if elite.is_some() {
+            hp = hp * (260 + 80 * on(10)) as i64 / 100;
+        }
+        hp as i32
+    }
+
+    pub(crate) fn appear(&mut self, kind: Foe, at: V, elite: Option<Trait>, delay: u16) -> u16 {
+        let info = kind.info();
+        let (world, depth) = (self.run.world.min(3) as usize, self.setup.depth as i32);
+        let on = |n: i32| (depth >= n) as i32;
+        let hp = self.hp_of(kind, elite);
         let mut damage = info.damage;
         if !kind.boss() {
             damage = damage * [120, 156, 149, 202][world] / 100;
@@ -27,11 +38,9 @@ impl Sim {
         damage = damage * (100 + 12 * on(2) + 25 * on(15)) / 100;
         damage = damage * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
         if elite.is_some() {
-            hp = hp * (260 + 80 * on(10)) as i64 / 100;
             damage = damage * 125 / 100;
         }
         let id = self.id() as u16;
-        let hp = hp as i32;
         let turn = if self.rng.below(2) == 0 { 1 } else { -1 };
         let cd = 10 + self.rng.below(30) as i32;
         self.foes.push(Creature {
@@ -105,11 +114,13 @@ impl Sim {
         if let Some(h) = lure.min_by_key(|h| h.pos.dist(at)) {
             return Some((None, h.pos));
         }
-        (0..SEATS)
-            .filter(|i| self.seen(*i))
-            .map(|i| (self.heroes[i].pos.dist(at), i))
-            .min()
-            .map(|(_, i)| (Some(i), self.heroes[i].pos))
+        let hero = (0..SEATS).filter(|i| self.seen(*i)).map(|i| (self.heroes[i].pos.dist(at), i)).min();
+        // Light draws those who are closer to it than to a hero.
+        let light = self.run.task.at;
+        if self.task(Goal::Light) && light.within(at, hero.map_or(6_000, |h| h.0.min(6_000))) {
+            return Some((None, light));
+        }
+        hero.map(|(_, i)| (Some(i), self.heroes[i].pos))
     }
 
     /// The pace of everything creatures do, in percent.
@@ -169,7 +180,7 @@ impl Sim {
         if f.venom > 0 {
             speed = speed * (100 - self.heroes[f.venom_by as usize].gift(crate::gifts::Gift::Weakness).min(60)) / 100;
         }
-        if self.own_ways(t, speed) {
+        if self.hunted(t, speed) || self.own_ways(t, speed) {
             return;
         }
         match f.act {
@@ -194,6 +205,9 @@ impl Sim {
                         self.hurt(i, f.damage, Some((t, f.kind)));
                         self.push_hero(i, dir.with_len(900));
                     }
+                }
+                if hit & 8 == 0 && self.light_hurt(f.damage, |p| p.within(to, f.radius() + HERO_RADIUS + 100)) {
+                    hit |= 8;
                 }
                 let stuck = to.dist(f.pos) < dir.len() / 3;
                 if let Some(f) = self.foe_mut(t) {

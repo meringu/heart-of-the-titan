@@ -1503,7 +1503,7 @@ impl Sim {
                 return true;
             }
         }
-        s.life == 0 || !self.room.inside(s.pos, 0)
+        self.light_hurt(s.damage, |p| p.within(s.pos, r + HERO_RADIUS)) || s.life == 0 || !self.room.inside(s.pos, 0)
     }
 
     fn step_zones(&mut self) {
@@ -1674,6 +1674,9 @@ impl Sim {
         match z.kind {
             ZoneKind::Slam => {
                 self.events.push(Event::Boom { at: z.pos, radius: z.radius, by: None, paint: Paint::Foe });
+                if z.foe.is_some() {
+                    self.light_hurt(z.damage, |p| p.within(z.pos, z.radius + HERO_RADIUS / 2));
+                }
                 for i in 0..SEATS {
                     if near(&self.heroes[i], z) {
                         let before = self.heroes[i].damage_taken;
@@ -1693,6 +1696,7 @@ impl Sim {
             }
             ZoneKind::Line => {
                 self.events.push(Event::Boom { at: z.to, radius: z.radius, by: None, paint: Paint::Foe });
+                self.light_hurt(z.damage, |p| off_line(p, z.pos, z.to) < z.radius + HERO_RADIUS / 2);
                 for i in 0..SEATS {
                     let h = &self.heroes[i];
                     if h.alive() && off_line(h.pos, z.pos, z.to) < z.radius + HERO_RADIUS / 2 {
@@ -1709,6 +1713,7 @@ impl Sim {
                 }
             }
             ZoneKind::Acid | ZoneKind::Flame if z.ticks % 10 == 0 => {
+                self.light_hurt(z.damage, |p| p.within(z.pos, z.radius + HERO_RADIUS / 2));
                 for i in 0..SEATS {
                     let h = &self.heroes[i];
                     if near(h, z) && h.dash.is_none() && !h.has(Relic::OiledCloak) {

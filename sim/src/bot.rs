@@ -1,6 +1,6 @@
 //! Bots are part of the rules: every phone works out the same moves for them, so nothing about them is sent.
 
-use crate::{events::*, foes::*, gifts::*, hazards::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, run::*, sim::*};
 
 #[derive(Clone, Debug, Default, Hash)]
 pub struct Memory {
@@ -142,8 +142,19 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
         let to = sim.heroes[j].pos - pos;
         return if to.len() < 1_100 { V::ZERO } else { to };
     }
+    // Where the room wants someone to be, and how far from it they may go.
+    let post = if sim.task(Goal::Hold) {
+        Some((sim.run.task.at, sim.run.task.radius - 600))
+    } else if sim.task(Goal::Light) {
+        Some((sim.run.task.at, 4_500))
+    } else {
+        None
+    };
     let boss = sim.foes.iter().find(|f| f.kind.boss() && f.here());
-    let target = boss.or_else(|| sim.nearest_foe(pos, 40_000).and_then(|t| sim.foe(t)));
+    // Nests and whoever runs away come first, unless something else is close.
+    let first = sim.foes.iter().filter(|f| f.here() && (f.kind == Foe::Nest || sim.task(Goal::Hunt) && sim.run.task.foe == Some(f.id)));
+    let first = first.min_by_key(|f| f.pos.dist(pos)).filter(|_| skill > 0 && sim.nearest_foe(pos, 1_800).is_none());
+    let target = boss.or(first).or_else(|| sim.nearest_foe(pos, 40_000).and_then(|t| sim.foe(t)));
     let stats = me.stats();
     let step = me.speed() * 7;
     // Look around in twelve directions and pick the best place to be.
@@ -163,11 +174,19 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
                 bad += (f.pos.dist(p) - f.radius() - stats.range).max(0) / 200;
             }
             bad += p.len() / 700;
+            if let Some((at, reach)) = post {
+                bad += (p.dist(at) - reach).max(0) / 50;
+            }
             if bad < best.0 {
                 best = (bad, dir);
             }
         }
         return best.1;
+    }
+    if let Some((at, reach)) = post
+        && !pos.within(at, reach)
+    {
+        return sim.room.way_from(i, pos, at).unwrap_or_else(|| path(sim, pos, at));
     }
     let Some(f) = target else {
         // Between waves: back to the middle.
@@ -176,6 +195,12 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     let away = f.pos - pos;
     let d = away.len() - f.radius();
     if d > stats.range - 200 || !sim.room.sees(pos, f.pos) {
+        // Creatures come to whoever stands in the circle.
+        if let Some((at, reach)) = post
+            && f.pos.dist(at) - f.radius() - stats.range > reach
+        {
+            return if pos.within(at, reach / 2) { V::ZERO } else { at - pos };
+        }
         return sim.room.way_from(i, pos, f.pos).unwrap_or_else(|| path(sim, pos, f.pos));
     }
     // Keep moving while the next attack isn't ready.

@@ -139,6 +139,9 @@ impl Sim {
             self.events.push(Event::Blocked { at });
         }
         self.events.push(Event::Hit { at, foe: t, amount: damage, by: i as u8, how, critical });
+        if how != How::Slow {
+            self.heard(1);
+        }
         if thorny && cool && direct {
             self.spit_around(Some(t), at, 8, 0, 14, Shot::Spit);
         }
@@ -827,6 +830,7 @@ impl Sim {
         h.fill(amount / 4);
         let at = h.pos;
         self.run.hurt_in_room = true;
+        self.heard(crate::goals::QUIET_HURT);
         self.events.push(Event::Hurt { hero: i as u8, amount });
         self.heroes[i].hurt_by = from.map(|(_, kind)| kind);
         if let Some((t, _)) = from

@@ -111,7 +111,7 @@ foes! {
     Digger "Digger" "Goes under and comes up where you stand" [0, 160, 140, 28, 440, 4] Burrow, [9_000, 90, 17], Nothing, 0;
     Barnacle "Barnacle" "Sits still and shoots all around" [0, 230, 0, 14, 520, 4] Turret(6), [9_000, 62, 14], Nothing, 0;
     Webber "Webber" "Throws webs that slow you" [0, 130, 125, 0, 420, 3] Web, [6_500, 84, 14], Nothing, 0;
-    Clam "Clam" "Shut, and hard to hurt. Open for 2 seconds when it shoots" [0, 260, 0, 15, 560, 4] Shut(5), [9_000, 84, 14], Nothing, 80;
+    Clam "Clam" "Shut, and hard to hurt. Open for 2 seconds when it shoots" [0, 210, 0, 12, 560, 4] Shut(4), [7_500, 96, 16], Nothing, 80;
 
     // The Lungs. Pale caves where the wind comes and goes.
     Drifter "Drifter" "Floats to you and bursts" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 17], Explodes, 0;
