@@ -456,7 +456,7 @@ fn wisp(form: usize) -> [Clay; 7] {
     } else {
         wing = wing.and(sheet(&[vec3(0.2, 0.012, 0.10), vec3(0.62, 0.012, 0.27), vec3(1.0, 0.012, 0.12), vec3(0.6, 0.012, 0.12)], rgb(0xf3e2b0)));
     }
-    let wing = wing.turn(rx(0.85));
+    let wing = wing.turn(rx(0.35));
     let hand = ball(Vec3::splat(0.07), 0, wool).and(tube(&[(vec3(0.0, 0.0, -0.10), 0.02), (vec3(0.0, 0.10, 0.28), 0.018)], 4, rgb(0x6b4a3c)));
     let spark = ball(Vec3::splat(0.07), 0, light);
     let left = wing.mirrored();
