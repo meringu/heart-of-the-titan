@@ -374,7 +374,7 @@ impl Hero {
         let every = self.stats().skill_every * (100 - less.min(65)) / 100;
         match self.omen {
             Some(Omen::IdleHands) => every * 60 / 100,
-            Some(Omen::BareHands) => every * 3 / 2,
+            Some(Omen::BareHands) => every * 7 / 5,
             _ => every,
         }
     }

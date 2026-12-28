@@ -1977,7 +1977,7 @@ fn every_omen_does_what_it_says() {
                 assert_eq!((s.heroes[0].relics.len(), n.heroes[0].relics.len()), (2, 1));
             }
             Omen::HalfAwake => {
-                assert_eq!((s.run.wake, n.run.wake), (400, 0));
+                assert_eq!((s.run.wake, n.run.wake), (350, 0));
                 s.rouse(900);
                 s.noise(500);
                 assert_eq!(s.run.wake, 599);
@@ -2073,7 +2073,7 @@ fn every_omen_does_what_it_says() {
                 near(walks(&mut s), walks(&mut n), 135);
             }
             Omen::IdleHands | Omen::BareHands => {
-                let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (150, 150) };
+                let (attack, skill) = if o == Omen::IdleHands { (75, 60) } else { (150, 140) };
                 near(s.heroes[0].skill_every(), n.heroes[0].skill_every(), skill);
                 near(blow(&mut s, How::Attack), blow(&mut n, How::Attack), attack);
                 near(blow(&mut s, How::Skill), blow(&mut n, How::Skill), 100);

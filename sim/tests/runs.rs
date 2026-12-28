@@ -179,11 +179,15 @@ fn trials() {
         .collect();
     assert_eq!(all.len(), 24);
     let (runs, threads, skill) = (count("RUNS", 24), count("THREADS", 4).max(1), count("SKILL", 2) as u8);
-    for t in &all {
+    // `SEEDS=8` also tries the seeds after each trial's own, `ONLY=paper` plays one trial.
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let seeds = |t: &Vec<String>| (0..count("SEEDS", 1)).map(|k| t[6].parse::<u64>().unwrap() + k).collect::<Vec<_>>();
+    let all = all.iter().filter(|t| only.is_empty() || only.split(',').any(|o| o == t[0])).flat_map(|t| seeds(t).into_iter().map(move |s| (t, s)));
+    for (t, seed) in all {
         let kind = *KINDS.iter().find(|k| format!("{k:?}") == t[2]).unwrap();
         let omen = *omens::OMENS.iter().find(|o| format!("{o:?}") == t[5]).unwrap();
         let hero = Pick { kind, form: t[3].parse().unwrap(), skin: 0, talents: [0; TALENTS], skill };
-        let setup = Setup { seed: t[6].parse().unwrap(), picks: [Some(hero), None, None], depth: t[4].parse().unwrap(), song: false, omen: Some(omen), first: false };
+        let setup = Setup { seed, picks: [Some(hero), None, None], depth: t[4].parse().unwrap(), song: false, omen: Some(omen), first: false };
         let done: Vec<Sim> = std::thread::scope(|scope| {
             let all: Vec<_> = (0..threads)
                 .map(|n| {
@@ -203,6 +207,6 @@ fn trials() {
         });
         let won = done.iter().filter(|s| s.run.phase == Phase::Won).count() as u64;
         let rooms = done.iter().map(|s| s.run.rooms as u64).sum::<u64>();
-        println!("{:9} {:6} {} depth {:2} {:13} {:3}% won, {:4.1} rooms", t[0], t[2], t[3], t[4], t[5], won * 100 / runs, rooms as f32 / runs as f32);
+        println!("{:9} {seed} {:6} {} depth {:2} {:13} {:3}% won, {:4.1} rooms", t[0], t[2], t[3], t[4], t[5], won * 100 / runs, rooms as f32 / runs as f32);
     }
 }
