@@ -118,7 +118,7 @@ foes! {
     Whistler "Whistler" "Shoots three at once" [1, 125, 115, 13, 390, 4] Shoot(3, 18), [6_200, 54, 13], Nothing, 0;
     Clinger "Clinger" "Jumps from far away" [1, 135, 130, 26, 420, 3] Leap, [5_600, 60, 17], Nothing, 0;
     Bellow "Bellow" "Breathes out hard and pushes everyone away" [1, 240, 80, 12, 600, 5] Blow, [5_200, 92, 18], Nothing, 0;
-    Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 11, 260, 1] Bite, [950, 22, 10], Nothing, 0;
+    Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 9, 260, 1] Bite, [950, 23, 11], Nothing, 0;
     Veil "Veil" "Shields the others" [1, 170, 95, 0, 440, 4] Guard, [5_200, 84, 14], Nothing, 0;
     Angler "Angler" "Throws a line and pulls you to it" [1, 180, 95, 20, 470, 4] Hook, [6_800, 80, 19], Nothing, 0;
     Kite "Kite" "Never stands still, and drops seeds that burst" [1, 120, 185, 22, 420, 4] Bomb, [6_000, 17, 0], Nothing, 0;
