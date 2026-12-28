@@ -42,35 +42,35 @@ const fn stats(a: [i32; 9]) -> Stats {
 impl Kind {
     pub fn stats(self, form: u8) -> Stats {
         let mut s = stats(match self {
-            Kind::Ember => [520, 205, 6_000, 46, 17, 4, 620, 90, 8_000],
-            Kind::Cairn => [860, 192, 2_100, 60, 19, 5, 0, 120, 5_600],
-            Kind::Fern => [600, 205, 5_400, 38, 15, 4, 560, 95, 8_500],
-            Kind::Gale => [640, 228, 2_000, 50, 12, 3, 0, 75, 5_000],
-            Kind::Rill => [600, 212, 4_800, 40, 16, 4, 520, 100, 6_500],
+            Kind::Ember => [620, 205, 6_000, 51, 17, 4, 620, 90, 8_000],
+            Kind::Cairn => [830, 192, 2_100, 60, 19, 5, 0, 120, 5_600],
+            Kind::Fern => [590, 205, 5_400, 39, 15, 4, 560, 95, 8_500],
+            Kind::Gale => [470, 224, 2_000, 39, 12, 3, 0, 75, 5_000],
+            Kind::Rill => [610, 212, 4_800, 42, 16, 4, 520, 100, 6_500],
             Kind::Knell => [740, 196, 2_600, 42, 20, 5, 0, 130, 5_000],
-            Kind::Wisp => [500, 218, 5_000, 24, 10, 3, 480, 110, 4_500],
-            Kind::Thorn => [620, 208, 5_600, 27, 9, 2, 700, 100, 4_000],
+            Kind::Wisp => [540, 218, 5_000, 31, 10, 3, 480, 110, 4_500],
+            Kind::Thorn => [450, 208, 5_200, 22, 12, 2, 700, 100, 4_000],
         });
         match (self, form) {
             // Three short bolts in a fan.
             (Kind::Ember, 1) => (s.range, s.damage, s.attack_every) = (4_400, 27, 18),
             (Kind::Ember, 2) => s.skill_every = 110,
             // One slow blow for everyone in front.
-            (Kind::Cairn, 1) => (s.damage, s.attack_every, s.windup) = (112, 32, 9),
-            (Kind::Cairn, 2) => s.skill_every = 140,
+            (Kind::Cairn, 1) => (s.damage, s.attack_every, s.windup) = (100, 32, 9),
+            (Kind::Cairn, 2) => s.skill_every = 155,
             (Kind::Fern, 1) => (s.damage, s.skill_every) = (43, 85),
-            (Kind::Fern, 2) => s.skill_every = 125,
+            (Kind::Fern, 2) => s.skill_every = 140,
             // Throws feathers.
-            (Kind::Gale, 1) => (s.range, s.damage, s.attack_every, s.bolt_speed) = (4_600, 37, 12, 760),
+            (Kind::Gale, 1) => (s.range, s.damage, s.attack_every, s.bolt_speed) = (4_600, 27, 12, 760),
             (Kind::Gale, 2) => s.skill_every = 95,
             (Kind::Rill, 1) => s.damage = 48,
-            (Kind::Rill, 2) => s.skill_every = 120,
+            (Kind::Rill, 2) => s.skill_every = 150,
             (Kind::Knell, 1) => (s.damage, s.attack_every) = (31, 13),
-            (Kind::Knell, 2) => s.skill_every = 150,
-            (Kind::Wisp, 1) => (s.damage, s.range) = (62, 6_600),
-            (Kind::Wisp, 2) => s.skill_every = 95,
-            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 36),
-            (Kind::Thorn, 2) => s.skill_every = 115,
+            (Kind::Knell, 2) => s.skill_every = 185,
+            (Kind::Wisp, 1) => (s.damage, s.range) = (66, 6_600),
+            (Kind::Wisp, 2) => s.skill_every = 80,
+            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 17),
+            (Kind::Thorn, 2) => s.skill_every = 135,
             _ => {}
         }
         if (self, form) == (Kind::Wisp, 1) {
@@ -119,7 +119,7 @@ const HEROES: [HeroInfo; 8] = [
         forms: [
             ["Boulder", "Quick fists, one creature at a time"],
             ["Anvil", "Slow blows that hit everyone in front"],
-            ["Rampart", "Charge gives Cairn 90 shield and does less damage"],
+            ["Rampart", "Charge gives Cairn 60 shield and does less damage"],
         ],
         price: 0,
     },
@@ -141,7 +141,7 @@ const HEROES: [HeroInfo; 8] = [
         role: "A fast owl who cuts through crowds",
         attack: "Cuts with a wing",
         skill: ["Dash", "Cuts through everyone in the way. A creature it takes down makes it ready again. Nothing hurts Gale during a dash"],
-        ultimate: ["Storm", "Spins for four seconds, faster than usual, and can't be stunned"],
+        ultimate: ["Storm", "Spins for four seconds, faster than usual, and nothing pushes Gale"],
         forms: [
             ["Talon", "Fast cuts up close"],
             ["Feather", "Throws feathers instead of cutting"],
@@ -158,7 +158,7 @@ const HEROES: [HeroInfo; 8] = [
         forms: [
             ["Stream", "Bubbles bounce once"],
             ["Tide", "Attacks don't bounce, do more damage and push"],
-            ["Spring", "Waves run both ways and heal friends they touch"],
+            ["Spring", "Waves run both ways and heal you and the friends they touch"],
         ],
         price: 60,
     },
@@ -238,16 +238,16 @@ pub enum Talent {
 pub const TALENTS: usize = 12;
 
 pub const TALENT_INFO: [TalentInfo; TALENTS] = [
-    t("Thick Skin", "{}% more health", 5, 5, 20),
-    t("Strong Arm", "{}% more damage", 4, 5, 25),
-    t("Quick Feet", "Walk {}% faster", 3, 3, 30),
-    t("Second Wind", "{} time(s) in a run, get up again with 40% health", 1, 2, 80),
+    t("Thick Skin", "{}% more health", 3, 5, 20),
+    t("Strong Arm", "{}% more damage", 2, 5, 25),
+    t("Quick Feet", "Walk {}% faster", 2, 3, 30),
+    t("Second Wind", "{} time(s) in a run, get up again with 30% health", 1, 1, 150),
     t("Deep Pockets", "Start with {} marrow", 25, 4, 15),
     t("Picky", "Ask for other gifts {} time(s) in a run", 1, 4, 30),
     t("Soft Voice", "The Titan wakes {}% more slowly", 4, 4, 30),
     t("Lucky", "{}% more chance of a better gift", 5, 4, 35),
-    t("Rested", "Heal {} at the end of each room", 6, 4, 25),
-    t("Practice", "Your skill is ready {}% sooner", 3, 4, 30),
-    t("Rage", "Your ultimate fills {}% faster", 6, 4, 25),
+    t("Rested", "Heal {} at the end of each room", 3, 4, 25),
+    t("Practice", "Your skill is ready {}% sooner", 2, 4, 30),
+    t("Rage", "Your ultimate fills {}% faster", 5, 4, 25),
     t("Keepsake", "Start with {} relic(s)", 1, 1, 150),
 ];

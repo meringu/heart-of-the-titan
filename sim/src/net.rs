@@ -14,31 +14,114 @@ const QUIET_MS: u64 = 4_000;
 /// Silence of the leader after which the next phone takes over.
 const LEADER_QUIET_MS: u64 = 2_500;
 const WAIT_MS: u64 = 3_000;
+/// Someone else leads but doesn't answer: after this long, the run is lost for this phone.
+const LOST_MS: u64 = 12_000;
 const HASH_EVERY: usize = 100;
 /// Frames behind at which a phone stops hurrying smoothly and jumps ahead.
 const JUMP: usize = 20;
+/// Frames played in one go to catch up. A whole run is some 25,000 frames; this many at a time keep the page responsive.
+const AT_ONCE: usize = 250;
 
-/// Frames as runs: a frame and how many times it comes in a row. Most frames are like the one before.
-pub type Log = Vec<(Frame, u32)>;
+/// Frames as bytes. Most are like the one before, so only what changed is written: how many frames stay the same, then
+/// a byte that says which seats changed, then for each of those what changed about its input.
+pub type Log = Vec<u8>;
+
+const BOTS: u8 = 8;
+const MV: u8 = 1;
+const ACT: u8 = 2;
+const AIM: u8 = 4;
+const PICK: u8 = 8;
 
 pub fn pack(frames: &[Frame]) -> Log {
     let mut out: Log = vec![];
-    for f in frames {
-        match out.last_mut() {
-            Some((last, n)) if last == f => *n += 1,
-            _ => out.push((*f, 1)),
+    let mut last = Frame::default();
+    let mut same = 0u32;
+    let count = |out: &mut Log, mut n: u32| {
+        while n >= 128 {
+            out.push(n as u8 | 128);
+            n >>= 7;
         }
+        out.push(n as u8);
+    };
+    for f in frames {
+        if *f == last {
+            same += 1;
+            continue;
+        }
+        count(&mut out, same);
+        same = 0;
+        let seats: u8 = (0..SEATS).filter(|i| f.inputs[*i] != last.inputs[*i]).map(|i| 1 << i).sum();
+        out.push(seats | if f.bots != last.bots { BOTS } else { 0 });
+        if f.bots != last.bots {
+            out.push(f.bots);
+        }
+        for (new, old) in f.inputs.iter().zip(&last.inputs).filter(|(new, old)| new != old) {
+            let flag = |yes: bool, bit: u8| if yes { bit } else { 0 };
+            out.push(
+                flag(new.mv != old.mv, MV) | flag(new.act != old.act, ACT) | flag(new.aim != old.aim, AIM) | flag(new.pick != old.pick, PICK),
+            );
+            if new.mv != old.mv {
+                out.extend([new.mv.0 as u8, new.mv.1 as u8]);
+            }
+            if new.act != old.act {
+                out.push(new.act);
+            }
+            if new.aim != old.aim {
+                out.extend([new.aim.0 as u8, new.aim.1 as u8]);
+            }
+            if new.pick != old.pick {
+                out.push(new.pick);
+            }
+        }
+        last = *f;
     }
+    count(&mut out, same);
     out
 }
 
-/// At most as many frames as six hours of play, whatever a broken message says.
-pub fn unpack(log: &Log) -> Vec<Frame> {
+/// At most as many frames as six hours of play, whatever a broken message says. Stops where the bytes make no sense.
+pub fn unpack(log: &[u8]) -> Vec<Frame> {
+    const MOST: usize = 432_000;
     let mut out = vec![];
-    for (f, n) in log {
-        let room = 432_000 - out.len().min(432_000);
-        out.extend(std::iter::repeat_n(*f, (*n as usize).min(room)));
-    }
+    let mut last = Frame::default();
+    let mut bytes = log.iter().copied();
+    let mut read = || -> Option<bool> {
+        let (mut same, mut shift) = (0u64, 0);
+        loop {
+            let b = bytes.next()?;
+            same |= ((b & 127) as u64) << shift;
+            shift += 7;
+            if b < 128 || shift > 28 {
+                break;
+            }
+        }
+        out.extend(std::iter::repeat_n(last, (same as usize).min(MOST - out.len())));
+        let what = bytes.next()?;
+        if what & BOTS != 0 {
+            last.bots = bytes.next()?;
+        }
+        for i in (0..SEATS).filter(|i| what & (1 << i) != 0) {
+            let input = &mut last.inputs[i];
+            let changed = bytes.next()?;
+            if changed & MV != 0 {
+                input.mv = (bytes.next()? as i8, bytes.next()? as i8);
+            }
+            if changed & ACT != 0 {
+                input.act = bytes.next()?;
+            }
+            if changed & AIM != 0 {
+                input.aim = (bytes.next()? as i8, bytes.next()? as i8);
+            }
+            if changed & PICK != 0 {
+                input.pick = bytes.next()?;
+            }
+        }
+        if out.len() < MOST {
+            out.push(last);
+        }
+        Some(out.len() < MOST)
+    };
+    while read() == Some(true) {}
     out
 }
 
@@ -58,7 +141,8 @@ enum Msg {
     /// The answer: how many frames the sender has, and those the new leader hasn't.
     Have { epoch: u32, count: u32, extra: Log },
     Rejoin,
-    Welcome { epoch: u32, frames: Log },
+    /// The match so far, in parts: this one starts at frame `n`. The first part starts the receiver's match anew.
+    Welcome { epoch: u32, n: u32, frames: Log },
     /// The receiver has an old leader or a different match state, and must rejoin.
     Stale { epoch: u32 },
     Hash { tick: u32, hash: u64 },
@@ -216,6 +300,18 @@ impl Session {
         }
     }
 
+    /// Channels between phones only take messages up to a certain size, so a long match goes in parts.
+    fn send_log(&mut self, to: u8) {
+        const PART: usize = 2_000;
+        let mut n = 0;
+        while n == 0 || n < self.log.len() {
+            let end = (n + PART).min(self.log.len());
+            let frames = pack(&self.log[n..end]);
+            self.send(to, &Msg::Welcome { epoch: self.epoch, n: n as u32, frames });
+            n += PART;
+        }
+    }
+
     fn send_all(&mut self, msg: &Msg) {
         for i in 0..SEATS as u8 {
             self.send(i, msg);
@@ -312,7 +408,10 @@ impl Session {
             return;
         }
         let f = from as usize;
-        self.heard[f] = now;
+        // A leader that asks for the match doesn't lead any more, which counts as silence.
+        if !(from == self.leader && matches!(msg, Msg::Rejoin)) {
+            self.heard[f] = now;
+        }
         let leading = self.leader == self.me && !matches!(self.state, State::Rejoining { .. });
         match msg {
             Msg::Input(input) => {
@@ -383,13 +482,21 @@ impl Session {
                 if leading && self.state == State::Playing {
                     self.people[f] = true;
                     self.pending[f] = Input::default();
-                    self.send(from, &Msg::Welcome { epoch: self.epoch, frames: pack(&self.log) });
-                } else if self.leader != self.me && self.leader != from && self.state == State::Playing {
+                    self.send_log(from);
+                } else if self.leader == from {
+                    self.people[f] = false;
+                    self.leader_gone(now, 0);
+                } else if self.leader != self.me && self.state == State::Playing {
                     // Someone else leads; that phone answers if the two are linked.
                     self.send(from, &Msg::Stale { epoch: 0 });
                 }
             }
-            Msg::Welcome { epoch, frames } => {
+            Msg::Welcome { epoch, n, frames } if n > 0 => {
+                if self.state == State::Playing && from == self.leader && epoch == self.epoch && n as usize == self.log.len() {
+                    self.log.extend(unpack(&frames));
+                }
+            }
+            Msg::Welcome { epoch, frames, .. } => {
                 if matches!(self.state, State::Rejoining { .. }) && epoch >= self.epoch {
                     self.epoch = epoch;
                     self.leader = from;
@@ -435,14 +542,10 @@ impl Session {
             self.leader = self.me;
             self.people = [false; SEATS];
             self.people[self.me as usize] = true;
-            if self.behind() > JUMP {
-                self.follow(gap);
+            if self.paused && self.behind() <= JUMP {
                 return;
             }
-            if self.paused {
-                return;
-            }
-            return self.lead(gap.min(100), now);
+            return self.lead(gap.min(100));
         }
         if gap > 1_500 {
             // This phone was asleep, so silence from the others means nothing yet.
@@ -459,12 +562,11 @@ impl Session {
         match self.state {
             State::Lost => {}
             State::Rejoining { since, refused } => {
-                if now.saturating_sub(since) > WAIT_MS {
-                    if refused {
-                        self.state = State::Lost;
-                    } else {
-                        self.take_over(now);
-                    }
+                let waited = now.saturating_sub(since);
+                if !refused && waited > WAIT_MS {
+                    self.take_over(now);
+                } else if waited > LOST_MS {
+                    self.state = State::Lost;
                 }
             }
             State::TakingOver { since, waiting, counts } => {
@@ -484,7 +586,7 @@ impl Session {
                         self.people[i] = false;
                     }
                 }
-                self.lead(gap.min(250), now);
+                self.lead(gap.min(250));
             }
             State::Playing => {
                 self.follow(gap);
@@ -496,7 +598,11 @@ impl Session {
         }
     }
 
-    fn lead(&mut self, gap: u64, _now: u64) {
+    fn lead(&mut self, gap: u64) {
+        if self.behind() > JUMP {
+            // After taking over or loading, there may be a lot to play first.
+            return self.follow(gap);
+        }
         self.progress += gap;
         while self.progress >= TICK_MS as u64 && !self.sim.over() {
             // After a takeover there may be frames this phone hasn't played yet.
@@ -523,8 +629,7 @@ impl Session {
     fn follow(&mut self, gap: u64) {
         let behind = self.log.len() - self.sim.tick as usize;
         if behind > JUMP {
-            // A whole run is some 25,000 frames; some hundreds at a time keep the page responsive.
-            for _ in 0..(behind - 2).min(500) {
+            for _ in 0..(behind - 2).min(AT_ONCE) {
                 self.play_next();
                 self.events.clear();
             }

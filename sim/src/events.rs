@@ -77,7 +77,7 @@ pub const EVENTS: &[EventInfo] = &[
         world: 0,
         choices: &[
             c("Close the hole", "The Titan sleeps deeper: 120 of 1000", &[Wake(-120)], 0),
-            c("Rest in the sun", "Heal 30% of your health and improve a gift", &[Heal(30), Improve, Wake(40)], 0),
+            c("Rest in the sun", "Heal 30% of your health and improve a gift. The Titan sleeps less deeply: 40 of 1000", &[Heal(30), Improve, Wake(40)], 0),
         ],
     },
     EventInfo {
@@ -133,7 +133,7 @@ pub const EVENTS: &[EventInfo] = &[
         world: 2,
         choices: &[
             c("Go in and sleep", "Heal all your health. The Titan sleeps less deeply: 80 of 1000", &[Heal(100), Wake(80)], 0),
-            c("Search it", "A relic", &[Relic, Wake(30)], 0),
+            c("Search it", "A relic. The Titan sleeps less deeply: 30 of 1000", &[Relic, Wake(30)], 0),
             c("Knock and wait", "A memory", &[Memory], 0),
         ],
     },

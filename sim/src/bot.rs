@@ -42,7 +42,7 @@ pub fn think(sim: &mut Sim, i: usize) -> Input {
     if mem.wait > 0 {
         mem.wait -= 1;
     } else {
-        mem.wait = [7, 4, 2][skill] + sim.rng.below(2) as u8;
+        mem.wait = [7, 5, 3][skill] + sim.rng.below(2) as u8;
         if mem.turn == 0 || sim.rng.below(12) == 0 {
             mem.turn = if sim.rng.below(2) == 0 { 1 } else { -1 };
         }
@@ -58,31 +58,37 @@ pub fn think(sim: &mut Sim, i: usize) -> Input {
     input
 }
 
-/// How bad it is to stand at `p`, a moment from now.
-fn danger(sim: &Sim, i: usize, p: V, skill: usize) -> i32 {
+/// How bad it is to stand at `p`. Shots further away count when choosing where to go than when deciding to go.
+fn danger(sim: &Sim, i: usize, p: V, skill: usize, going: bool) -> i32 {
     let me = &sim.heroes[i];
     let mut bad = 0;
     for z in sim.zones.iter().filter(|z| z.by.is_none()) {
         // Beginners notice late.
-        if z.delay > [9, 16, 30][skill] || (z.damage == 0 && z.kind != ZoneKind::Line) {
+        if z.delay > [9, 13, 16][skill] || (z.damage == 0 && z.kind != ZoneKind::Line) {
             continue;
         }
         let r = z.radius + 550;
+        let inside = |away: i32, much: i32| if away >= r { 0 } else { much + (r - away) / 100 };
         bad += match z.kind {
-            ZoneKind::Slam => (p.within(z.pos, r)) as i32 * 100,
-            ZoneKind::Line => (off_line(p, z.pos, z.to) < r) as i32 * 100,
-            ZoneKind::Acid | ZoneKind::Flame => p.within(z.pos, r) as i32 * 60,
+            ZoneKind::Slam => inside(p.dist(z.pos), 100),
+            ZoneKind::Line => inside(off_line(p, z.pos, z.to), 100),
+            ZoneKind::Acid | ZoneKind::Flame => inside(p.dist(z.pos), 60),
             ZoneKind::Ring => {
                 let away = p - z.pos;
                 let gap = ring_at(z) - away.len();
                 // Coming, and close: be in a gap.
-                if gap < 300 && gap > -3_500 && !in_gap(away, z.to) { 45 } else { 0 }
+                if gap < 700 && gap > -5_000 && !in_gap(away, z.to) {
+                    let off = 1_000 - (away.with_len(1000).dot(z.to.with_len(1000)).abs() / 1_000) as i32;
+                    35 + off / 20
+                } else {
+                    0
+                }
             }
             _ => 0,
         };
     }
     for s in sim.shots.iter().filter(|s| s.by.is_none()) {
-        let to = s.vel * [3, 7, 11][skill];
+        let to = s.vel * [3, if going { 7 } else { 5 }, if going { 8 } else { 5 }][skill];
         if s.pos.within(p, 4_000) && off_line(p, s.pos, s.pos + to) < 850 {
             bad += 40;
         }
@@ -113,7 +119,7 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     let me = &sim.heroes[i];
     let skill = me.skill.min(2) as usize;
     let pos = me.pos;
-    let here = danger(sim, i, pos, skill);
+    let here = danger(sim, i, pos, skill, false);
     // Help a friend up when it is safe enough.
     let friend = (0..SEATS).find(|j| *j != i && !sim.heroes[*j].empty && sim.heroes[*j].down);
     if let Some(j) = friend
@@ -123,7 +129,8 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
         let to = sim.heroes[j].pos - pos;
         return if to.len() < 1_100 { V::ZERO } else { to };
     }
-    let target = sim.nearest_foe(pos, 40_000).and_then(|t| sim.foe(t));
+    let boss = sim.foes.iter().find(|f| f.kind.boss() && f.here());
+    let target = boss.or_else(|| sim.nearest_foe(pos, 40_000).and_then(|t| sim.foe(t)));
     let stats = me.stats();
     let step = me.speed() * 7;
     // Look around in twelve directions and pick the best place to be.
@@ -137,7 +144,7 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
                 continue;
             }
             let p = if sim.room.inside(p, HERO_RADIUS) { p } else { near };
-            let mut bad = danger(sim, i, p, skill) * 10 + danger(sim, i, near, skill) * 4;
+            let mut bad = danger(sim, i, p, skill, true) * 10 + danger(sim, i, near, skill, true) * 4;
             if let Some(f) = target {
                 // Not too far from the fight, and not into a corner.
                 bad += (f.pos.dist(p) - f.radius() - stats.range).max(0) / 200;
@@ -251,7 +258,7 @@ fn act(sim: &mut Sim, i: usize, mem: &mut Memory, input: &mut Input) {
             Kind::Fern => 3_600,
             _ => 8_000,
         };
-        let wanted = if boss { near(reach) >= 1 } else { near(reach) >= [2, 3, 4][skill] };
+        let wanted = if boss { near(reach) >= 1 } else { near(reach) >= [2, 3, 3][skill] };
         if wanted && sim.rng.below([6, 3, 1][skill]) == 0 {
             input.act |= Input::ULT;
         }

@@ -1,6 +1,6 @@
 //! Damage, healing, and everything gifts and relics do about them.
 
-use crate::{foes::*, gifts::*, heroes::*, math::*, sim::*};
+use crate::{foes::*, gifts::*, heroes::*, math::*, run::LINGER, sim::*};
 
 impl Sim {
     /// Whether something near the hero burns.
@@ -28,9 +28,6 @@ impl Sim {
         let mut k = 100 + h.talent(Talent::Damage) + h.might;
         if how == How::Attack {
             k += h.gift(Gift::BloodAttack) + if h.has(Relic::Whetstone) { 15 } else { 0 };
-            if h.charged {
-                k += h.gift(Gift::BloodWalk);
-            }
         }
         if how == How::Skill {
             k += h.gift(Gift::BloodSkill) + if h.has(Relic::Quill) { 25 } else { 0 };
@@ -138,7 +135,7 @@ impl Sim {
         }
         self.events.push(Event::Hit { at, foe: t, amount: damage, by: i as u8, how, critical });
         if thorny && cool && direct {
-            self.spit_around(at, 8, 0, 14, Shot::Spit);
+            self.spit_around(Some(t), at, 8, 0, 14, Shot::Spit);
         }
 
         let h = &mut self.heroes[i];
@@ -158,7 +155,6 @@ impl Sim {
         let g = |s: &Sim, g: Gift| s.heroes[i].gift(g);
         match how {
             How::Attack => {
-                self.heroes[i].charged = false;
                 let burn = g(self, Gift::CinderAttack);
                 self.give_burn(i, t, burn);
                 let chill = g(self, Gift::RimeAttack);
@@ -186,6 +182,7 @@ impl Sim {
                 if self.heroes[i].has(Relic::FishHook) {
                     let pull = (self.heroes[i].pos - at).with_len(350);
                     self.shove(t, pull);
+                    self.slow(t, 20);
                 }
             }
             How::Skill => {
@@ -484,9 +481,9 @@ impl Sim {
         let mut splits = vec![];
         match f.kind.info().rest {
             Rest::Splits(kind, count) => splits.push((kind, count)),
-            Rest::Pool => self.zone(ZoneKind::Acid, None, f.pos, 1_700, 10, 130, 12 * f.damage / f.kind.info().damage.max(1)),
+            Rest::Pool => self.zone_of(t, ZoneKind::Acid, f.pos, 1_700, 14, 130, 12 * f.damage / f.kind.info().damage.max(1)),
             Rest::Explodes if !matches!(f.act, Act::Warn { .. }) => {
-                self.zone(ZoneKind::Slam, None, f.pos, 1_700, 16, 1, f.damage)
+                self.zone_of(t, ZoneKind::Slam, f.pos, 1_700, 18, 1, f.damage)
             }
             _ => {}
         }
@@ -495,7 +492,7 @@ impl Sim {
                 let kind = [Foe::Mite, Foe::Gnat, Foe::Maggot, Foe::Half][self.run.world.min(3) as usize];
                 splits.push((kind, 4));
             }
-            Some(Trait::Volatile) => self.zone(ZoneKind::Slam, None, f.pos, 3_000, 24, 1, f.damage * 3 / 2),
+            Some(Trait::Volatile) => self.zone_of(t, ZoneKind::Slam, f.pos, 3_000, 28, 1, f.damage * 3 / 2),
             _ => {}
         }
         for (kind, count) in splits {
@@ -653,25 +650,22 @@ impl Sim {
             h.walked = 0;
         }
         // Steps.
-        let paces = (h.steps / 1_000) as u32;
-        let before = ((h.steps - if walking { h.speed() } else { 0 }).max(0) / 1_000) as u32;
-        let stepped = paces > before;
+        let paces = h.steps / 1_000;
+        let stepped = paces > h.paces;
+        h.paces = paces;
         let (shield, egg, puff, spark) =
             (h.gift(Gift::MarrowWalk), h.gift(Gift::SwarmWalk), h.gift(Gift::RotWalk), h.gift(Gift::StormWalk));
         if stepped && self.fighting() {
             if shield > 0 {
                 self.heroes[i].give_shield(shield);
             }
-            if egg > 0 && paces.is_multiple_of(9) {
+            if egg > 0 && paces % 9 == 0 {
                 self.hatch(i, at, egg);
             }
-            if puff > 0 && paces.is_multiple_of(4) {
+            if puff > 0 && paces % 4 == 0 {
                 self.zone(ZoneKind::Cloud, Some(i as u8), at, 1_600, 0, 41, puff);
             }
-            if spark > 0 && paces.is_multiple_of(6)
-                && let Some(t) = self.nearest_foe(at, 6_000)
-            {
-                let _ = t;
+            if spark > 0 && paces % 6 == 0 {
                 self.lightning(i, at, spark, 3, &[]);
             }
         }
@@ -725,9 +719,9 @@ impl Sim {
     // ---- hurting heroes ----
 
     /// A creature or something of theirs hits hero `i`.
-    pub(crate) fn hurt(&mut self, i: usize, amount: i32, from: Option<u16>) {
+    pub(crate) fn hurt(&mut self, i: usize, amount: i32, from: Option<Source>) {
         let h = &self.heroes[i];
-        if h.down || h.safe > 0 {
+        if amount <= 0 || h.down || h.safe > 0 {
             return;
         }
         // Nothing hurts Gale and Thorn during a dash.
@@ -738,7 +732,7 @@ impl Sim {
         }
         let first = h.has(Relic::BeetleWing) && !h.blocked;
         if slips || first || (self.rng.below(100) as i32) < luck {
-            self.heroes[i].blocked = true;
+            self.heroes[i].blocked |= first && !slips;
             self.events.push(Event::Dodge { hero: i as u8 });
             return;
         }
@@ -749,7 +743,9 @@ impl Sim {
         if self.wake_stage() >= 3 {
             k += 20;
         }
-        if let Some(f) = from.and_then(|t| self.foe(t)) {
+        // Whoever stays too long in one room is hurt more and more, so every fight ends.
+        k += (self.run.age.saturating_sub(LINGER) / 10) as i32;
+        if let Some(f) = from.and_then(|(t, _)| self.foe(t)) {
             if f.chill > 0 {
                 k -= self.heroes[i].gift(Gift::Numb);
             }
@@ -772,7 +768,8 @@ impl Sim {
         let at = h.pos;
         self.run.hurt_in_room = true;
         self.events.push(Event::Hurt { hero: i as u8, amount });
-        if let Some(t) = from
+        self.heroes[i].hurt_by = from.map(|(_, kind)| kind);
+        if let Some((t, _)) = from
             && self.foe(t).is_some_and(|f| f.elite == Some(Trait::Thirsty) || f.kind == Foe::Leech)
             && let Some(f) = self.foe_mut(t)
         {
@@ -822,7 +819,7 @@ impl Sim {
         }
         if h.lives > 0 {
             h.lives -= 1;
-            return self.get_up(i, 40);
+            return self.get_up(i, 30);
         }
         h.hp = 0;
         h.down = true;
@@ -842,7 +839,8 @@ impl Sim {
     }
 
     pub(crate) fn heal(&mut self, by: Option<usize>, i: usize, amount: i32) {
-        let amount = if self.setup.depth >= 6 { (amount * 3 / 4).max(1) } else { amount };
+        let amount = if self.setup.depth >= 6 { (amount * 3 / 4).max(amount.min(1)) } else { amount };
+        let amount = if self.heroes[i].has(Relic::WarmScarf) { (amount * 5 + 3) / 4 } else { amount };
         let h = &mut self.heroes[i];
         if !h.alive() {
             return;

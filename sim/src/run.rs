@@ -4,6 +4,8 @@ use crate::{events::*, foes::*, gifts::*, math::*, rooms, sim::*};
 
 /// Rooms before each boss.
 pub const ROOMS: u8 = 5;
+/// Ticks in one room after which creatures hit 2% harder every second.
+pub const LINGER: u32 = 3_600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Phase {
@@ -151,11 +153,11 @@ pub struct Run {
 
 /// One more rule for each depth.
 pub const DEPTHS: [&str; 20] = [
-    "Creatures have 10% more health",
-    "Creatures hit 10% harder",
+    "Creatures have 12% more health",
+    "Creatures hit 12% harder",
     "The Titan wakes 15% faster",
     "Elites come more often",
-    "Bosses have 15% more health",
+    "Bosses have 25% more health",
     "Healing gives a quarter less",
     "The merchant asks a quarter more",
     "Creatures attack 10% sooner",
@@ -165,10 +167,10 @@ pub const DEPTHS: [&str; 20] = [
     "Creatures walk 10% faster",
     "Bosses rest less between their moves",
     "Resting heals a third less",
-    "Creatures hit another 15% harder",
+    "Creatures hit another 25% harder",
     "Better gifts come up less often",
     "Each new world wakes the Titan by 80 of 1000",
-    "Creatures have another 20% more health",
+    "Creatures have another 25% more health",
     "Bosses call an elite",
     "Heroes have a fifth less health",
 ];
@@ -233,6 +235,11 @@ impl Sim {
         self.run.wake_rest += by * (100 - less.min(70)) * more / 100;
         self.run.wake = (self.run.wake + self.run.wake_rest / 100).min(WAKE_FULL);
         self.run.wake_rest %= 100;
+    }
+
+    /// Wakes the Titan by exactly this much, however quiet the heroes are.
+    pub(crate) fn rouse(&mut self, by: i32) {
+        self.run.wake = (self.run.wake + by).min(WAKE_FULL);
     }
 
     fn check_stage(&mut self) {
@@ -362,7 +369,7 @@ impl Sim {
 
     fn plan_waves(&mut self) {
         let (world, step) = (self.run.world as i32, self.run.step as i32);
-        let party = [100, 155, 215][(self.party() - 1).clamp(0, 2) as usize];
+        let party = [100, 175, 250][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
         let count = if world == 0 && step < 2 { 2 } else { 3 };
         let depth = self.setup.depth;
@@ -473,7 +480,8 @@ impl Sim {
         if self.run.age.is_multiple_of(20) && !late {
             self.noise(1);
         }
-        if self.run.stage >= 4 && self.run.age % 200 == 100 && self.foes.len() < 20 {
+        let hunting = self.foes.iter().filter(|f| f.kind == Foe::Antibody).count();
+        if self.run.stage >= 4 && self.run.age % 200 == 100 && hunting < 2 + self.party() as usize {
             let from: Vec<V> = self.heroes.iter().map(|h| h.pos).collect();
             let mut rng = self.rng.clone();
             let at = self.room.anywhere(&mut rng, &from, 5_000);
@@ -523,11 +531,9 @@ impl Sim {
         if last {
             self.run.phase = Phase::Song;
             if self.setup.song {
-                for i in 0..SEATS {
-                    if self.heroes[i].alive() {
-                        let cards = vec![(Card::Stop, 0), (Card::Sing, 0)];
-                        self.heroes[i].offers = vec![Offer { kind: OfferKind::Song, cards }];
-                    }
+                for h in self.heroes.iter_mut().filter(|h| h.alive()) {
+                    let cards = vec![(Card::Stop, 0), (Card::Sing, 0)];
+                    h.offers = vec![Offer { kind: OfferKind::Song, cards }];
                 }
             } else {
                 self.run.ending = 1;
@@ -717,7 +723,7 @@ impl Sim {
             self.run.world += 1;
             self.run.step = 0;
             if self.setup.depth >= 17 {
-                self.noise(80);
+                self.rouse(80);
             }
         } else {
             self.run.step += 1;
@@ -841,7 +847,7 @@ impl Sim {
         self.take(i, card);
     }
 
-    fn take(&mut self, i: usize, card: Card) {
+    pub(crate) fn take(&mut self, i: usize, card: Card) {
         match card {
             Card::Gift(o, old) => {
                 let before = self.heroes[i].max_hp();
@@ -864,7 +870,7 @@ impl Sim {
             Card::Calm(n) => self.calm(n),
             Card::Nerve => {
                 self.run.nerves += 1;
-                self.noise(60);
+                self.rouse(60);
                 for j in 0..SEATS {
                     if !self.heroes[j].empty {
                         self.earn(j, 45);
@@ -924,7 +930,7 @@ impl Sim {
             }
             Outcome::Marrow(n) => self.earn(i, n),
             Outcome::Wake(n) if n < 0 => self.calm(-n),
-            Outcome::Wake(n) => self.noise(n),
+            Outcome::Wake(n) => self.rouse(n),
             Outcome::Relic => {
                 let r = self.random_relic(i, &[]);
                 self.take_relic(i, r);

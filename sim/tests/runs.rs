@@ -6,13 +6,28 @@ fn pick(kind: Kind, skill: u8) -> Option<Pick> {
     Some(Pick { kind, form: 0, talents: [0; TALENTS], skill })
 }
 
-fn play(setup: Setup, limit: u32) -> Sim {
+type Sources = std::collections::BTreeMap<String, i32>;
+
+/// Also says what hurt the first hero, by world and kind of creature.
+fn play(setup: Setup, limit: u32) -> (Sim, Sources) {
+    let mut from = Sources::new();
     let mut s = Sim::new(setup);
     let frame = Frame { bots: 7, ..Default::default() };
     while !s.over() && s.tick < limit {
+        let before = s.heroes[0].damage_taken;
         s.step(&frame);
+        for e in &s.events {
+            if let Event::Hit { amount, by: 0, how, .. } = e {
+                *from.entry(format!("does {how:?}")).or_default() += amount / 10;
+            }
+        }
+        let h = &s.heroes[0];
+        if h.damage_taken > before {
+            let what = h.hurt_by.map_or("the ground".to_string(), |f| format!("{f:?}"));
+            *from.entry(format!("w{} {what}", s.run.world + 1)).or_default() += h.damage_taken - before;
+        }
     }
-    s
+    (s, from)
 }
 
 fn count(name: &str, or: u64) -> u64 {
@@ -25,15 +40,18 @@ fn balance() {
     let runs = count("RUNS", 3);
     let (skill, depth, party) = (count("SKILL", 2) as u8, count("DEPTH", 0) as u8, count("PARTY", 1) as usize);
     let (form, talents) = (count("FORM", 0) as u8, count("TALENTS", 0) as u8);
-    let mut won_by: std::collections::BTreeMap<gifts::Gift, (u32, u32)> = Default::default();
-    println!("hero   won  room  min  wake  dps/world        lost to");
+    let mut won_by: std::collections::BTreeMap<String, (u32, u32)> = Default::default();
+    let mut hurt_by = Sources::new();
+    println!("hero   won  room  min  min if won  wake  dps/world        lost to");
+    // The machine may be shared, so how many threads play is up to the caller.
+    let threads = count("THREADS", 4).max(1);
     let only = count("ONLY", 99) as usize;
     for kind in KINDS.into_iter().filter(|k| only == 99 || *k as usize == only) {
-        let done: Vec<Sim> = std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..8u64)
+        let played: Vec<(Sim, Sources)> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..threads)
                 .map(|n| {
                     scope.spawn(move || {
-                        (0..runs).filter(|r| r % 8 == n).map(|r| {
+                        (0..runs).filter(|r| r % threads == n).map(|r| {
                             let mut picks = [None; SEATS];
                             for (j, p) in picks.iter_mut().enumerate().take(party) {
                                 let k = KINDS[(kind as usize + j * 3) % 8];
@@ -46,10 +64,19 @@ fn balance() {
                 .collect();
             threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
         });
+        let mut done = vec![];
+        for (s, from) in played {
+            done.push(s);
+            for (what, n) in from {
+                let what = if what.starts_with("does") { format!("{kind:?} {what}") } else { what };
+                *hurt_by.entry(what).or_insert(0) += n / runs as i32;
+            }
+        }
         let n = done.len() as u32;
         let won = done.iter().filter(|s| s.run.phase == Phase::Won).count() as u32;
         let rooms: u32 = done.iter().map(|s| s.run.rooms as u32).sum();
         let ticks: u32 = done.iter().map(|s| s.tick).sum();
+        let long: u32 = done.iter().filter(|s| s.run.phase == Phase::Won).map(|s| s.tick).sum::<u32>() / won.max(1);
         let wake: i32 = done.iter().map(|s| s.run.wake).sum();
         let mut deaths = std::collections::BTreeMap::new();
         for s in done.iter().filter(|s| s.run.phase != Phase::Won) {
@@ -63,20 +90,24 @@ fn balance() {
             *d = of.iter().map(|s| s.heroes[0].damage_done as i64 * 20 / s.run.fought.max(1) as i64).sum::<i64>() / of.len().max(1) as i64;
         }
         for s in &done {
-            for o in &s.heroes[0].gifts {
-                let e = won_by.entry(o.gift).or_default();
+            let h = &s.heroes[0];
+            for name in h.gifts.iter().map(|o| format!("{:?}", o.gift)).chain(h.relics.iter().map(|r| format!("relic {r:?}"))) {
+                let e = won_by.entry(name).or_default();
                 e.0 += 1;
                 e.1 += (s.run.phase == Phase::Won) as u32;
             }
         }
-        println!("{:6} {:3}% {:5.1} {:4.1} {:4} {:?} {:?}", format!("{kind:?}"), won * 100 / n, rooms as f32 / n as f32,
-            ticks as f32 / n as f32 / 1200.0, wake / n as i32, dps, deaths);
+        println!("{:6} {:3}% {:5.1} {:4.1} {:4.1} {:4} {:?} {:?}", format!("{kind:?}"), won * 100 / n, rooms as f32 / n as f32,
+            ticks as f32 / n as f32 / 1200.0, long as f32 / 1200.0, wake / n as i32, dps, deaths);
+    }
+    if std::env::var("HURT").is_ok() {
+        println!("{hurt_by:?}");
     }
     if std::env::var("GIFTS").is_ok() {
         let mut all: Vec<_> = won_by.into_iter().filter(|(_, (n, _))| *n > 3).collect();
         all.sort_by_key(|(_, (n, w))| w * 1000 / n);
         for (g, (n, w)) in all {
-            println!("{:20} {:4} {:3}%", format!("{g:?}"), n, w * 100 / n);
+            println!("{:20} {:4} {:3}%", g, n, w * 100 / n);
         }
     }
 }
@@ -101,8 +132,9 @@ fn same_frames_same_run() {
 #[ignore]
 fn watch() {
     let kind = KINDS[count("HERO", 0) as usize];
-    let picks = [pick(kind, count("SKILL", 2) as u8), None, None];
-    let mut s = Sim::new(Setup { seed: count("SEED", 1), picks, depth: 0, song: false });
+    let talents = [count("TALENTS", 0) as u8; TALENTS];
+    let hero = pick(kind, count("SKILL", 2) as u8).map(|p| Pick { form: count("FORM", 0) as u8, talents, ..p });
+    let mut s = Sim::new(Setup { seed: count("SEED", 1), picks: [hero, None, None], depth: count("DEPTH", 0) as u8, song: false });
     let frame = Frame { bots: 7, ..Default::default() };
     let mut last = (0, Phase::Begin);
     while !s.over() && s.tick < 60_000 {

@@ -1,6 +1,6 @@
 //! Rooms: round chambers grown into each other, with pillars in them, and the grid creatures find their way on.
 
-use crate::math::*;
+use crate::{foes::turned, math::*};
 
 /// A chamber or a pillar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,7 +71,12 @@ impl Room {
                 p = c.at + (p - c.at).with_len(c.r - radius - 10);
             }
         }
-        p
+        if self.inside(p, radius - 100) {
+            return p;
+        }
+        // Between a pillar and a wall: the nearest place with room enough.
+        let near = (1..60).flat_map(|n| (0..24).map(move |a| turned(v(150 * n, 0), a * 15)));
+        near.map(|d| p + d).find(|q| self.inside(*q, radius - 50)).unwrap_or(self.start)
     }
 
     /// Whether something small can fly from `a` to `b`.
@@ -90,7 +95,12 @@ impl Room {
         if self.walkable[cell(p)] {
             return p;
         }
-        (0..SIDE * SIDE).filter(|n| self.walkable[*n]).map(middle).min_by_key(|m| (*m - p).len2()).unwrap_or(V::ZERO)
+        let open = || (0..SIDE * SIDE).filter(|n| self.walkable[*n]).map(middle);
+        // One that isn't behind a wall, if there is one close by.
+        let mut near: Vec<V> = open().filter(|m| m.within(p, 2_400)).collect();
+        near.sort_by_key(|m| ((*m - p).len2(), m.x, m.y));
+        let to = |radius: i32| near.iter().copied().find(|m| self.passes(p, *m, radius));
+        to(400).or_else(|| to(200)).or_else(|| open().min_by_key(|m| (*m - p).len2())).unwrap_or(V::ZERO)
     }
 
     /// Any spot at least `away` from each of `from`, or as far as chance finds.

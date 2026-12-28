@@ -1,0 +1,873 @@
+//! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
+
+use crate::{events::*, feats::*, foes::*, gifts::*, heroes::*, math::*, run::*, sim::*};
+use std::collections::BTreeSet;
+
+fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
+    let hero = Pick { kind, form, talents: [0; TALENTS], skill: 2 };
+    let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth, song: false });
+    s.heroes[0].offers.clear();
+    s.run.phase = Phase::Fight;
+    s.run.waves.clear();
+    s
+}
+
+fn own(gift: Gift) -> Owned {
+    Owned { gift, rarity: 1, level: 0 }
+}
+
+/// Puts a creature `x`, `y` away from the first hero, ready to be hit.
+fn foe(s: &mut Sim, kind: Foe, x: i32, y: i32, elite: Option<Trait>) -> u16 {
+    let at = s.heroes[0].pos + v(x, y);
+    let id = s.appear(kind, at, elite, 1);
+    let f = s.foes.last_mut().unwrap();
+    f.act = Act::Walk;
+    f.pos = at;
+    id
+}
+
+/// What could be seen in a trial, added up.
+#[derive(Default, Debug)]
+struct Seen {
+    damage: i64,
+    how: [i64; 8],
+    hits: [i64; 8],
+    critical: i64,
+    critical_damage: i64,
+    burn: i64,
+    chill: i64,
+    venom: i64,
+    frozen: i64,
+    stunned: i64,
+    slowed: i64,
+    shield: i64,
+    healed: i64,
+    taken: i64,
+    hurt: i64,
+    dodged: i64,
+    ult: i64,
+    casts: i64,
+    attacks: i64,
+    grubs: i64,
+    wake: i64,
+    walked: i64,
+    kills: i64,
+    /// The size of the bursts heroes make.
+    wide: i64,
+    /// Distance of the nearest creature.
+    near: i64,
+}
+
+#[derive(Clone, Default)]
+struct Own {
+    gifts: Vec<Gift>,
+    relics: Vec<Relic>,
+}
+
+/// A bot fights without end against ever new creatures, at a bit more than a third of its health.
+fn trial(own_: &Own) -> Seen {
+    let mut seen = Seen::default();
+    for seed in 0..6u64 {
+        let kind = if seed % 2 == 0 { Kind::Ember } else { Kind::Cairn };
+        let mut s = sim(kind, 0, seed, 0);
+        s.heroes[0].gifts = own_.gifts.iter().map(|g| own(*g)).collect();
+        s.heroes[0].relics = own_.relics.clone();
+        let kinds = [Foe::Mite, Foe::Spitter, Foe::Digger, Foe::Leech, Foe::Mite, Foe::Tusker, Foe::Slinger];
+        let mut n = 0;
+        for tick in 0..900 {
+            while s.foes.len() < 9 {
+                let at = s.room.anywhere(&mut s.rng.clone(), &[s.heroes[0].pos], 3_000);
+                let elite = (n % 12 == 11).then_some(Trait::Swift);
+                s.rng.roll();
+                s.appear(kinds[n % kinds.len()], at, elite, 8);
+                n += 1;
+            }
+            let most = s.heroes[0].max_hp();
+            s.heroes[0].hp = most * 36 / 100;
+            if tick % 180 == 40 {
+                s.heroes[0].ult = ULT_FULL;
+            }
+            let ult = s.heroes[0].ult;
+            s.step(&Frame { bots: 1, ..Default::default() });
+            let h = &s.heroes[0];
+            seen.ult += (h.ult - ult).max(0) as i64;
+            seen.shield += h.shield as i64;
+            for e in &s.events {
+                match *e {
+                    Event::Hit { amount, how, critical, .. } => {
+                        seen.damage += amount as i64;
+                        seen.how[how as usize] += amount as i64;
+                        seen.hits[how as usize] += 1;
+                        seen.critical += critical as i64;
+                        seen.critical_damage += if critical { amount as i64 } else { 0 };
+                    }
+                    Event::Heal { amount, .. } => seen.healed += amount as i64,
+                    Event::Hurt { amount, .. } => {
+                        seen.taken += amount as i64;
+                        seen.hurt += 1;
+                    }
+                    Event::Dodge { .. } => seen.dodged += 1,
+                    Event::Cast { .. } => seen.casts += 1,
+                    Event::Swing { .. } => seen.attacks += 1,
+                    Event::Boom { by: Some(_), radius, .. } => seen.wide = seen.wide.max(radius as i64),
+                    _ => {}
+                }
+            }
+            for f in &s.foes {
+                seen.burn += f.burn as i64;
+                seen.chill += f.chill as i64;
+                seen.venom += f.venom as i64;
+                seen.frozen += (f.frozen > 0) as i64;
+                seen.stunned += (f.stun > 0) as i64;
+                seen.slowed += (f.slow > 0) as i64;
+            }
+            seen.near += s.foes.iter().map(|f| f.pos.dist(s.heroes[0].pos)).min().unwrap_or(0) as i64;
+            seen.grubs += s.grubs(0) as i64;
+        }
+        seen.wake += s.run.wake as i64;
+        seen.walked += s.heroes[0].steps as i64;
+        seen.kills += s.run.kills as i64;
+    }
+    seen
+}
+
+/// Damage for each hit.
+fn each(s: &Seen, how: How) -> i64 {
+    s.how[how as usize] * 100 / s.hits[how as usize].max(1)
+}
+
+type Claim = fn(&Seen, &Seen) -> bool;
+
+/// What a gift needs beside it to show, and what must be different with it.
+fn claim(g: Gift) -> (Vec<Gift>, Claim) {
+    use Gift::*;
+    let c: Claim = match g {
+        CinderAttack | CinderSkill | CinderUltimate | Fever | Fireflies | Afterglow | ForkedFire | Slag => |a, b| a.burn > b.burn * 11 / 10 + 100,
+        CinderWalk | Flashpoint | Shatter | Splinters | LastBite | Firedamp | Ossify => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] * 11 / 10 + 500,
+        Bellows | Tinder | Pyre => |a, b| a.how[How::Slow as usize] > b.how[How::Slow as usize] * 21 / 20,
+        Hearth | Thirst | RedFeast | Bloodsuckers | BadBlood => |a, b| a.healed > b.healed + 100,
+        Kiln | Quickening | Frenzied => |a, b| a.attacks > b.attacks * 21 / 20,
+        RimeAttack | RimeSkill | RimeWalk | Frostbolt | Permafrost | FrostMites | AbsoluteZero | IcePlate => {
+            |a, b| a.chill + a.frozen * 100 > (b.chill + b.frozen * 100) * 21 / 20 + 100
+        }
+        RimeUltimate | StillAir => |a, b| a.frozen > b.frozen * 11 / 10 + 50,
+        Numb | Dense | Escort => |a, b| a.taken * 100 / a.hurt.max(1) < b.taken * 97 / b.hurt.max(1),
+        ColdBlood | Focus => |a, b| a.casts > b.casts * 21 / 20,
+        Glaze | MarrowAttack | MarrowSkill | MarrowUltimate | MarrowWalk | FungalPlate | Exoskeleton | HollowBone => {
+            |a, b| a.shield > b.shield * 11 / 10
+        }
+        StormAttack | StormSkill | StormUltimate | StormWalk | Thunderhead | LightningRod | NerveShock | Glowworms | Thunderclap => {
+            |a, b| a.hits[3] > b.hits[3] * 11 / 10 + 20
+        }
+        Conductor => |a, b| each(a, How::Lightning) > each(b, How::Lightning) && a.hits[3] > b.hits[3] * 5 / 4,
+        Paralysis => |a, b| a.stunned > b.stunned + 100,
+        Overload | Keen | ColdCut => |a, b| a.critical > b.critical + 20,
+        Grounding | Compost => |a, b| a.ult > b.ult * 21 / 20,
+        RotAttack | RotSkill | RotUltimate | RotWalk | Contagion | SporeStorm | Carriers | SlowDeath => {
+            |a, b| a.venom > b.venom * 21 / 20 + 100
+        }
+        Bitter => |a, b| each(a, How::Slow) > each(b, How::Slow) * 11 / 10,
+        BloodAttack | BloodWalk | BoneEdge => |a, b| each(a, How::Attack) > each(b, How::Attack) * 26 / 25,
+        BloodSkill => |a, b| each(a, How::Skill) > each(b, How::Skill) * 5 / 4,
+        BloodUltimate => |a, b| each(a, How::Ultimate) > each(b, How::Ultimate) * 5 / 4 && a.healed > b.healed,
+        Cruel => |a, b| a.critical_damage * 100 / a.critical > b.critical_damage * 110 / b.critical,
+        FirstBlood => |a, b| a.critical > b.critical + 50 && a.critical_damage > b.critical_damage,
+        SwarmAttack | SwarmSkill | SwarmUltimate | SwarmWalk | LongLife | Queen => |a, b| a.grubs > b.grubs * 11 / 10 + 200,
+        Brood => |a, b| each(a, How::Grub) > each(b, How::Grub) * 5 / 4,
+        HushAttack | HushSkill | Silence => |a, b| a.how[5] > b.how[5] * 11 / 10 + 500,
+        HushUltimate => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] && a.hurt < b.hurt,
+        HushWalk => |a, b| a.dodged > b.dodged + 5,
+        SoftSteps | QuietBrood => |a, b| a.wake < b.wake,
+        // Have checks of their own below.
+        Weakness | Growth | Mending | Trophy | Lullaby | Steam | ThickSap | Brittle | Blight | Bulwark | Frenzy | Stillness | Ambush => |_, _| true,
+    };
+    // Some need more than the first gifts of their two spirits.
+    let with: Vec<Gift> = match g {
+        Bellows | Tinder | Flashpoint | Hearth | Kiln | Pyre => vec![CinderAttack],
+        Shatter | Numb | ColdBlood | Glaze | AbsoluteZero => vec![RimeAttack, RimeSkill, RimeUltimate],
+        Conductor | Paralysis | Overload | Grounding => vec![StormAttack, StormSkill],
+        Contagion | Bitter | Compost => vec![RotAttack, RotSkill],
+        Ossify => vec![MarrowSkill],
+        Cruel => vec![Keen],
+        Brood | LongLife | Escort | LastBite | Frenzied => vec![SwarmSkill, SwarmAttack],
+        ForkedFire | Frostbolt | SporeStorm => vec![StormAttack],
+        Firedamp => vec![CinderAttack, CinderSkill, RotAttack, RotSkill],
+        Slag | IcePlate | LightningRod | BoneEdge => vec![MarrowSkill],
+        Fever | NerveShock | RedFeast => vec![Keen],
+        Fireflies | FrostMites | Glowworms | Carriers | Exoskeleton | Bloodsuckers | QuietBrood => vec![SwarmSkill, SwarmAttack],
+        Afterglow | Thunderclap | SlowDeath => vec![HushAttack],
+        Permafrost | FungalPlate | BadBlood => vec![RotAttack, RotSkill],
+        ColdCut | StillAir => vec![RimeAttack, RimeSkill, RimeUltimate],
+        _ => vec![],
+    };
+    (with, c)
+}
+
+/// Runs all of them side by side on a few threads and gives the names of those that fail.
+fn failing<T: Copy + Sync + std::fmt::Debug>(all: &[T], check: impl Fn(T) -> Option<String> + Sync) -> Vec<String> {
+    std::thread::scope(|scope| {
+        let check = &check;
+        let threads: Vec<_> = (0..4)
+            .map(|n| scope.spawn(move || all.iter().skip(n).step_by(4).filter_map(|g| check(*g)).collect::<Vec<_>>()))
+            .collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn every_gift_does_what_it_says() {
+    let wrong = failing(GIFTS, |g| {
+        let (with, claim) = claim(g);
+        let mut own = Own { gifts: with, ..Default::default() };
+        let without = trial(&own);
+        own.gifts.push(g);
+        let with = trial(&own);
+        (!claim(&with, &without)).then(|| format!("{g:?}\n with    {with:?}\n without {without:?}"))
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// How much a plain hit does, in percent of the same hit without `change`.
+fn percent(change: impl Fn(&mut Sim, u16), distance: i32, prepare: impl Fn(&mut Sim, u16)) -> i32 {
+    let hit = |changed: bool| {
+        let mut s = sim(Kind::Ember, 0, 3, 0);
+        s.room = crate::rooms::hall(&[]);
+        s.heroes[0].pos = v(0, -5_000);
+        s.heroes[0].since_walk = 100;
+        let t = foe(&mut s, Foe::Barnacle, 0, distance, None);
+        (s.foe_mut(t).unwrap().hp, s.foe_mut(t).unwrap().fresh) = (100_000, false);
+        prepare(&mut s, t);
+        if changed {
+            change(&mut s, t);
+        }
+        // The first hit that isn't critical.
+        for _ in 0..50 {
+            let fresh = s.foe(t).unwrap().fresh;
+            s.events.clear();
+            s.hit(0, t, 1_000, How::Skill);
+            if let Some(Event::Hit { amount, critical: false, .. }) = s.events.first() {
+                return *amount;
+            }
+            s.foe_mut(t).unwrap().fresh = fresh;
+        }
+        unreachable!()
+    };
+    hit(true) * 100 / hit(false)
+}
+
+#[test]
+fn damage_grows_as_much_as_it_says() {
+    let gift = |g: Gift, prepare: fn(&mut Sim, u16)| {
+        assert_eq!(percent(|s, _| s.heroes[0].gifts.push(own(g)), 3_000, prepare), 100 + own(g).value(), "{g:?}");
+    };
+    gift(Gift::Brittle, |s, t| s.foe_mut(t).unwrap().chill = 10);
+    gift(Gift::Brittle, |s, t| s.foe_mut(t).unwrap().frozen = 10);
+    gift(Gift::Blight, |s, t| s.foe_mut(t).unwrap().venom = 15);
+    gift(Gift::Bellows, |s, t| s.foe_mut(t).unwrap().burn = 15);
+    gift(Gift::Bulwark, |s, _| s.heroes[0].shield = 10);
+    gift(Gift::Frenzy, |s, _| s.heroes[0].hp = 100);
+    gift(Gift::Stillness, |s, _| s.heroes[0].since_walk = 20);
+    gift(Gift::Ambush, |s, t| s.foe_mut(t).unwrap().fresh = true);
+    gift(Gift::BloodSkill, |_, _| {});
+    let relic = |r: Relic, distance: i32, more: i32, prepare: fn(&mut Sim, u16)| {
+        assert_eq!(percent(|s, _| s.heroes[0].relics.push(r), distance, prepare), 100 + more, "{r:?} at {distance}");
+    };
+    relic(Relic::CrackedLantern, 5_000, 20, |_, _| {});
+    relic(Relic::CrackedLantern, 3_000, 0, |_, _| {});
+    relic(Relic::IronTooth, 2_000, 20, |_, _| {});
+    relic(Relic::IronTooth, 3_000, 0, |_, _| {});
+    relic(Relic::HunterKnot, 3_000, 25, |s, t| s.foe_mut(t).unwrap().elite = Some(Trait::Swift));
+    relic(Relic::HunterKnot, 3_000, 0, |_, _| {});
+    relic(Relic::RunnersBell, 3_000, 20, |s, _| s.heroes[0].since_walk = 10);
+    relic(Relic::RunnersBell, 3_000, 0, |_, _| {});
+    relic(Relic::Quill, 3_000, 25, |_, _| {});
+}
+
+#[test]
+fn gifts_between_fights() {
+    // Steam: freezing a creature with 100 burn.
+    let mut s = sim(Kind::Ember, 0, 3, 0);
+    s.heroes[0].gifts = vec![own(Gift::Steam)];
+    let t = foe(&mut s, Foe::Tusker, 0, 3_000, None);
+    (s.foe_mut(t).unwrap().burn, s.foe_mut(t).unwrap().hp) = (100, 5_000);
+    s.freeze(0, t);
+    assert_eq!(s.foe(t).unwrap().hp, 5_000 - 100 - own(Gift::Steam).value());
+    assert_eq!(s.foe(t).unwrap().burn, 0);
+    // Thick Sap: venom stays 60% longer.
+    let lasts = |g: &[Gift]| {
+        let mut s = sim(Kind::Ember, 0, 3, 0);
+        s.heroes[0].gifts = g.iter().map(|g| own(*g)).collect();
+        let t = foe(&mut s, Foe::Tusker, 0, 3_000, None);
+        s.give_venom(0, t, 1);
+        s.foe(t).unwrap().venom_ticks as i32
+    };
+    assert_eq!(lasts(&[Gift::ThickSap]), lasts(&[]) * (100 + own(Gift::ThickSap).value()) / 100);
+
+    // Weakness slows whoever has venom.
+    let far = |gifts: &[Gift]| {
+        let mut s = sim(Kind::Ember, 0, 3, 0);
+        s.room = crate::rooms::hall(&[]);
+        s.heroes[0].pos = v(0, -5_000);
+        s.heroes[0].gifts = gifts.iter().map(|g| own(*g)).collect();
+        let t = foe(&mut s, Foe::Mite, 0, 6_000, None);
+        s.give_venom(0, t, 5);
+        let from = s.foe(t).unwrap().pos;
+        for _ in 0..10 {
+            s.step_foes();
+        }
+        s.foe(t).unwrap().pos.dist(from)
+    };
+    assert!(far(&[Gift::Weakness]) < far(&[]) * 4 / 5);
+
+    let mut s = sim(Kind::Ember, 0, 3, 0);
+    let before = s.heroes[0].max_hp();
+    s.heroes[0].gifts = vec![own(Gift::Growth), own(Gift::Mending), own(Gift::Trophy), own(Gift::Lullaby)];
+    assert_eq!(s.heroes[0].max_hp(), before + own(Gift::Growth).value());
+    let t = foe(&mut s, Foe::Mite, 0, 3_000, Some(Trait::Swift));
+    s.hit(0, t, 100_000, How::Attack);
+    assert_eq!(s.heroes[0].might, own(Gift::Trophy).value());
+    s.heroes[0].hp = 100;
+    s.run.wake = 500;
+    s.foes.clear();
+    s.run.age = 100;
+    s.step_run();
+    assert_eq!(s.run.phase, Phase::Clear);
+    assert_eq!(s.heroes[0].hp, 100 + own(Gift::Mending).value());
+    assert_eq!(s.run.wake, 500 - own(Gift::Lullaby).value());
+}
+
+#[test]
+fn every_relic_does_what_it_says() {
+    use Relic::*;
+    let claim = |r: Relic| -> (Vec<Gift>, Claim) {
+        let c: Claim = match r {
+            OldBoot => |a, b| a.walked > b.walked,
+            Hourglass | TwinBell => |a, b| a.casts > b.casts * 21 / 20,
+            TuningFork => |a, b| a.hits[0] * 100 / a.attacks > b.hits[0] * 105 / b.attacks,
+            Cork | StoppedWatch => |a, b| a.wake < b.wake,
+            SharpShell => |a, b| a.critical > b.critical + 20,
+            LeadWeight => |a, b| a.critical_damage * 100 / a.critical > b.critical_damage * 115 / b.critical,
+            WarmScarf => |a, b| a.healed > b.healed * 11 / 10,
+            FishHook => |a, b| a.slowed > b.slowed + 200,
+            Lens => |a, b| a.wide == b.wide * 5 / 4,
+            Whetstone => |a, b| each(a, How::Attack) > each(b, How::Attack) * 108 / 100,
+            Quill => |a, b| each(a, How::Skill) > each(b, How::Skill) * 115 / 100,
+            Drumstick => |a, b| each(a, How::Ultimate) > each(b, How::Ultimate) * 115 / 100,
+            MothDust => |a, b| a.dodged > b.dodged + 5,
+            WaspNest => |a, b| a.grubs > b.grubs,
+            BottledStorm => |a, b| a.hits[3] > b.hits[3] + 20,
+            FrozenTear => |a, b| a.frozen > b.frozen,
+            PowderHorn => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] + 500,
+            PatientStone => |a, b| a.attacks > b.attacks,
+            HeavySoles => |a, b| a.taken * 100 / a.hurt < b.taken * 98 / b.hurt,
+            EmberJar => |a, b| a.burn > b.burn * 11 / 10 && a.venom > b.venom * 11 / 10 && a.chill + a.frozen * 100 > b.chill + b.frozen * 100,
+            // Have checks of their own below.
+            BeetleWing | RiverStone | Honeycomb | HeavyPurse | SpareHeart | CandleStub | Thimble | Seedling | BrassScale
+            | MapScrap | FourthLeaf | GoldThread | BrokenCrown | OiledCloak | CrackedLantern | IronTooth | HunterKnot | RunnersBell => |_, _| true,
+        };
+        let with = match r {
+            WarmScarf => vec![Gift::Thirst],
+            EmberJar => vec![Gift::CinderAttack, Gift::RimeAttack, Gift::RotAttack],
+            _ => vec![],
+        };
+        (with, c)
+    };
+    let wrong = failing(RELICS, |r| {
+        let (with, claim) = claim(r);
+        let mut own = Own { gifts: with, ..Default::default() };
+        let without = trial(&own);
+        own.relics.push(r);
+        let with = trial(&own);
+        (!claim(&with, &without)).then(|| format!("{r:?}\n with    {with:?}\n without {without:?}"))
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Ends the fight and goes through a door into a room of this kind.
+fn next_room(s: &mut Sim, kind: RoomKind) {
+    s.run.kind = kind;
+    s.run.phase = Phase::Travel(1);
+    s.step_run();
+}
+
+#[test]
+fn relics_between_fights() {
+    let new = |r: Option<Relic>| {
+        let mut s = sim(Kind::Ember, 0, 5, 0);
+        if let Some(r) = r {
+            s.take(0, Card::Relic(r));
+        }
+        s
+    };
+    let clear = |s: &mut Sim| {
+        s.foes.clear();
+        s.run.age = 100;
+        s.step_run();
+        assert_eq!(s.run.phase, Phase::Clear);
+    };
+    // Beetle Wing: one hit in each room.
+    let mut s = new(Some(Relic::BeetleWing));
+    for _ in 0..2 {
+        let hp = s.heroes[0].hp;
+        s.hurt(0, 20, None);
+        assert_eq!(s.heroes[0].hp, hp);
+        s.hurt(0, 20, None);
+        assert_eq!(s.heroes[0].hp, hp - 20);
+        next_room(&mut s, RoomKind::Fight);
+    }
+    assert_eq!(new(Some(Relic::RiverStone)).heroes[0].max_hp(), new(None).heroes[0].max_hp() + 150);
+    // Honeycomb and Seedling at the end of a room.
+    let mut s = new(Some(Relic::Honeycomb));
+    s.take(0, Card::Relic(Relic::Seedling));
+    s.heroes[0].hp = 100;
+    clear(&mut s);
+    assert_eq!((s.heroes[0].hp, s.heroes[0].might), (130, 1));
+    // Heavy Purse.
+    let mut s = new(Some(Relic::HeavyPurse));
+    assert_eq!(s.heroes[0].marrow, 75);
+    s.earn(0, 40);
+    assert_eq!(s.heroes[0].marrow, 125);
+    // Spare Heart, once.
+    let mut s = new(Some(Relic::SpareHeart));
+    s.hurt(0, 100_000, None);
+    assert!(s.heroes[0].alive() && s.heroes[0].hp == s.heroes[0].max_hp() / 2);
+    s.heroes[0].safe = 0;
+    s.hurt(0, 100_000, None);
+    assert!(s.heroes[0].down);
+    // Thimble and Candle Stub at the start of a room.
+    let mut s = new(Some(Relic::Thimble));
+    s.take(0, Card::Relic(Relic::CandleStub));
+    next_room(&mut s, RoomKind::Fight);
+    assert_eq!((s.heroes[0].shield, s.heroes[0].ult), (70, ULT_FULL / 4));
+    // Brass Scale: the same merchant asks less.
+    let prices = |r| {
+        let mut s = new(r);
+        s.rng = Rng::new(9);
+        next_room(&mut s, RoomKind::Shop);
+        s.run.stations[0].offers[0].as_ref().unwrap().cards.iter().map(|c| c.1).sum::<i32>()
+    };
+    let (less, full) = (prices(Some(Relic::BrassScale)), prices(None));
+    assert!(less < full * 73 / 100 && less > full * 60 / 100, "{less} {full}");
+    // Map Scrap, Fourth Leaf and Gold Thread, over many rooms.
+    let count = |r: Option<Relic>| {
+        let (mut doors, mut cards, mut rare) = (0, 0, 0);
+        for seed in 0..80 {
+            let mut s = new(r);
+            s.rng = Rng::new(seed);
+            s.run.reward = Reward::Gift(Spirit::Rot);
+            clear(&mut s);
+            doors += s.run.doors.len();
+            cards += s.heroes[0].offers[0].cards.len();
+            rare += s.heroes[0].offers[0].cards.iter().filter(|c| matches!(c.0, Card::Gift(o, _) if o.rarity > 0)).count();
+        }
+        (doors, cards, rare)
+    };
+    let plain = count(None);
+    assert_eq!(count(Some(Relic::MapScrap)).0, plain.0 + 80);
+    assert_eq!((plain.1, count(Some(Relic::FourthLeaf)).1), (240, 320));
+    assert!(count(Some(Relic::GoldThread)).2 > plain.2 * 3 / 2);
+    // Broken Crown.
+    let mut s = new(Some(Relic::BrokenCrown));
+    s.heroes[0].hp = 100;
+    let t = foe(&mut s, Foe::Mite, 0, 2_000, Some(Trait::Swift));
+    s.hit(0, t, 100_000, How::Attack);
+    assert_eq!((s.heroes[0].hp, s.heroes[0].marrow), (160, 25));
+    // Oiled Cloak: neither hurt nor slowed.
+    for (r, safe) in [(None, false), (Some(Relic::OiledCloak), true)] {
+        let mut s = new(r);
+        let (at, hp) = (s.heroes[0].pos, s.heroes[0].hp);
+        foe(&mut s, Foe::Puffcap, 0, 9_000, None);
+        s.zone(ZoneKind::Acid, None, at, 2_000, 0, 30, 10);
+        for _ in 0..20 {
+            s.step(&Frame::default());
+        }
+        assert_eq!((s.heroes[0].hp == hp, s.heroes[0].slow == 0), (safe, safe));
+    }
+}
+
+/// Lets a hero stand and act for a while next to creatures that don't fight back.
+fn act(kind: Kind, form: u8, act: u8, ticks: u32) -> (Sim, Vec<Event>) {
+    let mut s = sim(kind, form, 7, 0);
+    s.room = crate::rooms::hall(&[]);
+    s.heroes[0].pos = V::ZERO;
+    s.heroes[0].ult = ULT_FULL;
+    s.heroes[0].hp = 200;
+    for (x, y) in [(0, 1_700), (900, 2_200), (-900, 2_200), (0, 3_600)] {
+        let t = foe(&mut s, Foe::Barnacle, x, y, None);
+        let f = s.foe_mut(t).unwrap();
+        (f.hp, f.max, f.cd) = (50_000, 50_000, 10_000);
+    }
+    let mut all = vec![];
+    for n in 0..ticks {
+        let mut frame = Frame::default();
+        if n == 0 {
+            frame.inputs[0].act = act;
+        }
+        if act != 0 {
+            s.heroes[0].attack_cd = 100;
+        }
+        s.step(&frame);
+        all.extend_from_slice(&s.events);
+    }
+    (s, all)
+}
+
+fn done(events: &[Event], want: How) -> (usize, i32) {
+    let amounts: Vec<i32> =
+        events.iter().filter_map(|e| if let Event::Hit { amount, how, .. } = e { (*how == want).then_some(*amount) } else { None }).collect();
+    (amounts.len(), amounts.iter().sum())
+}
+
+#[test]
+fn every_form_attacks_and_casts() {
+    for kind in KINDS {
+        for form in 0..3 {
+            let what = format!("{kind:?} {form}");
+            let (_, e) = act(kind, form, 0, 120);
+            assert!(done(&e, How::Attack).1 > 150, "{what} attack {:?}", done(&e, How::Attack));
+            let (s, e) = act(kind, form, Input::AUTO, 160);
+            assert!(done(&e, How::Skill).1 > 60, "{what} skill {:?}", done(&e, How::Skill));
+            assert!(e.iter().any(|e| matches!(e, Event::Cast { .. })) && s.heroes[0].skill_cd < s.heroes[0].skill_every());
+            let (_, e) = act(kind, form, Input::ULT, 140);
+            assert!(e.iter().any(|e| matches!(e, Event::Ult { .. })), "{what}");
+            assert!(kind == Kind::Wisp || done(&e, How::Ultimate).1 > 150, "{what} ultimate {:?}", done(&e, How::Ultimate));
+        }
+    }
+}
+
+#[test]
+fn forms_match_their_texts() {
+    let skill = |k, f| act(k, f, Input::AUTO, 160);
+    let ultimate = |k, f, ticks| act(k, f, Input::ULT, ticks);
+    // Knell: three rings and six.
+    let rings = |f| skill(Kind::Knell, f).1.iter().filter(|e| matches!(e, Event::Bell { .. })).count();
+    assert_eq!([rings(0), rings(1), rings(2)], [3, 3, 6]);
+    // Coal: twice the damage in a wider burst.
+    let burst = |f| skill(Kind::Ember, f).1.iter().find_map(|e| if let Event::Boom { radius, .. } = e { Some(*radius) } else { None });
+    assert!(burst(2) > burst(0));
+    // Fern: 80% more, and no healing.
+    let (sower, briar) = (skill(Kind::Fern, 0), skill(Kind::Fern, 1));
+    let most = |e: &[Event]| e.iter().filter_map(|e| if let Event::Hit { amount, critical: false, .. } = e { Some(*amount) } else { None }).max().unwrap();
+    assert!((175..=185).contains(&(most(&briar.1) * 100 / most(&sower.1))));
+    let heals = |e: &[Event]| e.iter().any(|e| matches!(e, Event::Heal { .. }));
+    assert!(heals(&sower.1) && !heals(&briar.1));
+    assert!(Kind::Fern.stats(1).skill_every < Kind::Fern.stats(0).skill_every);
+    // Shields: Rampart 60, Urchin 60, Quake.
+    let shield = |k, f, act_: u8| act(k, f, act_, 2).0.heroes[0].shield;
+    assert_eq!((shield(Kind::Cairn, 0, Input::AUTO), shield(Kind::Cairn, 2, Input::AUTO), shield(Kind::Thorn, 2, Input::AUTO)), (0, 60, 60));
+    assert!(shield(Kind::Cairn, 0, Input::ULT) > 200);
+    // Stream bounces, Tide pushes instead, Spring heals.
+    let attack = |k, f| act(k, f, 0, 25).1;
+    assert!(done(&attack(Kind::Rill, 0), How::Attack).0 > done(&attack(Kind::Rill, 1), How::Attack).0);
+    assert!(Kind::Rill.stats(1).damage > Kind::Rill.stats(0).damage);
+    assert!(heals(&skill(Kind::Rill, 2).1) && !heals(&skill(Kind::Rill, 0).1));
+    // Hawk Moth goes through creatures. Anvil hits several.
+    assert!(done(&act(Kind::Wisp, 1, 0, 24).1, How::Attack).0 >= 2);
+    assert!(done(&act(Kind::Cairn, 1, 0, 12).1, How::Attack).0 >= 2);
+    // Dirge: 40% more damage for five seconds.
+    let s = ultimate(Kind::Knell, 0, 1).0;
+    assert!(s.foes.iter().all(|f| f.cursed >= 99 && f.stun > 0));
+    // Eclipse: five seconds, all hits critical, nobody seen.
+    let s = ultimate(Kind::Wisp, 0, 1).0;
+    assert!(s.heroes[0].eclipse == 100 && !s.seen(0));
+    // Bloom heals for five seconds, Storm spins for four.
+    assert!(heals(&ultimate(Kind::Fern, 0, 100).1));
+    assert!(ultimate(Kind::Gale, 0, 79).0.heroes[0].storm > 0 && ultimate(Kind::Gale, 0, 82).0.heroes[0].storm == 0);
+    // Nothing hurts Gale and Thorn during a dash.
+    for kind in [Kind::Gale, Kind::Thorn] {
+        let mut s = act(kind, 0, Input::AUTO, 2).0;
+        assert!(s.heroes[0].dash.is_some());
+        let hp = s.heroes[0].hp;
+        s.hurt(0, 50, None);
+        assert_eq!(s.heroes[0].hp, hp);
+    }
+    // A creature Gale's dash takes down makes it ready again.
+    let mut s = sim(Kind::Gale, 0, 7, 0);
+    foe(&mut s, Foe::Gnat, 0, 1_500, None);
+    foe(&mut s, Foe::Barnacle, 0, 9_000, None);
+    let mut frame = Frame::default();
+    frame.inputs[0].act = Input::AUTO;
+    s.step(&frame);
+    for _ in 0..8 {
+        s.step(&Frame::default());
+    }
+    assert_eq!(s.heroes[0].skill_cd, 0);
+    // The lantern draws creatures.
+    let s = act(Kind::Wisp, 0, Input::AUTO, 2).0;
+    assert!(s.helpers.iter().any(|h| h.kind == HelperKind::Lantern));
+}
+
+#[test]
+fn every_boss_makes_every_move() {
+    for (n, kind) in FOES.iter().copied().filter(|f| f.boss()).enumerate() {
+        for phase in 0..3 {
+            let mut s = sim(Kind::Cairn, 0, n as u64, 0);
+            s.room = crate::rooms::hall(&[]);
+            s.foes.clear();
+            s.run.kind = RoomKind::Boss;
+            s.heroes[0].pos = v(0, -6_000);
+            s.appear(kind, v(0, 3_000), None, 1);
+            let t = s.foes[0].id;
+            let mut made = BTreeSet::new();
+            let mut seen: Vec<Event> = vec![];
+            for _ in 0..2_400 {
+                let f = s.foe_mut(t).unwrap();
+                f.hp = f.max * [90, 50, 20][phase] / 100;
+                if f.boss.left > 0 {
+                    made.insert(f.boss.index as usize % moves(kind, phase).len());
+                }
+                s.run.age = 100;
+                s.heroes[0].hp = 800;
+                s.foes.retain(|f| f.kind.boss());
+                s.step(&Frame::default());
+                seen.extend_from_slice(&s.events);
+                assert!(s.foes.iter().all(|f| s.room.inside(f.pos, 0)), "{kind:?} left the room");
+            }
+            assert_eq!(made.len(), moves(kind, phase).len(), "{kind:?} {phase}");
+            assert!(seen.iter().any(|e| matches!(e, Event::Hurt { .. })), "{kind:?} {phase} never hurts someone who stands still");
+        }
+    }
+}
+
+/// No heavy hit comes without time to walk out of it.
+#[test]
+fn heavy_hits_give_time() {
+    let speed = KINDS.iter().map(|k| k.stats(0).speed).min().unwrap();
+    for kind in FOES.iter().copied() {
+        let mut s = sim(Kind::Cairn, 0, 3, 0);
+        s.room = crate::rooms::hall(&[]);
+        s.heroes[0].pos = v(0, -3_000);
+        let boss = kind.boss();
+        let t = foe(&mut s, kind, 0, if boss { 6_000 } else { 1_600 }, None);
+        let mut old = BTreeSet::new();
+        for n in 0..3_000 {
+            if let Some(f) = s.foe_mut(t) {
+                f.hp = f.max * (100 - 33 * (n / 1_000)) / 100;
+            }
+            s.heroes[0].hp = 800;
+            s.heroes[0].safe = 9;
+            s.run.age = 100;
+            s.foes.retain(|f| f.id == t);
+            s.step(&Frame::default());
+            for z in s.zones.iter().filter(|z| z.by.is_none() && z.kind == ZoneKind::Slam && old.insert(z.id)) {
+                let out = (z.radius + HERO_RADIUS / 2 - s.heroes[0].pos.dist(z.pos)).max(0) / speed;
+                assert!(z.delay as i32 > out, "{kind:?}: {} ticks to walk {out}", z.delay);
+                assert!(z.damage < 25 || z.delay >= 15, "{kind:?}: {} damage after {} ticks", z.damage, z.delay);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_elite_is_different() {
+    let world = |way: Option<Trait>| {
+        let mut s = sim(Kind::Cairn, 0, 11, 0);
+        s.room = crate::rooms::hall(&[]);
+        s.heroes[0].pos = V::ZERO;
+        let t = foe(&mut s, Foe::Mite, 0, 4_000, way);
+        (s, t)
+    };
+    let run = |s: &mut Sim, ticks: u32| {
+        for _ in 0..ticks {
+            s.heroes[0].attack_cd = 9;
+            s.heroes[0].hp = 700;
+            s.step(&Frame::default());
+        }
+    };
+    for (way, name, _) in TRAITS {
+        let (mut s, t) = world(Some(way));
+        let ok = match way {
+            Trait::Swift => {
+                let (mut o, u) = world(Some(Trait::Volatile));
+                run(&mut s, 8);
+                run(&mut o, 8);
+                s.foe(t).unwrap().pos.y < o.foe(u).unwrap().pos.y - 200
+            }
+            Trait::Armoured => {
+                let first = std::mem::take(&mut s.foe_mut(t).unwrap().shield);
+                run(&mut s, 125);
+                first > 0 && s.foe(t).unwrap().shield > 0
+            }
+            Trait::Burning => {
+                run(&mut s, 20);
+                s.zones.iter().any(|z| z.kind == ZoneKind::Flame)
+            }
+            Trait::Splitting => {
+                s.hit(0, t, 100_000, How::Attack);
+                s.foes.iter().filter(|f| f.hp > 0).count() == 4
+            }
+            Trait::Volatile => {
+                s.hit(0, t, 100_000, How::Attack);
+                s.zones.iter().any(|z| z.kind == ZoneKind::Slam)
+            }
+            Trait::Thirsty => {
+                s.foe_mut(t).unwrap().hp = 50;
+                run(&mut s, 120);
+                s.foe(t).unwrap().hp > 50
+            }
+            Trait::Mending => {
+                s.foe_mut(t).unwrap().hp = 50;
+                run(&mut s, 45);
+                s.foe(t).unwrap().hp > 50
+            }
+            Trait::Thorny => {
+                s.hit(0, t, 1, How::Attack);
+                s.shots.len() == 8
+            }
+            Trait::Leading => {
+                let hp = s.heroes[0].hp;
+                s.hurt(0, 20, Some((t, Foe::Mite)));
+                hp - s.heroes[0].hp == 25
+            }
+            Trait::Stormy => {
+                s.foe_mut(t).unwrap().pos = v(0, 9_000);
+                run(&mut s, 122);
+                s.zones.iter().any(|z| z.radius == 1_500) || s.heroes[0].damage_taken > 0
+            }
+        };
+        assert!(ok, "{name}");
+    }
+}
+
+#[test]
+fn every_event_outcome_applies() {
+    for (e, info) in EVENTS.iter().enumerate() {
+        for (n, choice) in info.choices.iter().enumerate() {
+            let mut s = sim(Kind::Cairn, 0, 13, 0);
+            next_room(&mut s, RoomKind::Event);
+            s.heroes[0].gifts = vec![own(Gift::RimeAttack), own(Gift::Keen)];
+            s.heroes[0].hp = 400;
+            s.heroes[0].marrow = 100;
+            s.run.wake = 500;
+            s.run.stage = 2;
+            let old = s.clone();
+            s.heroes[0].pos = s.run.stations[0].at;
+            let cards = info.choices.iter().enumerate().map(|(n, c)| (Card::Event(e as u8, n as u8), c.price)).collect();
+            s.run.stations[0].offers[0] = Some(Offer { kind: OfferKind::Event(e as u8), cards });
+            s.choose(0, n as u8 + 1);
+            let (h, o) = (&s.heroes[0], &old.heroes[0]);
+            let what = format!("{} / {}", info.name, choice.name);
+            let sum = |f: fn(&Outcome) -> i32| choice.does.iter().map(f).sum::<i32>();
+            let wake = sum(|o| if let Outcome::Wake(n) = o { *n } else { 0 });
+            assert_eq!(s.run.wake, old.run.wake + wake, "{what}");
+            let marrow = sum(|o| if let Outcome::Marrow(n) = o { *n } else { 0 });
+            assert_eq!(h.marrow, o.marrow + marrow - choice.price, "{what}");
+            let life = sum(|o| if let Outcome::Life(n) = o { *n } else { 0 });
+            assert_eq!(h.max_hp(), o.max_hp() + life, "{what}");
+            assert_eq!(h.might, sum(|o| if let Outcome::Might(n) = o { *n } else { 0 }), "{what}");
+            for d in choice.does {
+                let levels = |h: &Hero| h.gifts.iter().map(|g| g.level as i32).sum::<i32>();
+                let ok = match *d {
+                    Outcome::Heal(_) => h.hp > o.hp,
+                    Outcome::Hurt(_) => h.hp < o.hp + life.max(0),
+                    Outcome::Relic => h.relics.len() == 1,
+                    Outcome::Gifts => h.offers.len() == 1,
+                    Outcome::RareGifts => h.offers[0].cards.iter().all(|c| matches!(c.0, Card::Gift(o, _) if o.rarity > 0)),
+                    Outcome::Improve => levels(h) == sum(|o| (*o == Outcome::Improve) as i32),
+                    Outcome::LoseGift => h.gifts.len() == 1,
+                    Outcome::Memory => s.run.memories == 1,
+                    Outcome::Ambush => s.run.phase == Phase::Fight && !s.run.waves.is_empty(),
+                    _ => true,
+                };
+                assert!(ok, "{what}: {d:?}");
+            }
+            // Numbers in the text are the numbers used, and none is left out.
+            let used: BTreeSet<i32> = choice
+                .does
+                .iter()
+                .filter_map(|o| match *o {
+                    Outcome::Heal(100) => None,
+                    Outcome::Heal(n) | Outcome::Hurt(n) | Outcome::Life(n) | Outcome::Marrow(n) | Outcome::Wake(n) | Outcome::Might(n) => Some(n.abs()),
+                    _ => None,
+                })
+                .chain((choice.price > 0).then_some(choice.price))
+                .collect();
+            assert_eq!(numbers(&choice.text.replace("of 1000", "")), used, "{what}");
+        }
+    }
+}
+
+fn numbers(text: &str) -> BTreeSet<i32> {
+    text.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+}
+
+/// Every depth changes something, and its number is the one in its text.
+#[test]
+fn depths_do_what_they_say() {
+    let made = |depth: u8, kind: Foe, elite: Option<Trait>| {
+        let mut s = sim(Kind::Cairn, 0, 5, depth);
+        let t = foe(&mut s, kind, 0, 3_000, elite);
+        let f = s.foe(t).unwrap();
+        (f.max, f.damage)
+    };
+    let more = |a: i32, b: i32| ((a as f64 / b as f64 - 1.0) * 100.0).round() as i32;
+    let says = |depth: usize| *numbers(DEPTHS[depth - 1]).iter().next().unwrap();
+    assert!((more(made(1, Foe::Tusker, None).0, made(0, Foe::Tusker, None).0) - says(1)).abs() <= 1);
+    assert!((more(made(2, Foe::Tusker, None).1, made(1, Foe::Tusker, None).1) - says(2)).abs() <= 3);
+    let boss = made(5, Foe::TheHeart, None).0 - made(4, Foe::TheHeart, None).0;
+    assert!((more(boss + made(0, Foe::TheHeart, None).0, made(0, Foe::TheHeart, None).0) - says(5)).abs() <= 1);
+    assert!((more(made(10, Foe::Tusker, Some(Trait::Swift)).0, made(9, Foe::Tusker, Some(Trait::Swift)).0) - says(10)).abs() <= 1);
+    let hit = made(15, Foe::TheHeart, None).1 - made(14, Foe::TheHeart, None).1;
+    assert!((more(hit + made(0, Foe::TheHeart, None).1, made(0, Foe::TheHeart, None).1) - says(15)).abs() <= 3);
+    let last = made(18, Foe::Tusker, None).0 - made(17, Foe::Tusker, None).0;
+    assert!((more(last + made(0, Foe::Tusker, None).0, made(0, Foe::Tusker, None).0) - says(18)).abs() <= 1);
+    assert_eq!(sim(Kind::Cairn, 0, 5, 11).run.wake, says(11));
+    let (weak, full) = (sim(Kind::Cairn, 0, 5, 20).heroes[0].max_hp(), sim(Kind::Cairn, 0, 5, 19).heroes[0].max_hp());
+    assert_eq!(weak, full - full / 5);
+    // Healing, resting.
+    let healed = |depth| {
+        let mut s = sim(Kind::Cairn, 0, 5, depth);
+        s.heroes[0].hp = 100;
+        s.heal(None, 0, 100);
+        s.heroes[0].hp - 100
+    };
+    assert_eq!((healed(5), healed(6)), (100, 75));
+}
+
+#[test]
+fn texts_are_whole() {
+    let mut names = BTreeSet::new();
+    let mut new = |n: &'static str| assert!(names.insert(n), "two things are called {n}");
+    for g in GIFTS {
+        let i = g.info();
+        assert_eq!(i.text.matches("{}").count(), 1, "{}", i.name);
+        assert_eq!(i.text.matches(['{', '}']).count(), 2, "{}", i.name);
+        new(i.name);
+    }
+    RELICS.iter().for_each(|r| new(r.info().name));
+    TALENT_INFO.iter().for_each(|t| {
+        assert_eq!(t.text.matches("{}").count(), 1, "{}", t.name);
+        new(t.name)
+    });
+    FOES.iter().for_each(|f| new(f.info().name));
+    TRAITS.iter().for_each(|t| new(t.1));
+    EVENTS.iter().for_each(|e| new(e.name));
+    for k in KINDS {
+        new(k.info().name);
+        new(k.info().skill[0]);
+        new(k.info().ultimate[0]);
+        k.info().forms.iter().for_each(|f| new(f[0]));
+    }
+    let mut feats = BTreeSet::new();
+    assert!(FEATS.iter().all(|f| feats.insert(f.name)));
+    let plain = RELICS.iter().map(|r| r.info().text).chain(FOES.iter().map(|f| f.info().text)).chain(TRAITS.iter().map(|t| t.2)).chain(DEPTHS);
+    let rest = EVENTS.iter().flat_map(|e| e.choices.iter().map(|c| c.text).chain([e.text])).chain(MEMORIES.iter().map(|m| m.1));
+    for text in plain.chain(rest) {
+        assert!(!text.is_empty() && !text.contains(['{', '}']), "{text}");
+    }
+}
+
+/// A gift is offered only to those who can use it, and at most one is held for each of the four places.
+#[test]
+fn bots_only_hold_what_fits() {
+    for seed in 0..6 {
+        let mut s = sim(KINDS[seed as usize], 0, seed, 0);
+        s = Sim::new(s.setup);
+        while !s.over() && s.tick < 20_000 {
+            s.step(&Frame { bots: 7, ..Default::default() });
+        }
+        for p in [crate::gifts::Place::Attack, crate::gifts::Place::Skill, crate::gifts::Place::Ultimate, crate::gifts::Place::Walk] {
+            assert!(s.heroes[0].gifts.iter().filter(|o| o.gift.info().place == p).count() <= 1);
+        }
+    }
+}

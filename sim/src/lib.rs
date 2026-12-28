@@ -3,7 +3,11 @@
 //! Every phone runs `Sim` on the same inputs and must get the same result, so this crate only uses whole numbers, its
 //! own seeded random numbers, and collections with a fixed order.
 
+#![allow(clippy::too_many_arguments)]
+
 pub mod bot;
+#[cfg(test)]
+mod checks;
 pub mod events;
 pub mod feats;
 pub mod foes;

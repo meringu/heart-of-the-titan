@@ -92,43 +92,43 @@ foes! {
     Barnacle "Barnacle" "Sits still and shoots all around" [0, 230, 0, 14, 520, 4] Turret(6), [9_000, 62, 14], Nothing, 0;
 
     // The Lungs. Pale caves where the wind comes and goes.
-    Drifter "Drifter" "Floats to you and bursts" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 15], Explodes, 0;
-    Whistler "Whistler" "Shoots three at once" [1, 125, 115, 15, 390, 4] Shoot(3, 18), [6_200, 54, 13], Nothing, 0;
+    Drifter "Drifter" "Floats to you and bursts" [1, 95, 120, 38, 420, 3] Burst, [1_300, 20, 17], Explodes, 0;
+    Whistler "Whistler" "Shoots three at once" [1, 125, 115, 13, 390, 4] Shoot(3, 18), [6_200, 54, 13], Nothing, 0;
     Clinger "Clinger" "Jumps from far away" [1, 135, 130, 26, 420, 3] Leap, [5_600, 60, 15], Nothing, 0;
     Bellow "Bellow" "Breathes out hard and pushes everyone away" [1, 240, 80, 12, 600, 5] Blow, [5_200, 92, 18], Nothing, 0;
-    Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 11, 260, 1] Bite, [950, 22, 9], Nothing, 0;
+    Gnat "Gnat" "Small, fast and never alone" [1, 50, 190, 11, 260, 1] Bite, [950, 22, 10], Nothing, 0;
     Veil "Veil" "Shields the others" [1, 170, 95, 0, 440, 4] Guard, [5_200, 84, 14], Nothing, 0;
 
     // The Gut. Acid, and whatever the Titan swallowed.
     Leech "Leech" "Bites, and heals itself with it" [2, 130, 155, 18, 380, 3] Bite, [1_200, 28, 11], Nothing, 0;
     Blister "Blister" "Bursts into acid when it dies" [2, 150, 110, 20, 480, 3] Bite, [1_300, 34, 13], Pool, 0;
-    Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 26, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
-    Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 88, 23], Nothing, 40;
+    Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 22, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
+    Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
     Brooder "Brooder" "Calls maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
-    Maggot "Maggot" "Hatched a moment ago, already hungry" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 9], Nothing, 0;
+    Maggot "Maggot" "Hatched a moment ago, already hungry" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;
     Lasher "Lasher" "A worm that whips in a line" [2, 170, 120, 25, 430, 4] Charge, [5_500, 60, 16], Nothing, 0;
 
     // The Heart. The Titan's own guards.
     Cell "White Cell" "Splits in two" [3, 170, 135, 20, 520, 4] Bite, [1_400, 30, 12], Splits(Foe::Half, 2), 0;
     Half "Half Cell" "What is left of a White Cell" [9, 70, 165, 14, 340, 1] Bite, [1_050, 26, 10], Nothing, 0;
     Clot "Clot" "Shields the others" [3, 250, 85, 0, 560, 5] Guard, [5_200, 76, 14], Nothing, 0;
-    Lancer "Lancer" "Runs you through, twice as often as a Tusker" [3, 200, 140, 30, 450, 5] Charge, [6_800, 52, 15], Nothing, 0;
+    Lancer "Lancer" "Runs in a straight line, again and again" [3, 200, 140, 30, 450, 5] Charge, [6_800, 52, 17], Nothing, 0;
     Pulser "Pulser" "Shoots all around with every beat" [3, 220, 95, 17, 480, 5] Turret(9), [9_000, 50, 13], Nothing, 0;
     Caller "Caller" "Calls Half Cells" [3, 210, 90, 0, 470, 6] Call(Foe::Half), [7_000, 100, 16], Nothing, 0;
-    Volley "Volley" "Shoots five at once" [3, 170, 115, 16, 420, 5] Shoot(5, 14), [6_400, 56, 14], Nothing, 0;
+    Volley "Volley" "Shoots five at once" [3, 170, 115, 14, 420, 5] Shoot(5, 14), [6_400, 56, 14], Nothing, 0;
 
     // Comes when the Titan is awake.
-    Antibody "Antibody" "Comes when the Titan is awake, and keeps coming" [9, 330, 165, 34, 560, 0] Leap, [4_600, 50, 14], Nothing, 0;
+    Antibody "Antibody" "Comes when the Titan is awake, and keeps coming" [9, 200, 165, 34, 560, 0] Leap, [4_600, 50, 14], Nothing, 0;
 
     // Bosses.
-    Hermit "The Hermit" "A crab that lives in a piece of the Titan's shell" [9, 2_900, 120, 34, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
-    RootMother "Root Mother" "Her roots split the shell open" [9, 2_700, 0, 28, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Choir "The Choir" "Three voices, one breath" [9, 4_700, 105, 28, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
-    Eel "Breath Eel" "Swims through the wind" [9, 4_500, 170, 34, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
-    Gullet "The Gullet" "A mouth without a body, under the floor" [9, 7_200, 130, 38, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
-    Glutton "The Glutton" "Has eaten everything that came here before you" [9, 7_800, 100, 40, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
-    Warden "The Warden" "Guards the last door" [9, 6_200, 135, 36, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
-    TheHeart "The Heart" "It has beaten for ten thousand years" [9, 14_500, 0, 34, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Hermit "The Hermit" "A crab that lives in a piece of the Titan's shell" [9, 3_700, 120, 32, 1_350, 0] Boss, [0, 0, 0], Nothing, 0;
+    RootMother "Root Mother" "Her roots split the shell open" [9, 3_700, 0, 29, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Choir "The Choir" "Three voices, one breath" [9, 6_550, 105, 31, 1_300, 0] Boss, [0, 0, 0], Nothing, 0;
+    Eel "Breath Eel" "Swims through the wind" [9, 6_300, 170, 37, 1_200, 0] Boss, [0, 0, 0], Nothing, 0;
+    Gullet "The Gullet" "A mouth without a body, under the floor" [9, 10_050, 130, 42, 1_500, 0] Boss, [0, 0, 0], Nothing, 0;
+    Glutton "The Glutton" "Has eaten everything that came here before you" [9, 10_900, 100, 44, 1_700, 0] Boss, [0, 0, 0], Nothing, 0;
+    Warden "The Warden" "Guards the last door" [9, 8_650, 135, 40, 1_050, 0] Boss, [0, 0, 0], Nothing, 0;
+    TheHeart "The Heart" "It has beaten for ten thousand years" [9, 20_300, 0, 37, 2_300, 0] Boss, [0, 0, 0], Nothing, 0;
 }
 
 impl Foe {
@@ -244,7 +244,7 @@ pub const TRAITS: [(Trait, &str, &str); 10] = [
     (Trait::Thirsty, "Thirsty", "Heals when it hurts you"),
     (Trait::Thorny, "Thorny", "Answers hits with a ring of shots"),
     (Trait::Volatile, "Volatile", "Explodes when it dies"),
-    (Trait::Mending, "Mending", "Heals all the time"),
+    (Trait::Mending, "Healing", "Heals all the time"),
     (Trait::Leading, "Leading", "Creatures near it hit harder"),
     (Trait::Stormy, "Stormy", "The ground around you bursts from time to time"),
 ];
@@ -264,6 +264,12 @@ pub fn turned(dir: V, degrees: i32) -> V {
     let (s, c) = sin_cos(degrees);
     let (x, y) = (dir.x as i64, dir.y as i64);
     v(((x * c - y * s) / 1000) as i32, ((x * s + y * c) / 1000) as i32)
+}
+
+/// How many degrees `dir` is turned from straight up, to the nearest five.
+pub fn angle(dir: V) -> i32 {
+    let dir = dir.with_len(1000);
+    (0..72).map(|n| n * 5).max_by_key(|a| (turned(v(0, 1000), *a).dot(dir), -a)).unwrap()
 }
 
 /// Sine and cosine in thousandths.

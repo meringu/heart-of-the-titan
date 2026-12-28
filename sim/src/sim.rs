@@ -151,6 +151,10 @@ pub struct Hero {
     /// The hardest single hit.
     pub best_hit: i32,
     pub(crate) wasp: u16,
+    /// Whole steps already counted by gifts.
+    pub(crate) paces: i32,
+    /// The kind of creature that last hurt this hero. None for stones and the like.
+    pub hurt_by: Option<Foe>,
     cast: Option<(Input, u8)>,
     pub bot: bot::Memory,
 }
@@ -211,6 +215,8 @@ impl Hero {
             healing_done: 0,
             best_hit: 0,
             wasp: 0,
+            paces: 0,
+            hurt_by: None,
             cast: None,
             bot: Default::default(),
         };
@@ -396,6 +402,8 @@ pub struct Projectile {
     pub life: u16,
     /// Times it can still bounce.
     pub bounces: u8,
+    /// The creature it came from.
+    pub foe: Option<Source>,
     pub(crate) how: How,
     pub(crate) hit: Vec<u16>,
 }
@@ -438,8 +446,15 @@ pub struct Zone {
     /// Ticks it lasts after that.
     pub ticks: u16,
     pub damage: i32,
+    /// The creature it came from.
+    pub foe: Option<Source>,
+    /// A blow that needs its creature: it doesn't land when that one is stunned, frozen or dead.
+    pub bound: bool,
     pub(crate) hit: u8,
 }
+
+/// A creature's number and kind. The kind is still known once the creature is gone.
+pub type Source = (u16, Foe);
 
 /// Fights beside a hero: a grub, the queen, or Wisp's lantern, which only draws attention.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -704,7 +719,7 @@ impl Sim {
             if h.storm.is_multiple_of(5) {
                 let (pos, r) = (h.pos, h.wide(2_700));
                 for t in self.foes_within(pos, r) {
-                    self.hit(i, t, 34, How::Ultimate);
+                    self.hit(i, t, 29, How::Ultimate);
                 }
             }
         }
@@ -829,42 +844,44 @@ impl Sim {
         let (stats, pos, form, kind) = (h.stats(), h.pos, h.form, h.kind);
         let twice = h.has(Relic::TuningFork) && h.attacks.is_multiple_of(5);
         let dir = (at - pos).with_len(1000);
+        let hunt = if std::mem::take(&mut h.charged) { h.gift(Gift::BloodWalk) } else { 0 };
+        let damage = stats.damage * (100 + hunt) / 100;
         for _ in 0..1 + twice as u8 {
             match (kind, form) {
                 (Kind::Knell, _) => {
                     let r = stats.range;
                     self.events.push(Event::Bell { at: pos, radius: r });
                     for t in self.foes_within(pos, r) {
-                        self.hit(i, t, stats.damage, How::Attack);
+                        self.hit(i, t, damage, How::Attack);
                     }
                 }
                 (Kind::Cairn, 1) => {
                     let front = pos + dir.with_len(1_500);
                     for t in self.foes_within(front, 1_900) {
-                        self.hit(i, t, stats.damage, How::Attack);
+                        self.hit(i, t, damage, How::Attack);
                     }
                     let boom = Event::Boom { at: front, radius: 1_900, by: Some(i as u8), paint: Paint::Hero };
                     self.events.push(boom);
                 }
                 _ if stats.bolt_speed == 0 => {
                     if self.foe(target).is_some_and(|f| pos.within(f.pos, stats.range + 700 + f.radius())) {
-                        self.hit(i, target, stats.damage, How::Attack);
+                        self.hit(i, target, damage, How::Attack);
                     }
                 }
                 (Kind::Ember, 1) | (Kind::Thorn, 1) => {
                     let fan: &[i32] = if kind == Kind::Ember { &[-16, 0, 16] } else { &[-6, 6] };
                     for a in fan {
                         let vel = turned(dir, *a).with_len(stats.bolt_speed);
-                        self.shoot(Shot::Dart, i, vel, stats.damage, How::Attack, 9);
+                        self.shoot(Shot::Dart, i, vel, damage, How::Attack, 9);
                     }
                     self.events.push(Event::Shoot { hero: i as u8 });
                 }
                 (Kind::Wisp, 1) => {
-                    self.shoot(Shot::Beam, i, dir.with_len(620), stats.damage, How::Attack, 13);
+                    self.shoot(Shot::Beam, i, dir.with_len(620), damage, How::Attack, 13);
                     self.events.push(Event::Shoot { hero: i as u8 });
                 }
                 _ => {
-                    self.shoot(Shot::Bolt(target), i, dir.with_len(stats.bolt_speed), stats.damage, How::Attack, 60);
+                    self.shoot(Shot::Bolt(target), i, dir.with_len(stats.bolt_speed), damage, How::Attack, 60);
                     if kind == Kind::Rill && form != 1 {
                         self.shots.last_mut().unwrap().bounces = 1;
                     }
@@ -878,12 +895,19 @@ impl Sim {
     pub(crate) fn shoot(&mut self, shot: Shot, i: usize, vel: V, damage: i32, how: How, life: u16) {
         let pos = self.heroes[i].pos;
         let id = self.id();
-        self.shots.push(Projectile { id, shot, by: Some(i as u8), pos, vel, damage, life, bounces: 0, how, hit: vec![] });
+        self.shots.push(Projectile { id, shot, by: Some(i as u8), pos, vel, damage, life, bounces: 0, foe: None, how, hit: vec![] });
     }
 
     pub(crate) fn zone(&mut self, kind: ZoneKind, by: Option<u8>, pos: V, radius: i32, delay: u16, ticks: u16, damage: i32) {
         let id = self.id();
-        self.zones.push(Zone { id, kind, by, pos, to: pos, radius, delay, total: delay, ticks, damage, hit: 0 });
+        self.zones.push(Zone { id, kind, by, pos, to: pos, radius, delay, total: delay, ticks, damage, foe: None, bound: false, hit: 0 });
+    }
+
+    /// A zone that comes from creature `t`.
+    pub(crate) fn zone_of(&mut self, t: u16, kind: ZoneKind, pos: V, radius: i32, delay: u16, ticks: u16, damage: i32) {
+        self.zone(kind, None, pos, radius, delay, ticks, damage);
+        let foe = self.foes.iter().find(|f| f.id == t).map(|f| (t, f.kind));
+        self.zones.last_mut().unwrap().foe = foe;
     }
 
     fn cast(&mut self, i: usize, input: Input) {
@@ -914,22 +938,22 @@ impl Sim {
             (Kind::Cairn, _) => {
                 self.heroes[i].dash = Some(Dash { dir, ticks: 9, speed: 620, hit: vec![] });
                 if form == 2 {
-                    self.heroes[i].give_shield(90);
+                    self.heroes[i].give_shield(60);
                 }
             }
             (Kind::Gale, _) => self.heroes[i].dash = Some(Dash { dir, ticks: 6, speed: 830, hit: vec![] }),
             (Kind::Rill, _) => {
-                self.shoot(Shot::Wave, i, dir.with_len(430), 72, How::Skill, 16);
+                self.shoot(Shot::Wave, i, dir.with_len(430), 66, How::Skill, 16);
                 if form == 2 {
-                    self.shoot(Shot::Wave, i, -dir.with_len(430), 72, How::Skill, 16);
+                    self.shoot(Shot::Wave, i, -dir.with_len(430), 66, How::Skill, 16);
                 }
             }
             (Kind::Knell, _) => {
                 let at = self.room.keep(pos + dir.with_len(1_800), 500);
                 let (r, rings) = (self.heroes[i].wide(3_300), if form == 2 { 6 } else { 3 });
-                self.zone(ZoneKind::Bell, me, at, r, 0, rings * 20 + 1, 62);
+                self.zone(ZoneKind::Bell, me, at, r, 0, (rings - 1) * 20 + 1, if form == 2 { 50 } else { 70 });
                 if form == 2 {
-                    self.helper(HelperKind::Bell, i, at, 0, rings * 20);
+                    self.helper(HelperKind::Bell, i, at, 0, (rings - 1) * 20 + 1);
                 }
             }
             (Kind::Wisp, _) => {
@@ -944,7 +968,7 @@ impl Sim {
                 self.heroes[i].safe = 8;
                 if form == 2 {
                     let r = self.heroes[i].wide(2_600);
-                    self.blast(i, to, r, 115, How::Skill, Paint::Hero);
+                    self.blast(i, to, r, 180, How::Skill, Paint::Hero);
                 } else {
                     self.helper(HelperKind::Lantern, i, pos, 95, 50);
                 }
@@ -972,7 +996,7 @@ impl Sim {
     pub(crate) fn needles(&mut self, i: usize, count: i32, turn: i32) {
         for n in 0..count {
             let vel = turned(v(0, 640), n * 360 / count + turn);
-            self.shoot(Shot::Dart, i, vel, 38, How::Skill, 9);
+            self.shoot(Shot::Dart, i, vel, 17, How::Skill, 9);
         }
     }
 
@@ -990,7 +1014,7 @@ impl Sim {
             (Kind::Cairn, 2) => 45,
             (Kind::Cairn, _) => 80,
             (Kind::Thorn, _) => 40,
-            _ => 84,
+            _ => 76,
         };
         let width = self.heroes[i].wide(1_150);
         for t in self.foes_within(before + (pos - before).scale(1, 2), width) {
@@ -1017,7 +1041,7 @@ impl Sim {
         match (kind, form) {
             (Kind::Gale, 2) => {
                 let r = self.heroes[i].wide(2_500);
-                self.blast(i, pos, r, 60, How::Skill, Paint::Hero);
+                self.blast(i, pos, r, 40, How::Skill, Paint::Hero);
             }
             (Kind::Thorn, _) => self.needles(i, 16, 0),
             _ => {}
@@ -1066,7 +1090,7 @@ impl Sim {
                     h.eclipse = 100;
                 }
             }
-            Kind::Thorn => self.zone(ZoneKind::Rain, me, pos, 9_500, 0, 80, 62),
+            Kind::Thorn => self.zone(ZoneKind::Rain, me, pos, 9_500, 0, 80, 30),
         }
         true
     }
@@ -1183,7 +1207,7 @@ impl Sim {
                 let wall = !self.room.inside(s.pos, 0);
                 if (done || wall) && self.heroes[i].form == 2 {
                     let at = self.room.keep(s.pos, 400);
-                    self.zone(ZoneKind::Sprout, s.by, at, 5_500, 0, 140, 34);
+                    self.zone(ZoneKind::Sprout, s.by, at, 5_500, 0, 140, 27);
                 }
                 done || wall
             }
@@ -1202,7 +1226,7 @@ impl Sim {
                     let near = self.heroes[j].pos.within(s.pos, width) && self.heroes[j].alive();
                     if near && self.heroes[i].form == 2 && !s.hit.contains(&mark) {
                         s.hit.push(mark);
-                        self.heal(Some(i), j, 30);
+                        self.heal(Some(i), j, 15);
                     }
                 }
                 done || !self.room.inside(s.pos, 0)
@@ -1217,7 +1241,7 @@ impl Sim {
         let r = if s.shot == Shot::Orb { 420 } else { 260 };
         for i in 0..SEATS {
             if self.heroes[i].alive() && self.heroes[i].pos.within(s.pos, r + HERO_RADIUS) {
-                self.hurt(i, s.damage, None);
+                self.hurt(i, s.damage, s.foe);
                 return true;
             }
         }
@@ -1230,6 +1254,10 @@ impl Sim {
         for mut z in zones {
             if z.by.is_none() && self.hush > 0 {
                 keep.push(z);
+                continue;
+            }
+            let gone = |s: &Sim, t| s.foe(t).is_none_or(|f| !matches!(f.act, Act::Warn { .. } | Act::Jump { .. }));
+            if z.bound && z.foe.is_some_and(|(t, _)| gone(self, t)) {
                 continue;
             }
             if z.delay > 0 {
@@ -1338,7 +1366,7 @@ impl Sim {
                 self.events.push(Event::Boom { at: z.pos, radius: z.radius, by: None, paint: Paint::Foe });
                 for i in 0..SEATS {
                     if near(&self.heroes[i], z) {
-                        self.hurt(i, z.damage, None);
+                        self.hurt(i, z.damage, z.foe);
                     }
                 }
             }
@@ -1347,7 +1375,7 @@ impl Sim {
                 for i in 0..SEATS {
                     let h = &self.heroes[i];
                     if h.alive() && off_line(h.pos, z.pos, z.to) < z.radius + HERO_RADIUS / 2 {
-                        self.hurt(i, z.damage, None);
+                        self.hurt(i, z.damage, z.foe);
                     }
                 }
             }
@@ -1358,7 +1386,7 @@ impl Sim {
                         if z.kind == ZoneKind::Acid {
                             self.heroes[i].slow = self.heroes[i].slow.max(12);
                         }
-                        self.hurt(i, z.damage, None);
+                        self.hurt(i, z.damage, z.foe);
                     }
                 }
             }
@@ -1370,7 +1398,7 @@ impl Sim {
                     let there = (away.len() - now).abs() < band;
                     if h.alive() && z.hit & (1 << i) == 0 && there && !in_gap(away, z.to) {
                         z.hit |= 1 << i;
-                        self.hurt(i, z.damage, None);
+                        self.hurt(i, z.damage, z.foe);
                     }
                 }
             }
