@@ -160,6 +160,24 @@ impl Room {
     }
 }
 
+impl Room {
+    /// The way hero `i` walks from `p` to `to`: back along the steps that lead to them.
+    pub fn way_from(&self, i: usize, p: V, to: V) -> Option<V> {
+        let mut q = to;
+        for _ in 0..200 {
+            if self.passes(p, q, 250) {
+                return Some(q - p);
+            }
+            let d = self.way(i, q);
+            if d == V::ZERO {
+                return None;
+            }
+            q += d;
+        }
+        None
+    }
+}
+
 fn around(n: usize) -> impl Iterator<Item = (usize, u16)> {
     let (x, y) = ((n % SIDE) as i32, (n / SIDE) as i32);
     const ALL: [(i32, i32, u16); 8] =

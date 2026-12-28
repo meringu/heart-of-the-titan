@@ -163,7 +163,7 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     let away = f.pos - pos;
     let d = away.len() - f.radius();
     if d > stats.range - 200 || !sim.room.sees(pos, f.pos) {
-        return path(sim, pos, f.pos);
+        return sim.room.way_from(i, pos, f.pos).unwrap_or_else(|| path(sim, pos, f.pos));
     }
     // Keep moving while the next attack isn't ready.
     if me.attack_cd > 4 && skill > 0 && stats.range > 3_000 {

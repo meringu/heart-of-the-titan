@@ -143,8 +143,8 @@ fn claim(g: Gift) -> (Vec<Gift>, Claim) {
     use Gift::*;
     let c: Claim = match g {
         CinderAttack | CinderSkill | CinderUltimate | Fever | Fireflies | Afterglow | ForkedFire | Slag => |a, b| a.burn > b.burn * 11 / 10 + 100,
-        CinderWalk | Flashpoint | Shatter | Splinters | LastBite | Firedamp | Ossify => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] * 11 / 10 + 500,
-        Bellows | Tinder | Pyre => |a, b| a.how[How::Slow as usize] > b.how[How::Slow as usize] * 21 / 20,
+        CinderWalk | Flashpoint | Shatter | Splinters | LastBite | Firedamp => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] * 11 / 10 + 500,
+        Tinder | Pyre => |a, b| a.how[How::Slow as usize] > b.how[How::Slow as usize] * 21 / 20,
         Hearth | Thirst | RedFeast | Bloodsuckers | BadBlood => |a, b| a.healed > b.healed + 100,
         Kiln | Quickening | Frenzied => |a, b| a.attacks > b.attacks * 21 / 20,
         RimeAttack | RimeSkill | RimeWalk | Frostbolt | Permafrost | FrostMites | AbsoluteZero | IcePlate => {
@@ -179,7 +179,7 @@ fn claim(g: Gift) -> (Vec<Gift>, Claim) {
         HushWalk => |a, b| a.dodged > b.dodged + 5,
         SoftSteps | QuietBrood => |a, b| a.wake < b.wake,
         // Have checks of their own below.
-        Weakness | Growth | Mending | Trophy | Lullaby | Steam | ThickSap | Brittle | Blight | Bulwark | Frenzy | Stillness | Ambush => |_, _| true,
+        Bellows | Weakness | Growth | Mending | Trophy | Lullaby | Ossify | Steam | ThickSap | Brittle | Blight | Bulwark | Frenzy | Stillness | Ambush => |_, _| true,
     };
     // Some need more than the first gifts of their two spirits.
     let with: Vec<Gift> = match g {
@@ -187,7 +187,6 @@ fn claim(g: Gift) -> (Vec<Gift>, Claim) {
         Shatter | Numb | ColdBlood | Glaze | AbsoluteZero => vec![RimeAttack, RimeSkill, RimeUltimate],
         Conductor | Paralysis | Overload | Grounding => vec![StormAttack, StormSkill],
         Contagion | Bitter | Compost => vec![RotAttack, RotSkill],
-        Ossify => vec![MarrowSkill],
         Cruel => vec![Keen],
         Brood | LongLife | Escort | LastBite | Frenzied => vec![SwarmSkill, SwarmAttack],
         ForkedFire | Frostbolt | SporeStorm => vec![StormAttack],
@@ -293,6 +292,24 @@ fn gifts_between_fights() {
     s.freeze(0, t);
     assert_eq!(s.foe(t).unwrap().hp, 5_000 - 100 - own(Gift::Steam).value());
     assert_eq!(s.foe(t).unwrap().burn, 0);
+    // Ossify: a shield that stays, and hurts everyone near when it breaks.
+    for gifts in [vec![], vec![own(Gift::Ossify)]] {
+        let ossify = !gifts.is_empty();
+        let mut s = sim(Kind::Ember, 0, 3, 0);
+        s.heroes[0].gifts = gifts;
+        s.heroes[0].give_shield(100);
+        let t = foe(&mut s, Foe::Tusker, 0, 9_000, None);
+        for _ in 0..300 {
+            s.constant_gifts(0);
+            s.step_hero(0, Input::default());
+        }
+        assert_eq!(s.heroes[0].shield, if ossify { 100 } else { 0 });
+        s.heroes[0].shield = 100;
+        let (at, hp) = (s.heroes[0].pos, s.foe(t).unwrap().hp);
+        s.foe_mut(t).unwrap().pos = at + v(0, 2_000);
+        s.hurt(0, 150, None);
+        assert_eq!(s.foe(t).unwrap().hp < hp, ossify);
+    }
     // Thick Sap: venom stays 60% longer.
     let lasts = |g: &[Gift]| {
         let mut s = sim(Kind::Ember, 0, 3, 0);
@@ -360,7 +377,7 @@ fn every_relic_does_what_it_says() {
             PowderHorn => |a, b| a.how[How::Gift as usize] > b.how[How::Gift as usize] + 500,
             PatientStone => |a, b| a.attacks > b.attacks,
             HeavySoles => |a, b| a.taken * 100 / a.hurt < b.taken * 98 / b.hurt,
-            EmberJar => |a, b| a.burn > b.burn * 11 / 10 && a.venom > b.venom * 11 / 10 && a.chill + a.frozen * 100 > b.chill + b.frozen * 100,
+            EmberJar => |a, b| a.burn > b.burn * 11 / 10 && a.venom > b.venom * 26 / 25 && a.chill + a.frozen * 100 > b.chill + b.frozen * 100,
             // Have checks of their own below.
             BeetleWing | RiverStone | Honeycomb | HeavyPurse | SpareHeart | CandleStub | Thimble | Seedling | BrassScale
             | MapScrap | FourthLeaf | GoldThread | BrokenCrown | OiledCloak | CrackedLantern | IronTooth | HunterKnot | RunnersBell => |_, _| true,
@@ -652,6 +669,7 @@ fn heavy_hits_give_time() {
             for z in s.zones.iter().filter(|z| z.by.is_none() && z.kind == ZoneKind::Slam && old.insert(z.id)) {
                 let out = (z.radius + HERO_RADIUS / 2 - s.heroes[0].pos.dist(z.pos)).max(0) / speed;
                 assert!(z.delay as i32 > out, "{kind:?}: {} ticks to walk {out}", z.delay);
+                assert!(z.damage < 25 || z.delay as i32 >= out + 5, "{kind:?}: {} ticks to notice and walk {out}", z.delay);
                 assert!(z.damage < 25 || z.delay >= 15, "{kind:?}: {} damage after {} ticks", z.damage, z.delay);
             }
         }

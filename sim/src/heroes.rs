@@ -42,14 +42,14 @@ const fn stats(a: [i32; 9]) -> Stats {
 impl Kind {
     pub fn stats(self, form: u8) -> Stats {
         let mut s = stats(match self {
-            Kind::Ember => [620, 205, 6_000, 51, 17, 4, 620, 90, 8_000],
-            Kind::Cairn => [830, 192, 2_100, 60, 19, 5, 0, 120, 5_600],
+            Kind::Ember => [660, 205, 6_000, 56, 17, 4, 620, 90, 8_000],
+            Kind::Cairn => [820, 192, 2_100, 59, 19, 5, 0, 120, 5_600],
             Kind::Fern => [590, 205, 5_400, 39, 15, 4, 560, 95, 8_500],
-            Kind::Gale => [470, 224, 2_000, 39, 12, 3, 0, 75, 5_000],
+            Kind::Gale => [460, 224, 2_000, 38, 12, 3, 0, 75, 5_000],
             Kind::Rill => [610, 212, 4_800, 42, 16, 4, 520, 100, 6_500],
-            Kind::Knell => [740, 196, 2_600, 42, 20, 5, 0, 130, 5_000],
+            Kind::Knell => [720, 196, 2_600, 40, 20, 5, 0, 130, 5_000],
             Kind::Wisp => [540, 218, 5_000, 31, 10, 3, 480, 110, 4_500],
-            Kind::Thorn => [450, 208, 5_200, 22, 12, 2, 700, 100, 4_000],
+            Kind::Thorn => [385, 208, 5_200, 19, 12, 2, 700, 100, 4_000],
         });
         match (self, form) {
             // Three short bolts in a fan.
@@ -57,19 +57,19 @@ impl Kind {
             (Kind::Ember, 2) => s.skill_every = 110,
             // One slow blow for everyone in front.
             (Kind::Cairn, 1) => (s.damage, s.attack_every, s.windup) = (100, 32, 9),
-            (Kind::Cairn, 2) => s.skill_every = 155,
+            (Kind::Cairn, 2) => s.skill_every = 190,
             (Kind::Fern, 1) => (s.damage, s.skill_every) = (43, 85),
             (Kind::Fern, 2) => s.skill_every = 140,
             // Throws feathers.
-            (Kind::Gale, 1) => (s.range, s.damage, s.attack_every, s.bolt_speed) = (4_600, 27, 12, 760),
+            (Kind::Gale, 1) => (s.range, s.damage, s.attack_every, s.bolt_speed) = (4_600, 25, 12, 760),
             (Kind::Gale, 2) => s.skill_every = 95,
             (Kind::Rill, 1) => s.damage = 48,
             (Kind::Rill, 2) => s.skill_every = 150,
             (Kind::Knell, 1) => (s.damage, s.attack_every) = (31, 13),
-            (Kind::Knell, 2) => s.skill_every = 185,
+            (Kind::Knell, 2) => s.skill_every = 205,
             (Kind::Wisp, 1) => (s.damage, s.range) = (66, 6_600),
-            (Kind::Wisp, 2) => s.skill_every = 80,
-            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 17),
+            (Kind::Wisp, 2) => s.skill_every = 70,
+            (Kind::Thorn, 1) => (s.range, s.damage) = (3_400, 16),
             (Kind::Thorn, 2) => s.skill_every = 135,
             _ => {}
         }
@@ -238,7 +238,7 @@ pub enum Talent {
 pub const TALENTS: usize = 12;
 
 pub const TALENT_INFO: [TalentInfo; TALENTS] = [
-    t("Thick Skin", "{}% more health", 3, 5, 20),
+    t("Thick Skin", "{}% more health", 2, 5, 20),
     t("Strong Arm", "{}% more damage", 2, 5, 25),
     t("Quick Feet", "Walk {}% faster", 2, 3, 30),
     t("Second Wind", "{} time(s) in a run, get up again with 30% health", 1, 1, 150),

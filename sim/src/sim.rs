@@ -680,7 +680,7 @@ impl Sim {
 
     // ---- heroes ----
 
-    fn step_hero(&mut self, i: usize, input: Input) {
+    pub(crate) fn step_hero(&mut self, i: usize, input: Input) {
         if self.heroes[i].down {
             return self.step_down(i);
         }
@@ -1068,7 +1068,7 @@ impl Sim {
             }
             Kind::Fern => {
                 let r = self.heroes[i].wide(4_200);
-                self.zone(ZoneKind::Bloom, me, pos, r, 0, 100, 24);
+                self.zone(ZoneKind::Bloom, me, pos, r, 0, 100, 22);
             }
             Kind::Gale => self.heroes[i].storm = 80,
             Kind::Rill => {
@@ -1201,7 +1201,7 @@ impl Sim {
                     let near = self.heroes[j].pos.within(s.pos, 1_100) && self.heroes[j].alive();
                     if j != i && near && self.heroes[i].form != 1 && !s.hit.contains(&mark) {
                         s.hit.push(mark);
-                        self.heal(Some(i), j, 85);
+                        self.heal(Some(i), j, 25);
                     }
                 }
                 let wall = !self.room.inside(s.pos, 0);
@@ -1311,7 +1311,7 @@ impl Sim {
             ZoneKind::Bloom if z.ticks % 10 == 0 => {
                 for j in 0..SEATS {
                     if self.heroes[j].alive() && self.heroes[j].pos.within(z.pos, z.radius) {
-                        self.heal(Some(i), j, 22);
+                        self.heal(Some(i), j, if j == i { 14 } else { 5 });
                     }
                 }
                 for t in self.foes_within(z.pos, z.radius) {

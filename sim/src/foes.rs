@@ -102,7 +102,7 @@ foes! {
     // The Gut. Acid, and whatever the Titan swallowed.
     Leech "Leech" "Bites, and heals itself with it" [2, 130, 155, 18, 380, 3] Bite, [1_200, 28, 11], Nothing, 0;
     Blister "Blister" "Bursts into acid when it dies" [2, 150, 110, 20, 480, 3] Bite, [1_300, 34, 13], Pool, 0;
-    Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 22, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
+    Slinger "Slinger" "Throws acid where you stand" [2, 145, 100, 19, 430, 4] Lob, [7_500, 64, 21], Nothing, 0;
     Stonebelly "Stonebelly" "Slow, heavy, and hard in front" [2, 420, 88, 44, 700, 7] Leap, [4_200, 92, 23], Nothing, 40;
     Brooder "Brooder" "Calls maggots" [2, 230, 75, 0, 560, 6] Call(Foe::Maggot), [7_000, 110, 18], Nothing, 0;
     Maggot "Maggot" "Hatched a moment ago, already hungry" [9, 40, 165, 11, 260, 1] Bite, [950, 24, 10], Nothing, 0;

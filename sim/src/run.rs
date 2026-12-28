@@ -177,6 +177,18 @@ pub const DEPTHS: [&str; 20] = [
 
 pub const STAGES: [&str; 5] = ["Asleep", "Stirring", "Restless", "Waking", "Awake"];
 
+/// What each stage adds to the ones before it.
+pub const STAGE_TEXTS: [&str; 5] = [
+    "The Titan does nothing yet",
+    "Creatures are 8% faster",
+    "One more creature comes in every wave, and stones fall from above",
+    "Creatures hit 20% harder, and elites come more often",
+    "Antibodies come for you in every fight",
+];
+
+/// What striking a nerve pays each hero.
+pub const NERVE_MARROW: i32 = 45;
+
 impl Sim {
     /// 0 asleep to 4 awake.
     pub fn wake_stage(&self) -> u8 {
@@ -426,13 +438,10 @@ impl Sim {
 
     fn next_wave(&mut self) {
         let Some(wave) = self.run.waves.pop() else { return };
-        let mut from: Vec<V> = self.heroes.iter().filter(|h| h.alive()).map(|h| h.pos).collect();
+        let from: Vec<V> = self.heroes.iter().filter(|h| h.alive()).map(|h| h.pos).collect();
         let mut rng = self.rng.clone();
         for (n, (kind, elite)) in wave.into_iter().enumerate() {
             let at = self.room.anywhere(&mut rng, &from, 4_600);
-            if n % 3 == 0 && from.len() > 6 {
-                from.pop();
-            }
             self.rng = rng;
             self.appear(kind, at, elite, 16 + 3 * n as u16);
             rng = self.rng.clone();
@@ -873,7 +882,7 @@ impl Sim {
                 self.rouse(60);
                 for j in 0..SEATS {
                     if !self.heroes[j].empty {
-                        self.earn(j, 45);
+                        self.earn(j, NERVE_MARROW);
                     }
                 }
             }

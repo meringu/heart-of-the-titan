@@ -349,6 +349,9 @@ impl Sim {
     pub(crate) fn freeze(&mut self, i: usize, t: u16) {
         let lasts = 30 * (100 + self.heroes[i].gift(Gift::StillAir)) / 100;
         let steam = self.heroes[i].gift(Gift::Steam);
+        if self.foe(t).is_some_and(|f| !f.kind.boss()) {
+            self.land(t);
+        }
         let Some(f) = self.foe_mut(t) else { return };
         if f.frozen > 0 {
             return;
@@ -396,6 +399,15 @@ impl Sim {
         let shield = self.heroes[i].gift(Gift::Exoskeleton);
         if shield > 0 {
             self.heroes[i].give_shield(shield);
+        }
+    }
+
+    /// Someone stopped in the middle of a jump comes down where there is ground.
+    pub(crate) fn land(&mut self, t: u16) {
+        let Some(f) = self.foe(t) else { return };
+        if matches!(f.act, Act::Jump { .. }) {
+            let p = self.room.keep(f.pos, f.radius());
+            self.foe_mut(t).unwrap().pos = p;
         }
     }
 

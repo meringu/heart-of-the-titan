@@ -16,14 +16,14 @@ impl Sim {
             // Later rooms of a world are harder than its first.
             hp = hp * (100 + 6 * self.run.step as i64) / 100;
         }
-        hp = hp * [100, 205, 320][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        hp = hp * [100, 195, 285][(self.party() - 1).clamp(0, 2) as usize] / 100;
         hp = hp * (100 + 12 * on(1) + 25 * on(18) + if kind.boss() { 25 * on(5) } else { 0 }) as i64 / 100;
         let mut damage = info.damage;
         if !kind.boss() {
-            damage = damage * [115, 144, 146, 182][world] / 100;
+            damage = damage * [120, 156, 149, 202][world] / 100;
         }
         damage = damage * (100 + 12 * on(2) + 25 * on(15)) / 100;
-        damage = damage * [100, 130, 170][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        damage = damage * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
         if elite.is_some() {
             hp = hp * (260 + 80 * on(10)) as i64 / 100;
             damage = damage * 125 / 100;
@@ -457,6 +457,7 @@ impl Sim {
             _ => 2,
         };
         if phase > f.boss.phase {
+            self.land(t);
             let f = self.foe_mut(t).unwrap();
             f.boss.phase = phase;
             f.boss.left = 0;
@@ -580,11 +581,8 @@ impl Sim {
         let toward = if at == pos { v(0, -1000) } else { (at - pos).with_len(1000) };
         match what {
             Move::Slams(_, radius) => {
-                for i in 0..SEATS {
-                    if self.seen(i) {
-                        let to = self.heroes[i].pos;
-                        self.zone_of(t, ZoneKind::Slam, to, radius, 19, 1, damage);
-                    }
+                for to in self.apart(radius) {
+                    self.zone_of(t, ZoneKind::Slam, to, radius, 19, 1, damage);
                 }
                 wait = 12;
             }
@@ -736,17 +734,26 @@ impl Sim {
             Move::Exhale => {
                 // Then the ground bursts where everyone was blown to.
                 self.gust(pos, 2_600, true, 14_000);
-                for i in 0..SEATS {
-                    if self.seen(i) {
-                        let to = self.heroes[i].pos;
-                        self.zone_of(t, ZoneKind::Slam, to, 1_800, 20, 1, damage);
-                    }
+                for to in self.apart(1_800) {
+                    self.zone_of(t, ZoneKind::Slam, to, 1_800, 20, 1, damage);
                 }
             }
         }
         if let Some(f) = self.foe_mut(t) {
             f.boss.wait = wait;
         }
+    }
+
+    /// Where heroes stand, without those closer than `least` to one before, so circles don't pile up around a group.
+    fn apart(&self, least: i32) -> Vec<V> {
+        let mut out: Vec<V> = vec![];
+        for i in (0..SEATS).filter(|i| self.seen(*i)) {
+            let at = self.heroes[i].pos;
+            if out.iter().all(|o| !o.within(at, least)) {
+                out.push(at);
+            }
+        }
+        out
     }
 
     fn somewhere(&mut self) -> V {
