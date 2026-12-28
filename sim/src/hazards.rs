@@ -1,11 +1,11 @@
 //! What the ground of each world does by itself. It hurts creatures as well as heroes, and shows itself first.
 
-use crate::{foes::turned, math::*};
+use crate::{foes::*, gifts::Relic, math::*, omens::*, rooms::push_out, run::*, sim::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum HazardKind {
-    /// The Shell: loose plates that fall away under whoever steps on them, and come back.
+    /// The Shell: loose plates that crack under heroes, fall with whoever stands on them, and come back.
     Plates,
     /// The Lungs: wind that blows one way and then the other.
     Wind,
@@ -20,10 +20,10 @@ pub const HAZARDS: [HazardKind; 4] = [HazardKind::Plates, HazardKind::Wind, Haza
 impl HazardKind {
     pub fn info(self) -> (&'static str, &'static str) {
         [
-            ("Loose plates", "Plates crack when someone steps on them, fall a second later and come back after 4 seconds. Falling hurts"),
+            ("Loose plates", "Plates crack when a hero steps on them, fall a second later and come back after 4 seconds. Falling hurts"),
             ("The breath", "Wind pushes everyone and every shot one way, then the other. Arrows on the ground show it first"),
             ("Tides", "Pools of acid grow and shrink. The outer line shows how far they come"),
-            ("The strong beat", "A ring runs out from the middle. Walk through one of its two gaps"),
+            ("The strong beat", "A ring runs out from the middle every 13 seconds. Walk through one of its two gaps"),
         ][self as usize]
     }
 }
@@ -113,5 +113,193 @@ impl Hazard {
     /// Where the gaps of beat number `n` lie.
     pub fn gap(&self, n: u32) -> V {
         turned(self.dir, (n * 65 % 360) as i32)
+    }
+}
+
+/// Percent of a creature's full health that a fall, half a second of acid and a ring take from it.
+pub const FALL_SCALD: i32 = 22;
+pub const TIDE_SCALD: i32 = 4;
+pub const BEAT_SCALD: i32 = 12;
+
+impl Sim {
+    /// About half the fights from the second room on have the hazard of their world.
+    pub(crate) fn lay_hazard(&mut self) {
+        self.hazard = None;
+        let always = self.run.omen == Some(Omen::UneasyGround);
+        let chance = self.rng.below(2) == 0;
+        if !matches!(self.run.kind, RoomKind::Fight | RoomKind::Elite) || !(always || chance && self.run.rooms > 1) {
+            return;
+        }
+        let kind = HAZARDS[self.run.world.min(3) as usize];
+        let dir = turned(v(0, 1000), self.rng.below(360) as i32);
+        let mut spots: Vec<Spot> = vec![];
+        let (count, low, high, apart) = match kind {
+            HazardKind::Plates => (7, 1_300, 1_700, 500),
+            HazardKind::Tides => (4, 2_300, 3_000, 900),
+            _ => (0, 0, 0, 0),
+        };
+        // Never at a door, where heroes come in, or where something stands.
+        let free: Vec<V> = self.room.doors.iter().chain(&self.room.spots).copied().chain([self.room.start]).collect();
+        let mut rng = self.rng.clone();
+        for _ in 0..count * 6 {
+            if spots.len() >= count {
+                break;
+            }
+            let radius = rng.range(low, high);
+            let at = self.room.anywhere(&mut rng, &free, radius + 1_200);
+            let clear = free.iter().all(|p| !p.within(at, radius + 1_200))
+                && spots.iter().all(|s| !s.at.within(at, radius + s.radius + apart));
+            if clear {
+                spots.push(Spot { at, radius, plate: Plate::Whole, ahead: rng.below(TIDE) as u16 });
+            }
+        }
+        self.rng = rng;
+        if count > 0 && spots.is_empty() {
+            return;
+        }
+        self.hazard = Some(Hazard { kind, spots, dir, clock: 0 });
+    }
+
+    /// The ground hurts hero `i`.
+    pub(crate) fn hazard_hurts(&mut self, i: usize, amount: i32) {
+        let more = if self.run.omen == Some(Omen::UneasyGround) { 125 } else { 100 };
+        self.hurt(i, amount * more / 100, None);
+    }
+
+    /// The ground takes a share of a creature's full health. The nearest hero gets what a kill gives.
+    pub(crate) fn scald(&mut self, t: u16, percent: i32) {
+        let more = if self.run.omen == Some(Omen::UneasyGround) { 3 } else { 1 };
+        let Some(f) = self.foe_mut(t).filter(|f| f.here() && !f.kind.boss()) else { return };
+        let share = if f.elite.is_some() { percent / 2 } else { percent };
+        let amount = (f.max * share * more / 100).max(1);
+        let soaked = amount.min(f.shield);
+        f.shield -= soaked;
+        f.hp -= amount - soaked;
+        let (at, dead) = (f.pos, f.hp <= 0);
+        self.events.push(Event::FoeHurt { at, foe: t, amount });
+        let near = (0..SEATS).filter(|i| self.heroes[*i].alive()).min_by_key(|i| self.heroes[*i].pos.dist(at));
+        if dead && let Some(i) = near.or_else(|| (0..SEATS).find(|i| !self.heroes[*i].empty)) {
+            self.foe_down(i, t, How::Gift);
+        }
+    }
+
+    pub(crate) fn step_hazard(&mut self) {
+        if !self.fighting() || self.hush > 0 {
+            return;
+        }
+        let Some(mut h) = self.hazard.take() else { return };
+        h.clock += 1;
+        match h.kind {
+            HazardKind::Plates => {
+                for s in &mut h.spots {
+                    self.step_plate(s);
+                }
+            }
+            HazardKind::Wind => {
+                if let Wind::Blows(dir, left) = h.wind() {
+                    if left == WIND[2] {
+                        self.events.push(Event::WindBlows { dir });
+                    }
+                    let by = dir.with_len(WIND_PUSH);
+                    for i in 0..SEATS {
+                        if self.heroes[i].alive() && self.heroes[i].dash.is_none() {
+                            self.push_hero(i, by);
+                        }
+                    }
+                    for t in self.foes.iter().filter(|f| f.here()).map(|f| f.id).collect::<Vec<_>>() {
+                        self.shove(t, by);
+                    }
+                    for s in &mut self.shots {
+                        s.pos += by;
+                    }
+                }
+            }
+            HazardKind::Tides => {
+                if h.clock.is_multiple_of(10) {
+                    for s in &h.spots {
+                        let reach = h.reach(s);
+                        for i in 0..SEATS {
+                            let o = &self.heroes[i];
+                            if o.alive() && o.dash.is_none() && !o.has(Relic::OiledCloak) && o.pos.within(s.at, reach) {
+                                self.hazard_hurts(i, 13);
+                            }
+                        }
+                        for f in self.foes_within(s.at, reach) {
+                            self.scald(f, TIDE_SCALD);
+                        }
+                    }
+                }
+            }
+            HazardKind::Beat => {
+                if h.clock % BEAT == BEAT / 3 {
+                    let at = self.room.open_near(V::ZERO);
+                    let reach = 15_000;
+                    self.zone(ZoneKind::Ring, None, at, reach, BEAT_WARN, (reach / RING_SPEED) as u16, 34);
+                    self.zones.last_mut().unwrap().to = h.gap(h.clock / BEAT);
+                    self.events.push(Event::Beat { at });
+                }
+            }
+        }
+        self.hazard = Some(h);
+    }
+
+    fn step_plate(&mut self, s: &mut Spot) {
+        match s.plate {
+            Plate::Whole => {
+                if self.heroes.iter().any(|h| h.alive() && h.dash.is_none() && h.pos.within(s.at, s.radius)) {
+                    s.plate = Plate::Cracked(PLATE_CRACKS);
+                    self.events.push(Event::Crack { at: s.at, radius: s.radius });
+                }
+            }
+            Plate::Cracked(left) if left > 1 => s.plate = Plate::Cracked(left - 1),
+            Plate::Cracked(_) => {
+                s.plate = Plate::Gone(PLATE_GONE);
+                self.events.push(Event::PlateFalls { at: s.at, radius: s.radius });
+                for i in 0..SEATS {
+                    let h = &self.heroes[i];
+                    if h.alive() && h.dash.is_none() && h.pos.within(s.at, s.radius) {
+                        self.hazard_hurts(i, 30);
+                    }
+                }
+                let on = |f: &&Creature| f.here() && f.kind != Foe::Kite && f.pos.within(s.at, s.radius);
+                let on = self.foes.iter().filter(on).filter(|f| !matches!(f.act, Act::Jump { .. }));
+                for t in on.map(|f| f.id).collect::<Vec<_>>() {
+                    self.scald(t, FALL_SCALD);
+                    self.stun(t, 20);
+                }
+            }
+            Plate::Gone(left) => s.plate = if left > 1 { Plate::Gone(left - 1) } else { Plate::Whole },
+        }
+        if let Plate::Gone(_) = s.plate {
+            // Whoever climbs out does so at the edge. A dash or a jump goes over the hole.
+            for i in 0..SEATS {
+                let h = &self.heroes[i];
+                if h.dash.is_none() && !h.empty && h.pos.within(s.at, s.radius) {
+                    let p = self.room.keep(push_out(h.pos, s.at, s.radius + 150), HERO_RADIUS);
+                    self.heroes[i].pos = p;
+                }
+            }
+            for n in 0..self.foes.len() {
+                let f = &self.foes[n];
+                let over = matches!(f.act, Act::Jump { .. } | Act::Rush { .. }) || f.kind == Foe::Kite || f.kind.info().speed == 0;
+                if f.here() && !over && f.pos.within(s.at, s.radius) {
+                    let p = self.room.keep(push_out(f.pos, s.at, s.radius), f.radius());
+                    self.foes[n].pos = p;
+                }
+            }
+        }
+    }
+
+    /// A ring of the beat runs over creatures that aren't in a gap.
+    pub(crate) fn ring_scalds(&mut self, z: &Zone) {
+        let now = ring_at(z);
+        // Each creature once: in the tick in which the ring gets to it.
+        let there = |f: &&Creature| {
+            let away = f.pos - z.pos;
+            f.here() && (now - RING_SPEED..now).contains(&away.len()) && !in_gap(away, z.to)
+        };
+        for t in self.foes.iter().filter(there).map(|f| f.id).collect::<Vec<_>>() {
+            self.scald(t, BEAT_SCALD);
+        }
     }
 }

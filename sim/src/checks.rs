@@ -1,6 +1,6 @@
 //! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
 
-use crate::{events::*, feats::*, foes::*, gifts::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, feats::*, foes::*, gifts::*, hazards::*, heroes::*, math::*, run::*, sim::*};
 use std::collections::BTreeSet;
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
@@ -1580,4 +1580,104 @@ fn new_creatures_do_what_they_say() {
     // A nest hatches creatures.
     let (s, _, _) = meet(Foe::Nest, 200, 9_000, |_, _| {});
     assert!(s.foes.len() >= 3);
+}
+
+/// A hall with one hazard and one hero, who can't die.
+fn on_ground(kind: HazardKind, at: V, ticks: u32, foes: &[(Foe, V)], each: impl Fn(&mut Sim)) -> (Sim, Vec<Event>) {
+    let mut s = sim(Kind::Cairn, 0, 9, 0);
+    s.room = crate::rooms::hall(&[]);
+    s.heroes[0].pos = at;
+    let spot = |at| Spot { at, radius: 2_000, plate: Plate::Whole, ahead: 0 };
+    let spots = if matches!(kind, HazardKind::Plates | HazardKind::Tides) { vec![spot(v(0, 0))] } else { vec![] };
+    s.hazard = Some(Hazard { kind, spots, dir: v(1000, 0), clock: 0 });
+    for (kind, p) in foes {
+        let t = foe(&mut s, *kind, p.x - at.x, p.y - at.y, None);
+        s.foe_mut(t).unwrap().stun = 5_000;
+    }
+    let mut all = vec![];
+    for _ in 0..ticks {
+        s.heroes[0].hp = 800;
+        s.heroes[0].attack_cd = 9;
+        s.run.age = 20;
+        each(&mut s);
+        s.step(&Frame::default());
+        all.extend_from_slice(&s.events);
+    }
+    (s, all)
+}
+
+#[test]
+fn hazards_do_what_they_say() {
+    let far = v(0, 9_000);
+    // A plate cracks, falls after a second with whoever is on it, and is back after four.
+    let (s, e) = on_ground(HazardKind::Plates, v(300, 0), 19, &[(Foe::Mite, v(-500, 0))], |_| {});
+    assert!(e.iter().any(|e| matches!(e, Event::Crack { .. })) && s.heroes[0].damage_taken == 0 && s.heroes[0].pos.len() < 1_000);
+    let (s, e) = on_ground(HazardKind::Plates, v(300, 0), 24, &[(Foe::Mite, v(-500, 0))], |_| {});
+    assert!(e.iter().any(|e| matches!(e, Event::PlateFalls { .. })) && s.heroes[0].damage_taken == 30);
+    assert!(s.heroes[0].pos.len() >= 1_990 && s.foes[0].pos.len() >= 1_990 && s.foes[0].hp < s.foes[0].max);
+    let (s, _) = on_ground(HazardKind::Plates, v(300, 0), 105, &[(Foe::Mite, far)], |_| {});
+    assert_eq!(s.hazard.unwrap().spots[0].plate, Plate::Whole);
+    // Creatures alone don't crack them.
+    let (_, e) = on_ground(HazardKind::Plates, far, 60, &[(Foe::Mite, v(0, 0))], |_| {});
+    assert!(!e.iter().any(|e| matches!(e, Event::Crack { .. })));
+    // Wind blows one way, then the other, and carries shots along.
+    let round = WIND.iter().sum::<u32>();
+    let (s, _) = on_ground(HazardKind::Wind, V::ZERO, WIND[0] + WIND[1] - 1, &[(Foe::Mite, v(0, 3_000))], |_| {});
+    assert!(s.heroes[0].pos.x == 0 && matches!(s.hazard.as_ref().unwrap().wind(), Wind::Soon(..)));
+    let (s, _) = on_ground(HazardKind::Wind, V::ZERO, round, &[(Foe::Mite, v(0, 3_000))], |_| {});
+    assert!(s.heroes[0].pos.x > 4_000 && s.foes[0].pos.x > 4_000 && s.heroes[0].damage_taken == 0);
+    let (s, _) = on_ground(HazardKind::Wind, V::ZERO, 2 * round, &[(Foe::Mite, v(0, 3_000))], |_| {});
+    assert!(s.heroes[0].pos.x.abs() < 1_000);
+    let drift = |ground: bool| {
+        let mut s = sim(Kind::Cairn, 0, 9, 0);
+        s.room = crate::rooms::hall(&[]);
+        foe(&mut s, Foe::Mite, 0, 9_000, None);
+        s.hazard = ground.then(|| Hazard { kind: HazardKind::Wind, spots: vec![], dir: v(1000, 0), clock: WIND[0] + WIND[1] });
+        s.spit(None, v(0, 2_000), v(0, 1), 100, 1, Shot::Spit);
+        s.step(&Frame::default());
+        s.shots[0].pos.x
+    };
+    assert_eq!((drift(false), drift(true)), (0, WIND_PUSH));
+    // Tides hurt whoever is inside the line, and nobody outside.
+    let (s, _) = on_ground(HazardKind::Tides, v(1_700, 0), 60, &[(Foe::Mite, v(-300, 0))], |_| {});
+    assert!(s.heroes[0].damage_taken == 0 && s.foes[0].hp < s.foes[0].max);
+    let (s, _) = on_ground(HazardKind::Tides, v(1_700, 0), 140, &[(Foe::Mite, far)], |_| {});
+    assert!(s.heroes[0].damage_taken >= 26);
+    let (s, _) = on_ground(HazardKind::Tides, v(2_300, 0), 240, &[(Foe::Mite, far)], |_| {});
+    assert_eq!(s.heroes[0].damage_taken, 0);
+    // The ring hits once, but not in a gap.
+    let gap = |s: &Sim| s.hazard.as_ref().unwrap().gap(0);
+    for in_it in [false, true] {
+        let (s, e) = on_ground(HazardKind::Beat, v(5_000, 0), 200, &[(Foe::Mite, v(0, 5_000)), (Foe::Mite, v(5_000, 0))], |s| {
+            let g = gap(s).with_len(5_000);
+            s.heroes[0].pos = if in_it { g } else { g.left() };
+            s.foes[0].pos = g.left();
+            s.foes[1].pos = -g;
+        });
+        assert_eq!(s.heroes[0].damage_taken, if in_it { 0 } else { 34 });
+        assert!(e.iter().any(|e| matches!(e, Event::Beat { .. })) && s.foes[0].hp < s.foes[0].max && s.foes[1].hp == s.foes[1].max);
+    }
+}
+
+#[test]
+fn hazards_leave_doors_and_the_start_alone() {
+    let mut with = 0;
+    let mut all = 0;
+    for seed in 0..150 {
+        for world in 0..4 {
+            let mut s = sim(Kind::Cairn, 0, seed, 0);
+            (s.run.world, s.run.step, s.run.kind) = (world, 1, RoomKind::Fight);
+            s.enter_room();
+            all += 1;
+            let Some(h) = &s.hazard else { continue };
+            with += 1;
+            assert_eq!(h.kind, HAZARDS[world as usize]);
+            for spot in &h.spots {
+                for p in s.room.doors.iter().chain(&s.room.spots).chain([&s.room.start]) {
+                    assert!(!p.within(spot.at, spot.radius + 1_000));
+                }
+            }
+        }
+    }
+    assert!((all * 4 / 10..all * 6 / 10).contains(&with), "{with} of {all}");
 }

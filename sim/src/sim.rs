@@ -772,6 +772,7 @@ impl Sim {
         self.step_foes();
         self.step_helpers();
         self.step_shots();
+        self.step_hazard();
         self.step_zones();
         self.step_echoes();
         self.foes.retain(|f| f.hp > 0);
@@ -1719,6 +1720,11 @@ impl Sim {
                 }
             }
             ZoneKind::Ring => {
+                // One without a creature is the heart's own beat.
+                let beat = z.foe.is_none();
+                if beat {
+                    self.ring_scalds(z);
+                }
                 let (now, band) = (ring_at(z), 520);
                 for i in 0..SEATS {
                     let h = &self.heroes[i];
@@ -1726,7 +1732,11 @@ impl Sim {
                     let there = (away.len() - now).abs() < band;
                     if h.alive() && z.hit & (1 << i) == 0 && there && !in_gap(away, z.to) {
                         z.hit |= 1 << i;
-                        self.hurt(i, z.damage, z.foe);
+                        if beat {
+                            self.hazard_hurts(i, z.damage);
+                        } else {
+                            self.hurt(i, z.damage, z.foe);
+                        }
                     }
                 }
             }

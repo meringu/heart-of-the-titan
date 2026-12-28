@@ -313,7 +313,7 @@ impl Sim {
 
     // ---- rooms ----
 
-    fn enter_room(&mut self) {
+    pub(crate) fn enter_room(&mut self) {
         self.drawn(1, |s| s.new_room());
     }
 
@@ -324,6 +324,7 @@ impl Sim {
         self.echoes.clear();
         self.helpers.retain(|h| matches!(h.kind, HelperKind::Queen | HelperKind::Grub));
         self.hush = 0;
+        self.hazard = None;
         let mut rng = self.rng.clone();
         self.room = match self.run.kind {
             RoomKind::Boss => {
@@ -387,6 +388,7 @@ impl Sim {
                 if self.rng.below(3) == 0 {
                     self.add_station(Place::Nerve, 0);
                 }
+                self.lay_hazard();
             }
             RoomKind::Boss => {
                 let kind = self.boss_kind();
@@ -605,6 +607,7 @@ impl Sim {
     fn room_clear(&mut self) {
         self.events.push(Event::RoomClear);
         self.foes.clear();
+        self.hazard = None;
         self.shots.retain(|s| s.by.is_some());
         self.zones.retain(|z| z.by.is_some());
         if !self.run.hurt_in_room {

@@ -492,7 +492,7 @@ impl Sim {
         }
     }
 
-    fn foe_down(&mut self, i: usize, t: u16, how: How) {
+    pub(crate) fn foe_down(&mut self, i: usize, t: u16, how: How) {
         let Some(n) = self.foes.iter().position(|f| f.id == t) else { return };
         // Stays in the list until the end of the tick, with no health, so nobody counts wrong.
         let f = self.foes[n].clone();

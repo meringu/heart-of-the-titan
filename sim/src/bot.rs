@@ -1,6 +1,6 @@
 //! Bots are part of the rules: every phone works out the same moves for them, so nothing about them is sent.
 
-use crate::{events::*, foes::*, gifts::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, foes::*, gifts::*, hazards::*, heroes::*, math::*, run::*, sim::*};
 
 #[derive(Clone, Debug, Default, Hash)]
 pub struct Memory {
@@ -87,6 +87,18 @@ fn danger(sim: &Sim, i: usize, p: V, skill: usize, going: bool) -> i32 {
             }
             _ => 0,
         };
+    }
+    if let Some(h) = &sim.hazard {
+        for s in &h.spots {
+            let d = p.dist(s.at) - s.radius;
+            bad += match (h.kind, s.plate) {
+                (HazardKind::Plates, Plate::Whole) => (d < 250) as i32 * 7,
+                (HazardKind::Plates, Plate::Cracked(_)) => (d < 350) as i32 * 100,
+                (HazardKind::Plates, Plate::Gone(_)) => (d < 100) as i32 * 20,
+                // Where the acid will be in a moment.
+                _ => (p.dist(s.at) < h.reach_at(s, h.clock + [4, 10, 18][skill]) + 450) as i32 * 60,
+            };
+        }
     }
     for s in sim.shots.iter().filter(|s| s.by.is_none()) {
         let to = s.vel * [3, if going { 7 } else { 5 }, if going { 8 } else { 5 }][skill];
