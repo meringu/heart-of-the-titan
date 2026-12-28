@@ -1701,7 +1701,7 @@ impl Game {
                 }
                 ZoneKind::Water => {
                     self.sparks.lying(p, r * 1.08, Vec3::NEG_Z, Shape::Puddle(odd), cover(rgb(0x3f8fe0), 0.55 * end));
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(rgb(0xbfe0ff), 0.6 * end));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(rgb(0xbfe0ff), 0.25 * end));
                 }
                 ZoneKind::Needles => {
                     for n in 0..9 {

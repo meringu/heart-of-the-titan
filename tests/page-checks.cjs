@@ -1,5 +1,6 @@
 // What the page does when it is used.
 const { assert, catalog, server, b, page, tab, progress, PHONE, PLAYED, FIGHT, CLEAR, PAST } = require("./page-kit.cjs");
+const fs = require("fs"), path = require("path");
 
 const spiritOffer = () => mock.set({ phase: "clear", offer: { ...structuredClone(mock.first), kind: "spirit", spirit: "Cinder", leave: true } });
 const picks = (p) => p.evaluate(() => mock.orders.filter((o) => o.t === "input" && o.pick).map((o) => o.pick));
@@ -639,7 +640,8 @@ async function more() {
   assert.equal(await r.locator(".trials li").count(), 3);
   await go(1);
   const setup = await r.evaluate(() => mock.setup);
-  assert.deepEqual([setup.seed, setup.omen, setup.depth, setup.picks[0].kind, setup.picks[0].talents.some(Boolean), setup.picks[1]], [52011, "ThinShells", 0, "Ember", false, null]);
+  const seed = Number(/t\("tinder",.*?, (\d{5}), /.exec(fs.readFileSync(path.join(__dirname, "../web/trials.js"), "utf8"))[1]);
+  assert.deepEqual([setup.seed, setup.omen, setup.depth, setup.picks[0].kind, setup.picks[0].talents.some(Boolean), setup.picks[1]], [seed, "ThinShells", 0, "Ember", false, null]);
   // 50 echoes for each run, and 20 for the first time it is won.
   for (const echoes of [70, 120]) {
     await r.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ...o.tally, ending: 1, echoes: 50, feats: [] } }), FIGHT);
