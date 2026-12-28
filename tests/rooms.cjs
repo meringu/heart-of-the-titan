@@ -16,9 +16,9 @@ const launch = () => chromium.launch({ args: ["--use-angle=swiftshader", "--enab
 const hud = (p) => p.evaluate(() => window.titan);
 const until = (p, what, f, ms = 40_000) => p.waitForFunction(f, null, { timeout: ms }).catch(() => assert.fail("never happened: " + what));
 
-/** Takes the first card until there is nothing more to choose. */
+/** Takes the first card until nobody has anything left to choose. The guest gets cards after the host's omen. */
 async function choose(p) {
-  while (await p.evaluate(() => !!window.titan.offer)) {
+  while (await p.evaluate(() => !!window.titan.offer || window.titan.phase === "begin")) {
     // Cards don't listen right after they come up.
     await p.waitForTimeout(900);
     const card = p.locator("#offer .card:enabled").first();
