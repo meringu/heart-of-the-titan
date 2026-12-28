@@ -2028,7 +2028,7 @@ fn every_omen_does_what_it_says() {
             Omen::ShallowSleep => {
                 s.noise(100);
                 n.noise(100);
-                near(s.run.wake, n.run.wake, 160);
+                near(s.run.wake, n.run.wake, 145);
                 s.run.phase = Phase::Fight;
                 for wake in [390, 0, 390, 610] {
                     s.run.wake = wake;
@@ -2041,10 +2041,10 @@ fn every_omen_does_what_it_says() {
                 let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;
                 let sum = |o| (0..40).map(|seed| size(&under(o, seed, 1))).sum::<i32>();
                 let (a, b) = (sum(Some(o)), sum(None));
-                assert!(a * 100 / b > 117 && a * 100 / b < 134, "{a} {b}");
+                assert!(a * 100 / b > 112 && a * 100 / b < 128, "{a} {b}");
                 let t = foe(&mut s, Foe::Mite, 1_000, 0, None);
                 s.hit(0, t, 10_000, How::Skill);
-                assert_eq!(s.heroes[0].marrow, 2);
+                assert_eq!(s.heroes[0].marrow, 3);
             }
             Omen::Giants => {
                 let size = |s: &Sim| s.run.waves.iter().map(|w| w.len()).sum::<usize>() as i32;

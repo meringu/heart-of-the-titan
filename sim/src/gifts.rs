@@ -119,7 +119,7 @@ table!(Gift, GIFTS, GiftInfo, [
     Glaze = g(Rime, Always, "Glaze", "Freezing a creature gives you {} shield", 25),
     AbsoluteZero = g(Rime, Legend, "Absolute Zero", "A creature that freezes gives every creature near it {} chill", 60),
 
-    StormAttack = g(Storm, Attack, "Live Wire", "Attacks jump to 2 more creatures for {}% of their damage", 45),
+    StormAttack = g(Storm, Attack, "Live Wire", "Attacks jump to 2 more creatures for {}% of their damage", 56),
     StormSkill = g(Storm, Skill, "Lightning Strike", "Lightning hits whoever your skill hits, for {} damage", 76),
     StormUltimate = g(Storm, Ultimate, "Thunderstorm", "For 5 seconds, lightning hits a creature near you 4 times a second for {} damage", 34),
     StormWalk = g(Storm, Walk, "Static Step", "Every 6 steps you send out lightning at 3 creatures for {} damage", 48),
@@ -174,8 +174,8 @@ table!(Gift, GIFTS, GiftInfo, [
     Frenzied = g(Swarm, Always, "Pack", "You attack {}% faster for each grub, up to 6 grubs", 4),
     Queen = g(Swarm, Legend, "Queen", "A queen stays with you. She bites for {} and never dies", 60),
 
-    HushAttack = g(Hush, Attack, "Second Hand", "Attacks land again after a moment for {}% of their damage", 62),
-    HushSkill = g(Hush, Skill, "Second Voice", "Your skill lands again after a moment for {}% of its damage", 110),
+    HushAttack = g(Hush, Attack, "Second Hand", "Attacks land again after a moment for {}% of their damage", 78),
+    HushSkill = g(Hush, Skill, "Second Voice", "Your skill lands again after a moment for {}% of its damage", 122),
     HushUltimate = g(Hush, Ultimate, "Great Silence", "Your ultimate stops every creature and shot for 3 seconds and does {} damage", 130),
     HushWalk = g(Hush, Walk, "Light Step", "{}% chance to take no damage while you walk", 25),
     SoftSteps = g(Hush, Always, "Soft Steps", "The Titan wakes {}% more slowly", 14),

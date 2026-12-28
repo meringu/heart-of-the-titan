@@ -539,7 +539,7 @@ impl Sim {
         self.heroes[i].kills += 1;
         self.run.kills += 1;
         if self.omen(Omen::Crowds) {
-            self.heroes[i].marrow += 2;
+            self.heroes[i].marrow += 3;
         }
         self.heroes[i].fill(15);
         if self.heroes[i].kind == Kind::Gale && how == How::Skill {

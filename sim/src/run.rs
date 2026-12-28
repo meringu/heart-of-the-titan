@@ -382,7 +382,7 @@ impl Sim {
         };
         let less = self.heroes.iter().filter(|h| !h.empty).map(softer).max().unwrap_or(0);
         let more = if self.setup.depth >= 3 { 115 } else { 100 };
-        let more = if self.omen(Omen::ShallowSleep) { more * 8 / 5 } else { more };
+        let more = if self.omen(Omen::ShallowSleep) { more * 29 / 20 } else { more };
         self.run.wake_rest += by * (100 - less.min(70)) * more / 100;
         self.run.wake = (self.run.wake + self.run.wake_rest / 100).min(self.wake_most());
         self.run.wake_rest %= 100;
@@ -583,7 +583,7 @@ impl Sim {
         let party = [100, 175, 250][(self.party() - 1).clamp(0, 2) as usize];
         let budget = (12 + 3 * world + 2 * step) * party / 100;
         let crowds = self.omen(Omen::Crowds);
-        let budget = if crowds { budget * 5 / 4 } else { budget };
+        let budget = if crowds { budget * 6 / 5 } else { budget };
         let count = if world == 0 && step < 2 { 2 } else { 3 };
         let depth = self.setup.depth;
         // Each room is about two or three kinds, which makes rooms different from each other.
