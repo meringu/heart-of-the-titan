@@ -49,7 +49,8 @@ async function choose(p) {
   await guest.goto(link);
   await until(guest, "a seat in the room", () => document.getElementById("seats").textContent.includes("You") && document.getElementById("net-status").textContent.includes("2 phones"));
   console.log("joined after", Date.now() - t, "ms with loading");
-  await guest.click("#room-heroes input[value=Gale]");
+  await until(guest, "the end of loading", () => document.getElementById("loading").hidden);
+  await guest.click("#room-heroes label:has(input[value=Gale])");
   await until(host, "the guest's hero", () => document.getElementById("seats").textContent.includes("Gale"));
   await host.click("#start");
   for (const p of pages) await until(p, "a run", () => window.titan.playing && window.titan.tick > 40);
