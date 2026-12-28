@@ -52,6 +52,12 @@ pub struct Props {
     walls: [Clay; 4],
     bush: [Clay; 2],
     doll: [Clay; 2],
+    /// Her body with its arms, and a foot.
+    climber: [Clay; 2],
+    rope: [Clay; 2],
+    omen: [Clay; 2],
+    /// The place where a spirit waits, then each of them.
+    spirits: Vec<Clay>,
 }
 
 impl Default for Props {
@@ -74,6 +80,10 @@ impl Default for Props {
             walls: [1, 2, 3, 4].map(wall_stone),
             bush: bush(),
             doll: doll(),
+            climber: walker(),
+            rope: rope_end(),
+            omen: omen(),
+            spirits: waiting(),
         }
     }
 }
@@ -558,19 +568,79 @@ fn toll_hand() -> Clay {
 
 /// The climber whose lamp broke. Her hips are at the origin.
 fn climber(sits: bool) -> Clay {
-    let (coat, scarf, skin, hair, dark) = (rgb(0xf0b040), rgb(0x2f8f98), rgb(0xe8b088), rgb(0x7a3a2c), rgb(0x4a4460));
+    let dark = rgb(0x4a4460);
     let leg = if sits {
         tube(&[(vec3(0.12, 0.04, 0.0), 0.11), (vec3(0.13, 0.05, 0.34), 0.10), (vec3(0.13, -0.32, 0.38), 0.075)], 6, dark).and(ball(vec3(0.09, 0.07, 0.14), 0, rgb(0x5a3a34)).at(0.13, -0.38, 0.43))
     } else {
         tube(&[(vec3(0.12, 0.04, 0.0), 0.11), (vec3(0.13, -0.36, 0.0), 0.08)], 6, dark).and(ball(vec3(0.09, 0.07, 0.14), 0, rgb(0x5a3a34)).at(0.13, -0.38, 0.04))
     };
+    climber_body().and(leg.both())
+}
+
+fn climber_body() -> Clay {
+    let (coat, scarf, skin, hair) = (rgb(0xf0b040), rgb(0x2f8f98), rgb(0xe8b088), rgb(0x7a3a2c));
     lathe(&[(-0.06, 0.24), (0.06, 0.25), (0.34, 0.20), (0.50, 0.13)], 8, coat)
-        .and(leg.both())
         .and(lathe(&[(0.44, 0.17), (0.50, 0.19), (0.57, 0.15)], 8, scarf))
         .and(ball(vec3(0.19, 0.19, 0.18), 1, skin).at(0.0, 0.70, 0.03))
         .and(eyes(0.075, 0.70, 0.185, 0.035))
         .and(ball(vec3(0.215, 0.19, 0.19), 1, hair).at(0.0, 0.77, -0.045))
         .and(tube(&[(vec3(0.0, 0.76, -0.20), 0.08), (vec3(0.08, 0.50, -0.27), 0.075), (vec3(0.12, 0.26, -0.27), 0.03)], 6, hair))
+}
+
+/// The climber on her way: her feet are apart, because they walk.
+fn walker() -> [Clay; 2] {
+    let coat = rgb(0xf0b040);
+    let arm = tube(&[(vec3(0.15, 0.42, 0.0), 0.075), (vec3(0.27, 0.24, 0.05), 0.06), (vec3(0.24, 0.10, 0.14), 0.05)], 5, coat).both();
+    let body = climber_body().and(arm).and(pack(rgb(0xc8584a)).put(even(0.62)).turn(ry(PI)).at(0.0, 0.28, -0.30));
+    [body.at(0.0, 0.44, 0.0), tube(&[(vec3(0.0, 0.42, 0.0), 0.10), (vec3(0.0, 0.10, 0.0), 0.08)], 6, rgb(0x4a4460)).and(ball(vec3(0.09, 0.07, 0.14), 0, rgb(0x5a3a34)).at(0.0, 0.06, 0.04))]
+}
+
+/// The end of the well's rope, and the broken shell under it.
+fn rope_end() -> [Clay; 2] {
+    let (strand, shell) = (rgb(0xe8cc8a), rgb(0xc4b49c));
+    let line = lathe(&[(0.62, 0.05), (9.0, 0.05)], 6, strand)
+        .and(many(14, |n| lathe(&[(-0.03, 0.062), (0.03, 0.062)], 6, shade(strand, 0.72)).at(0.0, 0.95 + 0.58 * n as f32, 0.0)))
+        // The loop that the hero sat in.
+        .and(hoop(0.27, 0.05, 0.05, 11, strand).turn(rx(PI / 2.0)).at(0.0, 0.36, 0.0));
+    let heap = many(13, |n| {
+        let (a, k) = (n as f32 * 2.399_963, (n as f32 / 13.0).sqrt());
+        let big = [0.46, 0.36, 0.52, 0.30][n % 4];
+        let piece = lathe(&[(-0.06, big), (0.05, big * 0.94), (0.08, big * 0.5)], 5, shade(shell, [1.0, 0.84, 1.10][n % 3])).and(lathe(&[(-0.02, big * 1.01), (0.02, big)], 5, shade(shell, 0.62))).rough(0.03, n as u32 + 2);
+        piece.turn(rx(0.35 + 0.35 * (n as f32 * 1.7).sin()) * rz(0.4 * (n as f32 * 2.9).cos())).turn(ry(a)).at(a.sin() * k * 0.98, 0.24 * (1.0 - k) + 0.10, a.cos() * k * 0.80)
+    });
+    [heap.and(stones(6, 1.12, 0.09, rgb(0x9a6a44))), line]
+}
+
+/// A standing stone with an eye cut into it.
+fn omen() -> [Clay; 2] {
+    let stone = rgb(0x8a8298);
+    let slab = lathe(&[(-0.05, 0.62), (0.30, 0.60), (1.30, 0.50), (1.75, 0.34), (1.92, 0.10)], 7, stone).put(size(1.0, 1.0, 0.52)).rough(0.05, 12).top(MOSS, 0.62);
+    let line = |points: &[(f32, f32)], r: f32, paint: Paint| tube(&points.iter().map(|(x, y)| (vec3(*x, *y, 0.0), r)).collect::<Vec<_>>(), 4, paint);
+    // Dark cuts, with a faint light in them.
+    let light = glow(0xffb040, 0.9);
+    let lids = [(-0.36, 0.0), (-0.20, 0.17), (0.0, 0.23), (0.20, 0.17), (0.36, 0.0)];
+    let low = lids.map(|(x, y)| (x, -y * 0.8));
+    let eye = line(&lids, 0.036, light).and(line(&low, 0.036, light)).and(hoop(0.125, 0.034, 0.034, 10, light).turn(rx(PI / 2.0))).and(ball(vec3(0.05, 0.09, 0.03), 0, light));
+    let rays = many(5, |n| line(&[(0.0, 0.30), (0.0, 0.42)], 0.024, light).turn(rz((n as f32 - 2.0) * 0.42)));
+    let marks = many(3, |n| line(&[(-0.20 + 0.03 * n as f32, -0.36 - 0.13 * n as f32), (0.20 - 0.03 * n as f32, -0.36 - 0.13 * n as f32)], 0.018, rgb(0x3a3044)));
+    let back = lathe(&[(0.0, 0.42), (0.02, 0.40)], 12, rgb(0x5a5068)).turn(rx(PI / 2.0)).put(size(1.0, 0.72, 1.0)).at(0.0, 0.0, -0.02);
+    [slab.and(stones(8, 0.92, 0.15, stone)).and(pool(0.80, 0.04, rgb(0x5a5068))).and(back.and(marks).turn(rx(-0.12)).at(0.0, 1.10, 0.33)), eye.and(rays).turn(rx(-0.12)).at(0.0, 1.10, 0.34)]
+}
+
+/// The place where a spirit waits, then the eight of them with open arms.
+fn waiting() -> Vec<Clay> {
+    let place = pool(0.92, 0.05, rgb(0x6a6078)).and(stones(9, 1.0, 0.14, STONE)).and(lathe(&[(0.0, 0.40), (0.22, 0.34), (0.26, 0.36)], 8, shade(STONE, 1.1)).at(0.0, 0.0, 0.42));
+    let spirit = |n: usize| {
+        let c = glow(SPIRIT_COLORS[n], 0.6);
+        let light = mix(c, glow(0xffffff, 1.2), 0.55);
+        lathe(&[(-0.78, 0.0), (-0.50, 0.12), (-0.22, 0.27), (0.02, 0.24), (0.10, 0.19)], 9, c)
+            .and(ball(vec3(0.31, 0.29, 0.28), 1, c).at(0.0, 0.32, 0.02))
+            .and(eyes(0.115, 0.34, 0.265, 0.055))
+            .and(ball(vec3(0.045, 0.03, 0.02), 0, light).at(0.19, 0.24, 0.23).both())
+            .and(tube(&[(vec3(0.20, 0.0, 0.05), 0.07), (vec3(0.42, -0.10, 0.20), 0.06), (vec3(0.36, -0.14, 0.44), 0.045)], 5, c).and(ball(Vec3::splat(0.065), 0, light).at(0.34, -0.13, 0.47)).both())
+            .and(crest(n, c, light).put(even(1.35)).at(0.0, 0.32, 0.0))
+    };
+    std::iter::once(place).chain((0..8).map(spirit)).collect()
 }
 
 /// The print of a boot that points to +z.
@@ -848,21 +918,30 @@ const PIPE_WRONG: usize = 2;
 fn mask(n: usize) -> Clay {
     let c = glow(SPIRIT_COLORS[n], 0.45);
     let light = mix(c, glow(0xffffff, 0.5), 0.45);
+    ball(vec3(0.155, 0.215, 0.07), 1, c)
+        .and(ball(vec3(0.042, 0.052, 0.03), 0, INK).at(0.065, 0.03, 0.062).both())
+        .and(block(vec3(0.03, 0.10, 0.04), light).at(0.0, -0.03, 0.07))
+        .and(match n {
+            4 => many(3, |k| block(vec3(0.035, 0.05, 0.03), INK).at(0.06 * k as f32 - 0.06, -0.15, 0.075)),
+            5 => ball(vec3(0.03, 0.05, 0.02), 0, light).at(0.075, -0.08, 0.08),
+            _ => Clay::default(),
+        })
+        .and(crest(n, c, light))
+}
+
+/// What a spirit wears on its head.
+fn crest(n: usize, c: Paint, light: Paint) -> Clay {
     let up = |x: f32, y: f32, long: f32| needle(vec3(x, y, 0.0), vec3(x * 0.8, long, 0.0), 0.06, c, light);
-    let sign = match n {
+    match n {
         0 => up(0.0, 0.16, 0.30).and(up(0.09, 0.12, 0.20).both()),
         1 => many(3, |k| block(vec3(0.05, 0.22, 0.05), light).at(0.0, 0.30, 0.0).turn(rz((k as f32 - 1.0) * 0.55))),
         2 => cut(&[(0.06, 0.20), (-0.09, 0.0), (0.0, -0.01), (-0.05, -0.18), (0.10, 0.04), (0.02, 0.05)], (0.0, 0.02), 0.06, light).at(0.0, 0.30, 0.0),
         3 => lathe(&[(0.0, 0.20), (0.07, 0.19), (0.16, 0.0)], 8, c).and(many(3, |k| ball(Vec3::splat(0.035), 0, light).at(0.09 * k as f32 - 0.09, 0.09, 0.11))).at(0.0, 0.14, 0.0),
-        4 => ball(Vec3::splat(0.065), 1, c).at(0.13, 0.22, 0.0).both().and(many(3, |k| block(vec3(0.035, 0.05, 0.03), INK).at(0.06 * k as f32 - 0.06, -0.15, 0.075))),
-        5 => lathe(&[(0.10, 0.13), (0.22, 0.07), (0.36, 0.0)], 7, c).and(ball(vec3(0.03, 0.05, 0.02), 0, light).at(0.075, -0.08, 0.08)),
+        4 => ball(Vec3::splat(0.065), 1, c).at(0.13, 0.22, 0.0).both(),
+        5 => lathe(&[(0.10, 0.13), (0.22, 0.07), (0.36, 0.0)], 7, c),
         6 => tube(&[(vec3(0.05, 0.16, 0.0), 0.018), (vec3(0.10, 0.32, 0.03), 0.014)], 3, c).and(ball(Vec3::splat(0.05), 0, light).at(0.10, 0.34, 0.03)).both(),
         _ => tube(&(0..7).map(|k| { let a = (k as f32 / 6.0 - 0.5) * 3.4; (vec3(a.sin() * 0.14, 0.32 - a.cos() * 0.12, 0.0), 0.012 + 0.045 * (k as f32 / 6.0 * PI).sin()) }).collect::<Vec<_>>(), 5, light),
-    };
-    ball(vec3(0.155, 0.215, 0.07), 1, c)
-        .and(ball(vec3(0.042, 0.052, 0.03), 0, INK).at(0.065, 0.03, 0.062).both())
-        .and(block(vec3(0.03, 0.10, 0.04), light).at(0.0, -0.03, 0.07))
-        .and(sign)
+    }
 }
 
 /// A figure of straw on a stick: the stick, and what sways on it, from its foot.
@@ -1232,6 +1311,40 @@ impl Props {
             let place = *middle * size * (1.0 + 0.05 * crack) + vec3(shake(1.7) * 0.018, -0.03 * crack * crack, shake(2.9) * 0.018);
             s.draw(piece, root * bone(place, rx(shake(2.3) * 0.035) * rz(shake(3.7) * 0.035)) * wide(0.985 - 0.17 * crack), PLAIN);
         }
+    }
+
+    /// The climber with the yellow coat on her way. `steps` is the distance walked.
+    pub fn climber(&self, s: &mut Stage, root: Affine3A, time: f32, steps: f32) {
+        let a = steps * 6.0;
+        for side in [1.0f32, -1.0] {
+            let a = if side > 0.0 { a } else { a + PI };
+            s.draw(&self.climber[1], root * bone(vec3(side * 0.12, a.cos().max(0.0) * 0.07, a.sin() * 0.13), rx(-0.35 * a.sin())), PLAIN);
+        }
+        s.draw(&self.climber[0], root * bone(vec3(0.0, a.cos().abs() * 0.04 + 0.008 * (time * 2.0).sin(), 0.0), rz(a.sin() * 0.05) * rx(0.06)), PLAIN);
+    }
+
+    /// The end of the rope that the hero came down on, over a heap of broken shell.
+    pub fn rope(&self, s: &mut Stage, root: Affine3A, time: f32) {
+        s.draw(&self.rope[0], root, PLAIN);
+        // It hangs from far above.
+        let swing = rz(0.018 * (time * 1.1).sin()) * rx(0.014 * (time * 0.9).cos());
+        s.draw(&self.rope[1], root * bone(Vec3::Y * 9.0, swing) * at(0.0, -9.0, 0.0), PLAIN);
+    }
+
+    /// The stone where a run gets an omen.
+    pub fn omen(&self, s: &mut Stage, root: Affine3A, time: f32) {
+        s.draw(&self.omen[0], root, PLAIN);
+        let faint = 0.45 + 0.35 * (time * 1.3).sin();
+        s.draw(&self.omen[1], root, [0.45, 0.28, 0.16, 0.6 * (1.0 - faint)]);
+    }
+
+    /// The first spirit, by its number in `SPIRITS`, with its gift.
+    pub fn spirit(&self, s: &mut Stage, root: Affine3A, time: f32, spirit: u8) {
+        let n = (spirit as usize).min(7);
+        s.draw(&self.spirits[0], root, PLAIN);
+        let bob = 0.05 * (time * 1.8).sin();
+        s.draw(&self.spirits[n + 1], root * bone(vec3(0.0, 1.05 + bob, -0.22), rx(-0.16) * rz(0.04 * (time * 1.1).sin())), PLAIN);
+        s.draw(&self.orbs[n], root * bone(vec3(0.0, 0.72 + 0.04 * (time * 2.3).sin(), 0.48), rx(-0.45) * ry(0.35 * (time * 0.9).sin())) * even(0.62), PLAIN);
     }
 
     /// A straw figure that creatures attack. `hurt` is 1 at a hit and falls to 0.
