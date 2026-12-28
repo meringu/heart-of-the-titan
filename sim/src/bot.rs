@@ -133,19 +133,23 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     let skill = me.skill.min(2) as usize;
     let pos = me.pos;
     let here = danger(sim, i, pos, skill, false);
+    if let Some(dir) = across(sim, i, mem) {
+        return dir;
+    }
     // Help a friend up when it is safe enough.
     let friend = (0..SEATS).find(|j| *j != i && !sim.heroes[*j].empty && sim.heroes[*j].down);
     if let Some(j) = friend
         && here < 30
         && me.hp * 3 > me.max_hp()
+        && sim.run.age < NO_HELP
     {
-        let to = sim.heroes[j].pos - pos;
-        return if to.len() < 1_100 { V::ZERO } else { to };
+        let to = sim.heroes[j].pos;
+        return if to.within(pos, 1_100) { V::ZERO } else { way(sim, i, to) };
     }
     // Where the room wants someone to be, and how far from it they may go.
     let post = if sim.task(Goal::Hold) {
         Some((sim.run.task.at, sim.run.task.radius - 600))
-    } else if sim.task(Goal::Light) {
+    } else if sim.task(Goal::Light) && sim.foes.iter().any(|f| f.kind.info().speed > 0) {
         Some((sim.run.task.at, 4_500))
     } else {
         None
@@ -209,6 +213,20 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
         return away.left().with_len(1000) * mem.turn as i32 + out.with_len(900);
     }
     V::ZERO
+}
+
+/// On a cracked plate: straight on, if the other side is close enough to get there before it falls.
+fn across(sim: &Sim, i: usize, mem: &Memory) -> Option<V> {
+    let me = &sim.heroes[i];
+    let dir = v(mem.mv.0 as i32, mem.mv.1 as i32);
+    let spots = sim.hazard.as_ref().filter(|h| h.kind == HazardKind::Plates).map(|h| &h.spots)?;
+    let (s, left) = spots.iter().find_map(|s| match s.plate {
+        Plate::Cracked(left) if me.pos.within(s.at, s.radius + 350) => Some((s, left as i32)),
+        _ => None,
+    })?;
+    let there = |n: i32| me.pos + dir.with_len(me.speed() * n);
+    let off = (1..left - 1).find(|n| !there(*n).within(s.at, s.radius + 350)).map(there)?;
+    (dir != V::ZERO && sim.room.passes(me.pos, off, HERO_RADIUS) && sim.room.inside(off, HERO_RADIUS)).then_some(dir)
 }
 
 /// Towards `to`, around pillars.

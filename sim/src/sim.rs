@@ -1478,7 +1478,7 @@ impl Sim {
                     let near = self.heroes[j].pos.within(s.pos, 1_100) && self.heroes[j].alive();
                     if j != i && near && self.heroes[i].form != 1 && !s.hit.contains(&mark) {
                         s.hit.push(mark);
-                        self.heal(Some(i), j, 19);
+                        self.heal(Some(i), j, 14);
                     }
                 }
                 let wall = !self.room.inside(s.pos, 0);

@@ -44,10 +44,10 @@ impl Sim {
         let hp = self.hp_of(kind, elite);
         let mut damage = info.damage;
         if !kind.boss() {
-            damage = damage * [150, 219, 184, 298][world] / 100;
+            damage = damage * [152, 226, 186, 310][world] / 100;
         }
         damage = damage * (100 + 12 * on(2) + 25 * on(15)) / 100;
-        damage = damage * [100, 137, 186][(self.party() - 1).clamp(0, 2) as usize] / 100;
+        damage = damage * [100, 134, 181][(self.party() - 1).clamp(0, 2) as usize] / 100;
         if elite.is_some() {
             damage = damage * 125 / 100;
         }

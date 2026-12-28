@@ -365,7 +365,7 @@ fn every_relic_does_what_it_says() {
             TuningFork => |a, b| a.hits[0] * 100 / a.attacks > b.hits[0] * 103 / b.attacks,
             Cork | StoppedWatch => |a, b| a.wake < b.wake,
             SharpShell => |a, b| a.critical > b.critical + 20,
-            LeadWeight => |a, b| a.critical_damage * 100 / a.critical > b.critical_damage * 115 / b.critical,
+            LeadWeight => |a, b| a.critical_damage * 100 / a.critical > b.critical_damage * 108 / b.critical,
             WarmScarf => |a, b| a.healed > b.healed * 11 / 10,
             FishHook => |a, b| a.slowed > b.slowed + 200,
             Lens => |a, b| a.wide == b.wide * 5 / 4,

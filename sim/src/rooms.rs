@@ -86,7 +86,7 @@ impl Room {
 
     /// Whether something with this radius can go straight from `a` to `b`.
     pub fn passes(&self, a: V, b: V, radius: i32) -> bool {
-        let n = (a.dist(b) / 400).max(1);
+        let n = (a.dist(b) / 200).max(1);
         (1..n).all(|i| self.inside(a + (b - a).scale(i, n), radius))
     }
 

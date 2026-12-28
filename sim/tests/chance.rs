@@ -61,7 +61,7 @@ fn play(runs: u64, longest: u32, input: fn(&mut Rng, &mut Frame, &Sim)) {
 
 #[test]
 fn bots_always_finish() {
-    play(160, 12_000, |_, _, _| {});
+    play(160, 8_000, |_, _, _| {});
 }
 
 #[test]
