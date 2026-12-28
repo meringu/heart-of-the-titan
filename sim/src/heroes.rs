@@ -141,7 +141,7 @@ const HEROES: [HeroInfo; 8] = [
         role: "A fast owl who cuts through crowds",
         attack: "Cuts with a wing",
         skill: ["Dash", "Cuts through every creature in the way. A creature it takes down makes it ready again. Nothing hurts Gale during a dash"],
-        ultimate: ["Storm", "Spins for four seconds, faster than usual, and nothing pushes Gale"],
+        ultimate: ["Whirlwind", "Spins for four seconds, faster than usual, and nothing pushes Gale"],
         forms: [
             ["Talon", "Fast cuts up close"],
             ["Feather", "Throws feathers instead of cutting"],

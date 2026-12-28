@@ -375,6 +375,8 @@ fn likes(sim: &Sim, i: usize, card: Card) -> i32 {
                 Outcome::Ambush => if health > 60 { 40 } else { -40 },
                 Outcome::Might(n) => 6 * n,
                 Outcome::Nothing => 1,
+                Outcome::Art => 58,
+                Outcome::Mark(_) => 12,
             })
             .sum(),
         Card::Stop => 1,

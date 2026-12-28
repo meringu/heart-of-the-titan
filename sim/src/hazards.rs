@@ -169,6 +169,9 @@ impl Sim {
 
     /// The ground hurts hero `i`.
     pub(crate) fn hazard_hurts(&mut self, i: usize, amount: i32) {
+        if self.heroes[i].has(Relic::Umbrella) {
+            return;
+        }
         let more = if self.run.omen == Some(Omen::UneasyGround) { 125 } else { 100 };
         self.hurt(i, amount * more / 100, None);
     }
@@ -186,6 +189,7 @@ impl Sim {
         self.events.push(Event::FoeHurt { at, foe: t, amount });
         let near = (0..SEATS).filter(|i| self.heroes[*i].alive()).min_by_key(|i| self.heroes[*i].pos.dist(at));
         if dead && let Some(i) = near.or_else(|| (0..SEATS).find(|i| !self.heroes[*i].empty)) {
+            self.run.scalded += 1;
             self.foe_down(i, t, How::Gift);
         }
     }

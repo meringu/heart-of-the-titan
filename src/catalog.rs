@@ -41,9 +41,12 @@ pub fn all() -> Value {
             let i = a.info();
             json!({ "id": a, "hero": i.hero, "forms": i.forms, "name": i.name, "text": i.text, "value": i.value })
         }).collect::<Vec<_>>(),
-        "omens": OMENS.iter().map(|o| json!({ "id": o, "name": o.info().name, "text": o.info().text })).collect::<Vec<_>>(),
+        "omens": OMENS.iter().map(|o| json!({ "id": o, "name": o.info().name, "text": o.info().text, "gives": o.info().gives, "takes": o.info().takes })).collect::<Vec<_>>(),
         "goals": GOALS.map(|g| json!({ "id": format!("{g:?}"), "name": g.info().0, "text": g.info().1 })),
         "hazards": HAZARDS.map(|h| json!({ "name": h.info().0, "text": h.info().1 })),
+        // Percent a struck nerve wakes the Titan by, and what turning a reward down pays.
+        "nerve": NERVE_WAKES / 10,
+        "turn_down": TURN_DOWN,
         "skins": ["Climber", "Moss", "Gilded"],
         "foes": FOES.iter().map(|f| {
             let i = f.info();

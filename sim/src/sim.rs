@@ -92,6 +92,9 @@ pub struct Setup {
     /// In a run with a fixed omen doors don't look at what the heroes have, so everyone who plays it gets the same.
     #[serde(default)]
     pub omen: Option<Omen>,
+    /// The first run of a player: it has no omen, and doesn't ask for one.
+    #[serde(default)]
+    pub first: bool,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -162,6 +165,15 @@ pub struct Hero {
     pub omen: Option<Omen>,
     pub blocked: bool,
     pub tear: bool,
+    /// The straw doll of this room is used.
+    pub doll: bool,
+    /// The second choice at the fire of this room is used.
+    pub(crate) jar: bool,
+    /// Ticks until the Mirror Shard turns a shot around again.
+    pub mirror_cd: u16,
+    /// How often the skill was used, and the one that comes again: its ticks and aim.
+    pub(crate) casts: u32,
+    pub(crate) again: Option<(u8, Input)>,
     pub kills: u16,
     pub(crate) grub_kills: u16,
     pub falls: u16,
@@ -243,6 +255,11 @@ impl Hero {
             omen: None,
             blocked: false,
             tear: false,
+            doll: false,
+            jar: false,
+            mirror_cd: 0,
+            casts: 0,
+            again: None,
             kills: 0,
             grub_kills: 0,
             falls: 0,
@@ -291,6 +308,7 @@ impl Hero {
         let other = match what {
             Need::Lightning => self.has(Relic::BottledStorm),
             Need::Grubs => self.has(Relic::WaspNest),
+            Need::Burn => self.has(Relic::MatchBox),
             Need::Shield => {
                 // Quake gives one, and Urchin's Curl.
                 self.kind == Kind::Cairn || (self.kind, self.form) == (Kind::Thorn, 2) || self.has(Relic::Thimble) || self.arts.contains(&Art::Overgrowth)
@@ -573,6 +591,8 @@ pub enum HelperKind {
     Lantern,
     /// Knell's iron bell.
     Bell,
+    /// Made of straw. It only draws attention.
+    Doll,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -826,6 +846,7 @@ impl Sim {
             return self.step_down(i);
         }
         let ossify = self.heroes[i].gift(Gift::Ossify) > 0;
+        let fighting = self.fighting();
         let h = &mut self.heroes[i];
         h.skill_cd = (h.skill_cd - 1).max(0);
         h.attack_cd = (h.attack_cd - 1).max(0);
@@ -839,11 +860,12 @@ impl Sim {
         h.toll = h.toll.saturating_sub(1);
         h.wet = h.wet.saturating_sub(1);
         h.prick_cd = h.prick_cd.saturating_sub(1);
+        h.mirror_cd = h.mirror_cd.saturating_sub(1);
         h.since_hurt = h.since_hurt.saturating_add(1);
         h.since_walk = h.since_walk.saturating_add(1);
         h.shield_age = h.shield_age.saturating_add(1);
         // A shield wears off after six seconds.
-        if !ossify && h.shield_age > 120 && h.shield > 0 {
+        if !ossify && h.shield_age > 120 && h.shield > 0 && (fighting || !h.has(Relic::SnailShell)) {
             h.shield = (h.shield - 1 - h.shield / 20).max(0);
         }
         self.constant_gifts(i);
@@ -878,12 +900,25 @@ impl Sim {
             }
         }
         if input.act & Input::ULT != 0 && self.heroes[i].ult >= ULT_FULL && self.fighting() && self.ultimate(i) {
-            self.heroes[i].ult = 0;
+            self.heroes[i].ult = if self.heroes[i].has(Relic::WindingKey) { ULT_FULL / 4 } else { 0 };
             self.events.push(Event::Ult { hero: i as u8 });
             if self.omen(Omen::LoudHearts) {
                 self.rouse(10);
             }
             self.ultimate_gifts(i);
+        }
+        if let Some((ticks, c)) = self.heroes[i].again {
+            self.heroes[i].again = (ticks > 0 && fighting).then(|| (ticks - 1, c));
+            if ticks == 0 && fighting {
+                // It costs nothing, and doesn't count as a third one itself.
+                let (rest, casts) = (self.heroes[i].skill_cd, self.heroes[i].casts);
+                self.cast(i, c);
+                (self.heroes[i].skill_cd, self.heroes[i].casts) = (rest, casts);
+                self.heroes[i].again = None;
+                if self.heroes[i].dash.is_some() {
+                    return;
+                }
+            }
         }
         if let Some((c, left)) = self.heroes[i].cast {
             if self.heroes[i].skill_cd == 0 {
@@ -940,7 +975,8 @@ impl Sim {
             h.since_walk = 0;
             h.walked = h.walked.saturating_add(1);
         }
-        if walking && h.nimble == 0 {
+        let boat = h.windup > 0 && h.has(Relic::PaperBoat);
+        if walking && h.nimble == 0 && !boat {
             // Walking gives up an attack that hasn't landed yet.
             h.windup = 0;
             h.target = None;
@@ -1180,6 +1216,13 @@ impl Sim {
         h.face = dir;
         h.windup = 0;
         h.skill_cd = if free { 0 } else { h.skill_every() };
+        h.casts += 1;
+        if h.has(Relic::Metronome) && h.casts.is_multiple_of(3) {
+            h.again = Some((10, input));
+        }
+        if h.has(Relic::FeatherCape) {
+            h.safe = h.safe.max(10);
+        }
         self.events.push(Event::Cast { hero: i as u8 });
         self.skill_gifts(i);
         self.art_cast(i, pos, dir);
@@ -1514,6 +1557,12 @@ impl Sim {
         let r = if s.shot == Shot::Orb { 420 } else { 260 };
         for i in 0..SEATS {
             if self.heroes[i].alive() && self.heroes[i].pos.within(s.pos, r + HERO_RADIUS) {
+                if self.heroes[i].has(Relic::MirrorShard) && self.heroes[i].mirror_cd == 0 {
+                    self.heroes[i].mirror_cd = 60;
+                    self.events.push(Event::ShotStopped { at: s.pos });
+                    self.shoot(Shot::Dart, i, -s.vel.with_len(500), 60, How::Gift, 24);
+                    return true;
+                }
                 self.hurt(i, s.damage, s.foe);
                 return true;
             }
@@ -1693,7 +1742,8 @@ impl Sim {
                     self.light_hurt(z.damage, |p| p.within(z.pos, z.radius + HERO_RADIUS / 2));
                 }
                 for i in 0..SEATS {
-                    if near(&self.heroes[i], z) {
+                    let dry = z.foe.is_none() && self.heroes[i].has(Relic::Umbrella);
+                    if near(&self.heroes[i], z) && !dry {
                         let before = self.heroes[i].damage_taken;
                         self.hurt(i, z.damage, z.foe);
                         if let Some((t, Foe::Pilferer)) = z.foe
@@ -1787,7 +1837,7 @@ impl Sim {
                 h.life = 0;
             }
             h.cd = (h.cd - 1).max(0);
-            if matches!(h.kind, HelperKind::Lantern | HelperKind::Bell) {
+            if matches!(h.kind, HelperKind::Lantern | HelperKind::Bell | HelperKind::Doll) {
                 if h.kind == HelperKind::Bell && self.heroes[i].art(Art::CarriedBell) > 0 {
                     h.pos = self.heroes[i].pos;
                 }

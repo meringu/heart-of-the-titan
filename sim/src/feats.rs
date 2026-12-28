@@ -1,6 +1,6 @@
 //! What a run is worth, the daily run, and feats: single things to do once.
 
-use crate::{gifts::*, heroes::*, math::Rng, omens::*, run::*, sim::*};
+use crate::{gifts::*, goals::*, heroes::*, math::Rng, omens::*, run::*, sim::*};
 
 pub struct Feat {
     pub name: &'static str,
@@ -20,6 +20,11 @@ fn won(s: &Sim) -> bool {
 
 fn from(h: &Hero, spirit: Spirit) -> usize {
     h.gifts.iter().filter(|o| o.gift.info().spirit == spirit && o.gift.info().other.is_none()).count()
+}
+
+/// Goals reached in this run, of one kind or of all.
+fn reached(s: &Sim, goal: Option<Goal>) -> u16 {
+    GOALS.iter().zip(&s.run.goals).filter(|(g, _)| goal.is_none_or(|o| o == **g)).map(|(_, n)| n[1]).sum()
 }
 
 fn placed(h: &Hero, place: crate::gifts::Place) -> usize {
@@ -79,6 +84,20 @@ pub const FEATS: &[Feat] = &[
     f("Much deeper", "Win at depth 10", 60, |s, _| won(s) && s.setup.depth >= 10),
     f("Bottomless", "Win at depth 20", 150, |s, _| won(s) && s.setup.depth >= 20),
     f("Three of a kind", "Win with three heroes", 25, |s, _| won(s) && s.party() == 3),
+    f("A new move", "Learn an art", 10, |_, h| !h.arts.is_empty()),
+    f("Four new moves", "Learn 4 arts in a run", 30, |_, h| h.arts.len() >= 4),
+    f("Good at it", "Reach 6 goals in a run", 30, |s, _| reached(s, None) >= 6),
+    f("Lamplighter", "Bring a light across without a hit", 20, |s, _| s.run.unhurt_lights > 0),
+    f("Hunter", "Catch 3 marked creatures in a run", 25, |s, _| reached(s, Some(Goal::Hunt)) >= 3),
+    f("Not heard", "Stay under the line in 3 quiet fights in a run", 25, |s, _| reached(s, Some(Goal::Quiet)) >= 3),
+    f("Nest breaker", "Break all the nests in 3 rooms in a run", 25, |s, _| reached(s, Some(Goal::Nests)) >= 3),
+    f("Mind the ground", "Have hazards take down 10 creatures in a run", 25, |s, _| s.run.scalded >= 10),
+    f("Give it back", "Catch a Pilferer that has your marrow", 10, |s, _| s.run.returned > 0),
+    f("Seen before", "Come to an event that remembers an earlier one", 15, |s, _| {
+        s.run.seen_events.iter().any(|e| crate::events::EVENTS[*e as usize].after > 0)
+    }),
+    f("Glass climber", "Win with the omen Glass Bones", 40, |s, _| won(s) && s.omen(Omen::GlassBones)),
+    f("Light sleeper", "Win with the omen Shallow Sleep", 40, |s, _| won(s) && s.omen(Omen::ShallowSleep)),
 ];
 
 /// The feats a hero has done in this run so far.
@@ -115,7 +134,7 @@ pub fn daily(day: u32) -> Setup {
     let depth = rng.below(4) as u8;
     let seed = (rng.roll() as u64) << 20 | day as u64;
     let omen = OMENS[rng.below(OMENS.len() as u32) as usize];
-    Setup { seed, picks: [Some(pick), None, None], depth, song: false, omen: Some(omen) }
+    Setup { seed, picks: [Some(pick), None, None], depth, song: false, omen: Some(omen), first: false }
 }
 
 /// What the next rank of a talent costs, for each rank.

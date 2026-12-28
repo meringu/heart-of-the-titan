@@ -141,6 +141,8 @@ pub struct Run {
     pub waves: Vec<Vec<(Foe, Option<Trait>)>>,
     /// Ticks since the room began.
     pub age: u32,
+    /// Ticks a person has waited for the choice of another before the first fight.
+    pub waited: u32,
     /// 0 to 1000.
     pub wake: i32,
     wake_rest: i32,
@@ -175,7 +177,15 @@ pub struct Run {
     pub(crate) next_goal: Goal,
     /// The last place with a door that leads to an art: world and step.
     art_door: (u8, u8),
-    seen_events: Vec<u8>,
+    /// What later events remember of the choices so far.
+    marks: Vec<u8>,
+    pub(crate) seen_events: Vec<u8>,
+    /// Lights that got across without a hit.
+    pub unhurt_lights: u16,
+    /// Creatures the ground took down.
+    pub scalded: u16,
+    /// Pilferers that had to give back what they took.
+    pub returned: u16,
 }
 
 /// One more rule for each depth.
@@ -218,7 +228,13 @@ pub const ART_MARROW: i32 = 60;
 /// What striking a nerve pays each hero.
 pub const NERVE_MARROW: i32 = 45;
 
-/// Ticks after which the first card is taken for someone who keeps the others waiting before the first fight.
+/// What a struck nerve wakes the Titan by, of 1000.
+pub const NERVE_WAKES: i32 = 60;
+/// What turning a reward down pays.
+pub const TURN_DOWN: i32 = 15;
+
+/// Ticks a person waits before the first fight until the first card is taken for whoever is still choosing.
+/// It begins again once the omen is taken.
 pub const WAIT_MOST: u32 = 900;
 
 impl Sim {
@@ -269,6 +285,7 @@ impl Sim {
         self.run.phase = Phase::Begin;
         match self.setup.omen {
             Some(o) => self.take_omen(o),
+            None if self.setup.first => self.first_offers(),
             None => self.offer_omens(),
         }
     }
@@ -321,7 +338,8 @@ impl Sim {
     fn check_stage(&mut self) {
         let stage = (self.run.wake / 200).min(4) as u8;
         // It has to be calmed a little below a stage to leave it.
-        if stage > self.run.stage {
+        let capped = self.fighting() && self.heroes.iter().any(|h| h.has(Relic::Nightcap));
+        if stage > self.run.stage && !capped {
             self.run.stage = stage;
             self.events.push(Event::Stage { stage });
             let new = stage.saturating_sub(self.run.highest);
@@ -333,7 +351,7 @@ impl Sim {
                     }
                 }
             }
-        } else if ((self.run.wake + 30) / 200) < self.run.stage as i32 {
+        } else if stage < self.run.stage && ((self.run.wake + 30) / 200) < self.run.stage as i32 {
             self.run.stage = stage;
             self.events.push(Event::Calmed);
         }
@@ -378,9 +396,17 @@ impl Sim {
             h.target = None;
             h.blocked = false;
             h.tear = false;
+            h.doll = false;
+            h.jar = false;
+            if h.has(Relic::LoadedDie) {
+                h.rerolls = h.rerolls.max(1);
+            }
+            h.again = None;
             h.stun = 0;
             h.slow = 0;
-            h.shield = 0;
+            if !h.has(Relic::SnailShell) {
+                h.shield = 0;
+            }
             h.since_walk = 0;
             h.nimble = 0;
             h.toll = 0;
@@ -404,6 +430,7 @@ impl Sim {
         run.stations.clear();
         run.waves.clear();
         run.age = 0;
+        run.waited = 0;
         run.leaving = (0, 0);
         run.hurt_in_room = false;
         run.ambush = false;
@@ -431,11 +458,11 @@ impl Sim {
             RoomKind::Rest => self.add_station(Place::Fire, 0),
             RoomKind::Shop => self.add_station(Place::Merchant, 0),
             RoomKind::Event => {
-                let mut left = events_for(self.run.world);
-                left.retain(|e| !self.run.seen_events.contains(e));
+                let mut left = events_for(self.run.world, &self.run.marks, &self.run.seen_events);
                 if left.is_empty() {
-                    self.run.seen_events.clear();
-                    left = events_for(self.run.world);
+                    // Everything here has been seen: it begins again, without what was remembered.
+                    self.run.seen_events.retain(|e| EVENTS[*e as usize].after > 0);
+                    left = events_for(self.run.world, &self.run.marks, &self.run.seen_events);
                 }
                 let e = left[self.rng.below(left.len() as u32) as usize];
                 self.run.seen_events.push(e);
@@ -575,7 +602,14 @@ impl Sim {
                 if !self.heroes.iter().any(choosing) {
                     self.run.phase = Phase::Fight;
                     self.run.age = 0;
-                } else if self.run.age >= WAIT_MOST && self.heroes.iter().any(|h| !h.empty && h.offers.is_empty()) {
+                } else {
+                    // Bots don't mind waiting.
+                    let person = |i: &usize| self.run.people & (1 << i) != 0;
+                    let waiting = (0..SEATS).filter(person).any(|i| self.heroes[i].offers.is_empty());
+                    self.run.waited += waiting as u32;
+                    if self.run.waited < WAIT_MOST {
+                        return;
+                    }
                     for i in (0..SEATS).filter(|i| choosing(&self.heroes[*i])).collect::<Vec<_>>() {
                         self.choose(i, 1, 0);
                     }
@@ -706,6 +740,9 @@ impl Sim {
             }
             if self.heroes[i].has(Relic::Seedling) {
                 self.heroes[i].might += 1;
+            }
+            if self.heroes[i].has(Relic::TinCup) {
+                self.earn(i, 8);
             }
             let calm = 10 * self.heroes[i].gift(Gift::Lullaby);
             self.calm(calm);
@@ -973,7 +1010,8 @@ impl Sim {
             }
             Place::Merchant => {
                 let mut cards = vec![];
-                for (c, _) in self.relic_cards(i, 2) {
+                let relics = if self.heroes[i].has(Relic::OldKey) { 4 } else { 2 };
+                for (c, _) in self.relic_cards(i, relics) {
                     cards.push((c, 95));
                 }
                 let s = self.random_spirit();
@@ -1037,7 +1075,8 @@ impl Sim {
             let may = matches!(offer.kind, OfferKind::Spirit(_) | OfferKind::Relics | OfferKind::Improve | OfferKind::Boss | OfferKind::Art);
             if from_reward && may {
                 self.heroes[i].offers.remove(0);
-                self.earn(i, 15);
+                let pay = if self.heroes[i].has(Relic::TwoHeadedCoin) { 60 } else { TURN_DOWN };
+                self.earn(i, pay);
             }
             return;
         }
@@ -1052,7 +1091,11 @@ impl Sim {
             let at = self.heroes[i].pos;
             let n = self.number(i);
             let station = self.run.stations.iter_mut().find(|s| at.within(s.at, 2_000) && s.offers[i].is_some()).unwrap();
-            if offer.kind == OfferKind::Shop {
+            let twice = offer.kind == OfferKind::Rest && self.heroes[i].has(Relic::ButterJar) && !self.heroes[i].jar;
+            if twice {
+                self.heroes[i].jar = true;
+            }
+            if offer.kind == OfferKind::Shop || twice {
                 // The cards that are left move up, so they are a new offer.
                 let left = station.offers[i].as_mut().unwrap();
                 left.cards.remove(pick as usize - 1);
@@ -1096,7 +1139,7 @@ impl Sim {
             Card::Calm(n) => self.calm(n),
             Card::Nerve => {
                 self.run.nerves += 1;
-                self.rouse(60);
+                self.rouse(NERVE_WAKES);
                 for j in 0..SEATS {
                     if !self.heroes[j].empty {
                         self.earn(j, NERVE_MARROW);
@@ -1213,6 +1256,8 @@ impl Sim {
                 }
             }
             Outcome::Might(n) => self.heroes[i].might += n,
+            Outcome::Art => self.pay(i, Reward::Art),
+            Outcome::Mark(n) => self.run.marks.push(n),
         }
     }
 
@@ -1329,11 +1374,21 @@ impl Sim {
         out
     }
 
-    fn random_relic(&mut self, i: usize, not: &[Relic]) -> Relic {
+    /// Whether a relic would do something for hero `i` in this run.
+    fn useful(&self, i: usize, r: Relic) -> bool {
+        match r {
+            Relic::SnailShell => self.heroes[i].sources(Need::Shield),
+            Relic::BrassScale | Relic::OldKey => !self.omen(Omen::PackedChests),
+            Relic::ButterJar => !self.omen(Omen::NoRest),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn random_relic(&mut self, i: usize, not: &[Relic]) -> Relic {
         let left: Vec<Relic> = RELICS
             .iter()
             .copied()
-            .filter(|r| !self.heroes[i].has(*r) && !not.contains(r))
+            .filter(|r| !self.heroes[i].has(*r) && !not.contains(r) && self.useful(i, *r))
             .collect();
         if left.is_empty() { Relic::RiverStone } else { left[self.rng.below(left.len() as u32) as usize] }
     }

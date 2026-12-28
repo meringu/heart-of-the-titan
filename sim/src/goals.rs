@@ -1,6 +1,6 @@
 //! Fights with something else to do than taking everyone down.
 
-use crate::{foes::*, math::*, omens::*, sim::*};
+use crate::{foes::*, gifts::Relic, math::*, omens::*, sim::*};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -178,7 +178,9 @@ impl Sim {
         if goal == Goal::Quiet {
             self.calm(QUIET_CALM);
         }
+        self.run.unhurt_lights += (goal == Goal::Light && self.run.task.hp == self.run.task.max) as u16;
         for i in 0..SEATS {
+            let pay = pay + if self.heroes[i].has(Relic::TallyStick) { 30 } else { 0 };
             if !self.heroes[i].empty && pay > 0 {
                 self.earn(i, pay);
             }
@@ -273,7 +275,7 @@ impl Sim {
         let at = f.pos;
         // Every kind runs equally fast.
         self.flee(t, speed * 160 / kind.speed);
-        if self.run.task.left.is_multiple_of(60) {
+        if self.run.task.left.is_multiple_of(60) && !self.salted() {
             self.events.push(Event::Ring { at });
             for o in self.foes_within(at, 5_000) {
                 let o = self.foe_mut(o).unwrap();

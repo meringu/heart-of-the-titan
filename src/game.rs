@@ -1421,6 +1421,7 @@ impl Game {
                 }
                 // Its zone draws the bell.
                 HelperKind::Bell => {}
+                HelperKind::Doll => self.props.grub(&mut self.stage, root * Affine3A::from_scale(Vec3::splat(2.2)), time),
             }
         }
     }

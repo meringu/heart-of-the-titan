@@ -32,6 +32,11 @@ impl Sim {
         hp as i32
     }
 
+    /// Someone has a bag of salt, so creatures can't heal or get shields.
+    pub(crate) fn salted(&self) -> bool {
+        self.heroes.iter().any(|h| h.has(crate::gifts::Relic::SaltBag))
+    }
+
     pub(crate) fn appear(&mut self, kind: Foe, at: V, elite: Option<Trait>, delay: u16) -> u16 {
         let info = kind.info();
         let (world, depth) = (self.run.world.min(3) as usize, self.setup.depth as i32);
@@ -65,7 +70,7 @@ impl Sim {
             damage,
             act: Act::Appear(delay.max(1)),
             cd: if kind.boss() { 40 } else { cd },
-            shield: if elite == Some(Trait::Armoured) { hp / 3 } else { 0 },
+            shield: if elite == Some(Trait::Armoured) && !self.salted() { hp / 3 } else { 0 },
             elite,
             burn: 0,
             burn_by: 0,
@@ -121,7 +126,7 @@ impl Sim {
     /// The hero a creature at `at` goes for, or something that draws it: index and place.
     fn prey(&self, at: V) -> Option<(Option<usize>, V)> {
         let lure = self.helpers.iter().filter(|h| {
-            matches!(h.kind, HelperKind::Lantern | HelperKind::Bell) && h.pos.within(at, 7_000) && h.life > 0
+            matches!(h.kind, HelperKind::Lantern | HelperKind::Bell | HelperKind::Doll) && h.pos.within(at, 7_000) && h.life > 0
         });
         if let Some(h) = lure.min_by_key(|h| h.pos.dist(at)) {
             return Some((None, h.pos));
@@ -476,6 +481,7 @@ impl Sim {
             Trait::Burning if beat.is_multiple_of(12) => {
                 self.zone_of(t, ZoneKind::Flame, at, 850, 12, 70, 8 + damage / 6);
             }
+            Trait::Mending | Trait::Armoured if self.salted() => {}
             Trait::Mending if beat.is_multiple_of(20) => {
                 let f = self.foe_mut(t).unwrap();
                 f.hp = (f.hp + max / 60).min(max);
@@ -572,6 +578,7 @@ impl Sim {
                 }
                 self.events.push(Event::FoeDown { at, kind: f.kind, elite: f.elite.is_some() });
             }
+            Mind::Heal | Mind::Guard if self.salted() => {}
             Mind::Heal => {
                 let hurt = self.foes.iter().filter(|o| o.id != t && o.here() && o.hp < o.max && o.pos.within(at, 7_000));
                 if let Some(o) = hurt.min_by_key(|o| o.hp * 100 / o.max).map(|o| o.id) {

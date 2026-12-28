@@ -1,11 +1,11 @@
 //! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
 
-use crate::{events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, omens::*, run::*, sim::*};
+use crate::{arts::*, events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, omens::*, run::*, sim::*};
 use std::collections::BTreeSet;
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
     let hero = Pick { kind, form, skin: 0, talents: [0; TALENTS], skill: 2 };
-    let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth, song: false, omen: None });
+    let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth, song: false, omen: None, first: false });
     s.heroes[0].offers.clear();
     s.run.phase = Phase::Fight;
     s.run.waves.clear();
@@ -379,6 +379,8 @@ fn every_relic_does_what_it_says() {
             HeavySoles => |a, b| a.taken * 100 / a.hurt < b.taken * 98 / b.hurt,
             // Have checks of their own below.
             EmberJar | BeetleWing | RiverStone | Honeycomb | HeavyPurse | SpareHeart | CandleStub | Thimble | Seedling | BrassScale
+            | LoadedDie | PaperBoat | MirrorShard | SnailShell | TwoHeadedCoin | OldKey | RedThread | Metronome | Nightcap | Umbrella
+            | StrawDoll | Anchor | SaltBag | TallyStick | WindingKey | MatchBox | FeatherCape | GlassEye | ButterJar | TinCup
             | MapScrap | FourthLeaf | GoldThread | BrokenCrown | OiledCloak | CrackedLantern | IronTooth | HunterKnot | RunnersBell => |_, _| true,
         };
         let with = match r {
@@ -769,7 +771,7 @@ fn every_event_outcome_applies() {
             let cards = info.choices.iter().enumerate().map(|(n, c)| (Card::Event(e as u8, n as u8), c.price)).collect();
             s.run.stations[0].offers[0] = Some(Offer { n: 9, kind: OfferKind::Event(e as u8), cards });
             s.choose(0, n as u8 + 1, 0);
-            let (h, o) = (&s.heroes[0], &old.heroes[0]);
+            let (h, o) = (&s.heroes[0].clone(), &old.heroes[0]);
             let what = format!("{} / {}", info.name, choice.name);
             let sum = |f: fn(&Outcome) -> i32| choice.does.iter().map(f).sum::<i32>();
             let wake = sum(|o| if let Outcome::Wake(n) = o { *n } else { 0 });
@@ -784,8 +786,16 @@ fn every_event_outcome_applies() {
                 let ok = match *d {
                     Outcome::Heal(_) => h.hp > o.hp,
                     Outcome::Hurt(_) => h.hp < o.hp + life.max(0),
-                    Outcome::Relic => h.relics.len() == 1,
-                    Outcome::Gifts => h.offers.len() == 1,
+                    Outcome::Relic => h.relics.len() as i32 == sum(|o| (*o == Outcome::Relic) as i32),
+                    Outcome::Gifts => h.offers.len() as i32 == sum(|o| (*o == Outcome::Gifts) as i32),
+                    Outcome::Art => h.offers[0].kind == OfferKind::Art,
+                    // The event that remembers it comes next, and not without it.
+                    Outcome::Mark(m) => {
+                        let of = |marks: &[u8]| events_for(0, marks, &[]).iter().filter(|e| EVENTS[**e as usize].after == m).count();
+                        next_room(&mut s, RoomKind::Event);
+                        let crate::run::Place::Shrine(now) = s.run.stations[0].place else { panic!() };
+                        of(&[]) == 0 && of(&[m]) == 1 && EVENTS[now as usize].after == m
+                    }
                     Outcome::RareGifts => h.offers[0].cards.iter().all(|c| matches!(c.0, Card::Gift(o, _) if o.rarity > 0)),
                     Outcome::Improve => levels(h) == sum(|o| (*o == Outcome::Improve) as i32),
                     Outcome::LoseGift => h.gifts.len() == 1,
@@ -867,6 +877,11 @@ fn texts_are_whole() {
     FOES.iter().for_each(|f| new(f.info().name));
     TRAITS.iter().for_each(|t| new(t.1));
     EVENTS.iter().for_each(|e| new(e.name));
+    OMENS.iter().for_each(|o| new(o.info().name));
+    ARTS.iter().for_each(|a| new(a.info().name));
+    GOALS.iter().for_each(|g| new(g.info().0));
+    HAZARDS.iter().for_each(|h| new(h.info().0));
+    SPIRITS.iter().for_each(|s| new(s.name()));
     for k in KINDS {
         new(k.info().name);
         new(k.info().skill[0]);
@@ -875,7 +890,10 @@ fn texts_are_whole() {
     }
     let mut feats = BTreeSet::new();
     assert!(FEATS.iter().all(|f| feats.insert(f.name)));
-    let plain = RELICS.iter().map(|r| r.info().text).chain(FOES.iter().map(|f| f.info().text)).chain(TRAITS.iter().map(|t| t.2)).chain(DEPTHS);
+    for a in ARTS {
+        assert!(a.info().text.matches("{}").count() <= 1 && a.info().text.matches(['{', '}']).count() <= 2, "{}", a.info().name);
+    }
+    let plain = RELICS.iter().map(|r| r.info().text).chain(OMENS.iter().map(|o| o.info().text)).chain(GOALS.iter().map(|g| g.info().1)).chain(HAZARDS.iter().map(|h| h.info().1)).chain(FEATS.iter().map(|f| f.text)).chain(FOES.iter().map(|f| f.info().text)).chain(TRAITS.iter().map(|t| t.2)).chain(DEPTHS);
     let rest = EVENTS.iter().flat_map(|e| e.choices.iter().map(|c| c.text).chain([e.text])).chain(MEMORIES.iter().map(|m| m.1));
     for text in plain.chain(rest) {
         assert!(!text.is_empty() && !text.contains(['{', '}']), "{text}");
@@ -927,7 +945,7 @@ fn a_late_tap_takes_nothing() {
 #[test]
 fn the_song_waits_for_nobody_who_is_down() {
     let hero = |kind| Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
-    let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), hero(Kind::Cairn), None], depth: 0, song: true, omen: None });
+    let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), hero(Kind::Cairn), None], depth: 0, song: true, omen: None, first: false });
     s.heroes.iter_mut().for_each(|h| h.offers.clear());
     (s.run.world, s.run.step) = (3, ROOMS);
     next_room(&mut s, RoomKind::Boss);
@@ -949,13 +967,25 @@ fn the_song_waits_for_nobody_who_is_down() {
 #[test]
 fn nobody_waits_for_ever() {
     let hero = |kind| Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
-    for friend in [None, hero(Kind::Cairn)] {
-        let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), friend, None], depth: 0, song: false, omen: None });
+    // Alone, with a bot, and with another person.
+    for (friend, bots) in [(None, 0), (hero(Kind::Cairn), 0b10), (hero(Kind::Cairn), 0)] {
+        let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), friend, None], depth: 0, song: false, omen: None, first: false });
         for _ in 0..WAIT_MOST * 2 + 100 {
-            s.step(&Frame { bots: 0b10, ..Default::default() });
+            s.step(&Frame { bots, ..Default::default() });
         }
-        assert_eq!(s.run.phase == Phase::Begin, friend.is_none());
-        assert_eq!(s.heroes[0].gifts.is_empty(), friend.is_none());
+        // Two people who both still choose keep nobody waiting, once there is an omen.
+        assert!(s.run.phase == Phase::Begin && s.heroes[0].gifts.is_empty());
+        assert_eq!(s.run.omen.is_some(), friend.is_some() && bots == 0);
+        if s.run.omen.is_some() {
+            let mut f = Frame::default();
+            f.inputs[1].pick = 1;
+            s.step(&f);
+            for n in 0..WAIT_MOST + 5 {
+                assert!(n >= WAIT_MOST - 5 || s.run.phase == Phase::Begin);
+                s.step(&Frame::default());
+            }
+            assert!(s.run.phase == Phase::Fight && !s.heroes[0].gifts.is_empty());
+        }
     }
 }
 
@@ -987,7 +1017,7 @@ fn no_offered_gift_is_dead() {
     let mut seen = 0;
     for seed in 0..24u64 {
         let hero = Pick { kind: KINDS[seed as usize % 8], form: (seed % 3) as u8, skin: 0, talents: [2; TALENTS], skill: 2 };
-        let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth: 0, song: false, omen: None });
+        let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth: 0, song: false, omen: None, first: false });
         let mut n = 0;
         while !s.over() && s.tick < 30_000 {
             s.step(&Frame { bots: 1, ..Default::default() });
@@ -1209,7 +1239,7 @@ impl Scene {
 
 #[test]
 fn every_art_does_what_it_says() {
-    use crate::arts::{Art::*, *};
+    use Art::*;
     let mut wrong = vec![];
     for art in ARTS.iter().copied() {
         let (kind, n) = (art.info().hero, art.info().value);
@@ -1478,7 +1508,7 @@ fn arts_are_offered() {
     let mut held = [0; 5];
     for seed in 0..16u64 {
         let hero = |n: u64| Some(Pick { kind: KINDS[n as usize % 8], form: (n % 3) as u8, skin: 0, talents: [3; TALENTS], skill: 2 });
-        let mut s = Sim::new(Setup { seed, picks: [hero(seed), hero(seed + 3), None], depth: 0, song: false, omen: None });
+        let mut s = Sim::new(Setup { seed, picks: [hero(seed), hero(seed + 3), None], depth: 0, song: false, omen: None, first: false });
         let mut offered = 0;
         while !s.over() && s.tick < 40_000 {
             s.step(&Frame { bots: 7, ..Default::default() });
@@ -1846,7 +1876,7 @@ fn under(omen: Option<Omen>, seed: u64, party: usize) -> Sim {
     for (p, kind) in picks.iter_mut().zip([Kind::Ember, Kind::Cairn, Kind::Gale]).take(party) {
         *p = Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
     }
-    let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen });
+    let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen, first: false });
     if omen.is_none() {
         // As if one were taken that changes nothing here.
         for h in &mut s.heroes {
@@ -2138,7 +2168,7 @@ fn the_leader_takes_one_of_two_omens() {
             *p = Some(Pick { kind: Kind::Rill, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
         }
         let leader = seed as usize % 2;
-        let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen: None });
+        let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen: None, first: false });
         let offer = s.heroes[leader].offers[0].clone();
         assert!(offer.kind == OfferKind::Omen && offer.cards.len() == 2 && offer.cards[0] != offer.cards[1]);
         assert!((0..SEATS).all(|i| i == leader || s.heroes[i].offers.is_empty()));
@@ -2159,10 +2189,291 @@ fn the_leader_takes_one_of_two_omens() {
         seen.extend(offer.cards.iter().map(|c| format!("{:?}", c.0)));
     }
     assert_eq!(seen.len(), OMENS.len());
+    // The two halves of an omen say the same as the whole.
+    for o in OMENS {
+        let i = o.info();
+        assert!(!i.gives.is_empty() && !i.takes.is_empty());
+        assert_eq!(numbers(i.text), &numbers(i.gives) | &numbers(i.takes), "{}", i.name);
+    }
+    // A player's first run has none.
+    let first = Sim::new(Setup { omen: None, first: true, ..under(None, 1, 3).setup });
+    assert!(first.run.omen.is_none() && first.heroes.iter().all(|h| h.offers.len() == 1 && h.offers[0].kind == OfferKind::First));
     // Whoever keeps the others waiting gets the first one.
     let mut s = under(None, 1, 3);
     s = Sim::new(Setup { omen: None, ..s.setup });
     let Card::Omen(first) = s.heroes[0].offers[0].cards[0].0 else { panic!() };
     go_on(&mut s, WAIT_MOST + 1);
     assert_eq!(s.run.omen, Some(first));
+}
+
+#[test]
+fn relics_that_change_a_rule() {
+    use Relic::*;
+    // A fight with and without the relic, against a creature that can't be beaten and doesn't move.
+    let new = |r: Option<Relic>, kind: Kind| {
+        let mut s = sim(kind, 0, 5, 0);
+        s.room = crate::rooms::hall(&[]);
+        s.heroes[0].pos = V::ZERO;
+        if let Some(r) = r {
+            s.take(0, Card::Relic(r));
+        }
+        s
+    };
+    let dummy = |s: &mut Sim, x: i32, y: i32| {
+        let t = foe(s, Foe::Mite, x, y, None);
+        let f = s.foe_mut(t).unwrap();
+        (f.hp, f.max, f.held, f.cd) = (1_000_000, 1_000_000, 50_000, 50_000);
+        t
+    };
+    let walk = Frame { inputs: [Input { mv: (0, 100), ..Default::default() }, Input::default(), Input::default()], bots: 0 };
+    let cast = Frame { inputs: [Input { act: Input::CAST, aim: (0, 100), ..Default::default() }, Input::default(), Input::default()], bots: 0 };
+
+    for (r, has) in [(true, 1), (false, 0)] {
+        // Loaded Die.
+        let mut s = new(r.then_some(LoadedDie), Kind::Ember);
+        next_room(&mut s, RoomKind::Fight);
+        assert_eq!(s.heroes[0].rerolls, has);
+        // Paper Boat.
+        let mut s = new(r.then_some(PaperBoat), Kind::Ember);
+        dummy(&mut s, 0, 4_000);
+        go_on(&mut s, 2);
+        assert!(s.heroes[0].windup > 0);
+        let from = s.heroes[0].pos;
+        for _ in 0..6 {
+            s.step(&walk);
+        }
+        assert!(s.heroes[0].attacks == has as u32 && s.heroes[0].pos.dist(from) > 1_000);
+        // Mirror Shard: one shot comes back, the next one hits.
+        let mut s = new(r.then_some(MirrorShard), Kind::Ember);
+        dummy(&mut s, 0, 3_000);
+        s.heroes[0].attack_cd = 500;
+        for _ in 0..2 {
+            s.spit(None, v(0, 1_200), v(0, -1), 300, 10, Shot::Spit);
+            go_on(&mut s, 12);
+        }
+        assert_eq!((s.heroes[0].damage_taken, s.heroes[0].damage_done), if r { (10, 60) } else { (20, 0) });
+        // Snail Shell.
+        let mut s = new(r.then_some(SnailShell), Kind::Cairn);
+        s.heroes[0].give_shield(100);
+        s.run.phase = Phase::Clear;
+        go_on(&mut s, 300);
+        next_room(&mut s, RoomKind::Fight);
+        assert_eq!(s.heroes[0].shield, 100 * has as i32);
+        // Two-Headed Coin.
+        let mut s = new(r.then_some(TwoHeadedCoin), Kind::Ember);
+        s.give(0, OfferKind::Relics, vec![(Card::Marrow(1), 0)]);
+        s.choose(0, Input::LEAVE, 0);
+        assert_eq!(s.heroes[0].marrow, if r { 60 } else { 15 });
+        // Old Key.
+        let mut s = new(r.then_some(OldKey), Kind::Ember);
+        next_room(&mut s, RoomKind::Shop);
+        let cards = &s.run.stations[0].offers[0].as_ref().unwrap().cards;
+        assert_eq!(cards.iter().filter(|c| matches!(c.0, Card::Relic(_))).count(), 2 + 2 * has as usize);
+        // Red Thread: what is left over goes on, and on.
+        let mut s = new(r.then_some(RedThread), Kind::Ember);
+        let all: Vec<u16> = (0..3).map(|n| dummy(&mut s, 0, 3_000 + 1_500 * n)).collect();
+        let far = dummy(&mut s, 0, -9_000);
+        s.foes[0].hp = 10;
+        s.foes[1].hp = 20;
+        s.hit(0, all[0], 100_000, How::Skill);
+        let left = |s: &Sim, t| s.foes.iter().find(|f| f.id == t).map_or(0, |f| f.hp);
+        let lost = 1_000_000 - left(&s, all[2]);
+        assert!((left(&s, all[1]) <= 0) == r && (lost > 90_000) == r && left(&s, far) == 1_000_000);
+        // Metronome: three casts make four fireballs.
+        let mut s = new(r.then_some(Metronome), Kind::Ember);
+        dummy(&mut s, 0, 7_500);
+        let mut balls = 0;
+        for _ in 0..3 {
+            s.heroes[0].skill_cd = 0;
+            s.step(&cast);
+            for n in 0..30 {
+                balls += (n == 0 && s.shots.iter().any(|p| p.shot == Shot::Fireball)) as u32;
+                let before = s.shots.iter().filter(|p| p.shot == Shot::Fireball).map(|p| p.id).max();
+                s.step(&Frame::default());
+                balls += (s.shots.iter().filter(|p| p.shot == Shot::Fireball).map(|p| p.id).max() > before) as u32;
+            }
+        }
+        assert_eq!((balls, s.heroes[0].casts), (3 + has as u32, 3));
+        // Nightcap.
+        let mut s = new(r.then_some(Nightcap), Kind::Ember);
+        dummy(&mut s, 0, 9_000);
+        s.run.wake = 450;
+        go_on(&mut s, 5);
+        assert_eq!(s.run.stage, if r { 0 } else { 2 });
+        s.run.phase = Phase::Clear;
+        go_on(&mut s, 2);
+        assert_eq!(s.run.stage, 2);
+        // Umbrella.
+        let mut s = new(r.then_some(Umbrella), Kind::Ember);
+        s.zone(ZoneKind::Slam, None, V::ZERO, 1_000, 1, 1, 20);
+        dummy(&mut s, 0, 9_000);
+        go_on(&mut s, 2);
+        s.hazard_hurts(0, 30);
+        assert_eq!(s.heroes[0].damage_taken, if r { 0 } else { 50 });
+        s.hurt(0, 10, None);
+        assert!(s.heroes[0].damage_taken > 0);
+        // Straw Doll.
+        let mut s = new(r.then_some(StrawDoll), Kind::Ember);
+        dummy(&mut s, 0, 9_000);
+        s.hurt(0, 10, None);
+        s.heroes[0].pos = v(0, -6_000);
+        s.hurt(0, 10, None);
+        assert_eq!(s.helpers.len(), has as usize);
+        let t = foe(&mut s, Foe::Mite, -5_000, 6_000, None);
+        let from = s.foe(t).unwrap().pos;
+        go_on(&mut s, 15);
+        // Towards the doll in the middle, not to the hero.
+        assert_eq!(s.foe(t).unwrap().pos.y > -400, r, "{from:?} {:?}", s.foe(t).unwrap().pos);
+        go_on(&mut s, 80);
+        assert!(s.helpers.is_empty());
+        // Anchor.
+        let mut s = new(r.then_some(Anchor), Kind::Ember);
+        let (near, far) = (dummy(&mut s, 0, 4_500), dummy(&mut s, 0, 7_000));
+        go_on(&mut s, 60);
+        assert!((s.foe(near).unwrap().pos.y < 3_000) == r && s.foe(far).unwrap().pos.y == 7_000);
+        // Salt Bag.
+        let mut s = new(r.then_some(SaltBag), Kind::Ember);
+        s.heroes[0].pos = v(0, -9_000);
+        let hurt = dummy(&mut s, 0, 9_000);
+        s.foe_mut(hurt).unwrap().hp = 1_000;
+        for kind in [Foe::Puffcap, Foe::Veil] {
+            let t = foe(&mut s, kind, 1_000, 8_500, None);
+            s.foe_mut(t).unwrap().cd = 0;
+        }
+        let t = foe(&mut s, Foe::Tusker, 9_000, 9_000, Some(Trait::Armoured));
+        assert_eq!(s.foe(t).unwrap().shield == 0, r);
+        for _ in 0..140 {
+            s.heroes[0].hp = 600;
+            s.step(&Frame::default());
+        }
+        let f = s.foe(hurt).unwrap();
+        assert_eq!((f.hp <= 1_000, f.shield == 0), (r, r));
+        // Tally Stick.
+        let mut s = new(r.then_some(TallyStick), Kind::Ember);
+        s.set_goal(Goal::Hold);
+        s.run.task.progress = HOLD_TICKS;
+        s.heroes[0].pos = s.run.task.at;
+        s.step_task();
+        assert_eq!(s.heroes[0].marrow, 30 * has as i32);
+        // Winding Key.
+        let mut s = new(r.then_some(WindingKey), Kind::Ember);
+        dummy(&mut s, 0, 3_000);
+        s.heroes[0].ult = ULT_FULL;
+        s.step(&Frame { inputs: [Input { act: Input::ULT, ..Default::default() }, Input::default(), Input::default()], bots: 0 });
+        assert_eq!(s.heroes[0].ult / 100, 2 * has as i32);
+        // Match Box: one attack in four.
+        let mut s = new(r.then_some(MatchBox), Kind::Ember);
+        let t = dummy(&mut s, 0, 3_000);
+        let mut burn = 0;
+        for n in 1..=8 {
+            s.heroes[0].attacks = n;
+            s.hit(0, t, 10, How::Attack);
+            burn += (s.foe(t).unwrap().burn == 50) as u8;
+            s.foe_mut(t).unwrap().burn = 0;
+        }
+        assert_eq!(burn, 2 * has);
+        // Feather Cape.
+        let mut s = new(r.then_some(FeatherCape), Kind::Ember);
+        dummy(&mut s, 0, 7_500);
+        s.step(&cast);
+        s.hurt(0, 10, None);
+        assert_eq!(s.heroes[0].damage_taken == 0, r);
+        go_on(&mut s, 11);
+        s.hurt(0, 10, None);
+        assert!(s.heroes[0].damage_taken > 0);
+        // Glass Eye.
+        let mut s = new(r.then_some(GlassEye), Kind::Ember);
+        let t = dummy(&mut s, 0, 3_000);
+        s.foe_mut(t).unwrap().fresh = false;
+        s.hurt(0, 100, None);
+        s.hit(0, t, 100, How::Gift);
+        assert_eq!((s.heroes[0].damage_taken, s.heroes[0].damage_done), if r { (120, 135) } else { (100, 100) });
+        // Butter Jar.
+        let mut s = new(r.then_some(ButterJar), Kind::Ember);
+        next_room(&mut s, RoomKind::Rest);
+        s.heroes[0].pos = s.run.stations[0].at;
+        for _ in 0..3 {
+            s.choose(0, 1, 0);
+        }
+        assert!(s.run.stations[0].offers[0].is_none());
+        s.heroes[0].hp = 100;
+        next_room(&mut s, RoomKind::Rest);
+        s.heroes[0].pos = s.run.stations[0].at;
+        s.choose(0, 1, 0);
+        assert!(s.heroes[0].hp > 100 && s.run.stations[0].offers[0].is_some() == r);
+        // Tin Cup.
+        let pay = |r: Option<Relic>| {
+            let mut s = new(r, Kind::Ember);
+            s.run.reward = Reward::None;
+            s.foes.clear();
+            s.run.age = 100;
+            s.step_run();
+            s.heroes[0].marrow
+        };
+        assert_eq!(pay(r.then_some(TinCup)) - pay(None), 8 * has as i32);
+    }
+}
+
+#[test]
+fn relics_offered_are_of_use() {
+    let mut s = under(Some(Omen::PackedChests), 1, 1);
+    let all: BTreeSet<Relic> = (0..2_000).map(|_| s.random_relic(0, &[])).collect();
+    assert!(all.len() == RELICS.len() - 3 && ![Relic::BrassScale, Relic::OldKey, Relic::SnailShell].iter().any(|r| all.contains(r)));
+    let mut s = under(Some(Omen::NoRest), 1, 2);
+    let all: BTreeSet<Relic> = (0..2_000).map(|_| s.random_relic(1, &[])).collect();
+    assert!(all.len() == RELICS.len() - 1 && !all.contains(&Relic::ButterJar));
+}
+
+#[test]
+fn feats_of_the_new_things() {
+    let has = |s: &Sim, name: &str| feats(s, 0).iter().any(|n| FEATS[*n as usize].name == name);
+    let mut s = under(Some(Omen::GlassBones), 1, 1);
+    let new = ["A new move", "Four new moves", "Good at it", "Lamplighter", "Hunter", "Not heard", "Nest breaker", "Mind the ground", "Give it back", "Seen before", "Glass climber", "Light sleeper"];
+    assert!(new.iter().all(|n| !has(&s, n)));
+    s.heroes[0].arts = ARTS[..1].to_vec();
+    assert!(has(&s, "A new move") && !has(&s, "Four new moves"));
+    s.heroes[0].arts = ARTS[..4].to_vec();
+    assert!(has(&s, "Four new moves"));
+    s.run.phase = Phase::Fight;
+    for (goal, name) in [(Goal::Hunt, "Hunter"), (Goal::Quiet, "Not heard"), (Goal::Nests, "Nest breaker")] {
+        for n in 0..3 {
+            assert!(!has(&s, name) && has(&s, "Good at it") == (s.run.goals.iter().map(|g| g[1]).sum::<u16>() >= 6), "{name} {n}");
+            s.set_goal(goal);
+            s.foes.clear();
+            if goal == Goal::Quiet { s.end_task() } else { s.step_task() }
+        }
+        assert!(has(&s, name), "{name}");
+    }
+    assert!(has(&s, "Good at it"));
+    s.set_goal(Goal::Light);
+    s.run.task.route.clear();
+    s.run.age = 60;
+    s.step_task();
+    assert!(has(&s, "Lamplighter"));
+    for n in 0..10 {
+        assert!(!has(&s, "Mind the ground"), "{n}");
+        let t = foe(&mut s, Foe::Mite, 1_000, 0, None);
+        s.scald(t, 100);
+    }
+    assert!(has(&s, "Mind the ground"));
+    let t = foe(&mut s, Foe::Pilferer, 1_000, 0, None);
+    s.heroes[0].marrow = 50;
+    s.steal(t, 0);
+    assert!(!has(&s, "Give it back") && s.heroes[0].marrow == 38);
+    s.hit(0, t, 100_000, How::Skill);
+    assert!(has(&s, "Give it back") && s.heroes[0].marrow == 50);
+    let e = EVENTS.iter().position(|e| e.after > 0).unwrap() as u8;
+    s.run.seen_events.push(e);
+    assert!(has(&s, "Seen before"));
+    s.run.phase = Phase::Won;
+    assert!(has(&s, "Glass climber") && !has(&s, "Light sleeper"));
+    s.run.omen = Some(Omen::ShallowSleep);
+    assert!(!has(&s, "Glass climber") && has(&s, "Light sleeper"));
+}
+
+#[test]
+fn there_is_as_much_as_there_should_be() {
+    assert_eq!((RELICS.len(), EVENTS.len(), OMENS.len(), GOALS.len(), HAZARDS.len()), (60, 32, 20, 5, 4));
+    let of = |w| EVENTS.iter().filter(|e| e.world == w).count();
+    assert!((0..4).all(|w| of(w) >= 4) && EVENTS.iter().filter(|e| e.after > 0).count() == 6);
 }

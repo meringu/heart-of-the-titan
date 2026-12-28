@@ -28,7 +28,7 @@ fn setup(seed: u64, people: usize) -> Setup {
     for (p, kind) in picks.iter_mut().zip(kinds).take(people) {
         *p = Some(Pick { kind, form: 0, skin: 0, talents: [2; TALENTS], skill: 1 });
     }
-    Setup { seed, picks, depth: 0, song: false, omen: None }
+    Setup { seed, picks, depth: 0, song: false, omen: None, first: false }
 }
 
 impl Net {

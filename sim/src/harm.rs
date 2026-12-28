@@ -53,6 +53,9 @@ impl Sim {
         if h.has(Relic::RunnersBell) && h.since_walk < 40 {
             k += 20;
         }
+        if h.has(Relic::GlassEye) {
+            k += 35;
+        }
         if h.shield > 0 {
             k += h.gift(Gift::Bulwark);
         }
@@ -139,7 +142,7 @@ impl Sim {
         if thorny && cool && direct {
             f.damped = 40;
         }
-        let dead = f.hp <= 0;
+        let (dead, beyond) = (f.hp <= 0, -f.hp);
         if blocked {
             self.events.push(Event::Blocked { at });
         }
@@ -160,6 +163,31 @@ impl Sim {
         self.after_hit(i, t, damage, how, critical, at);
         if dead {
             self.foe_down(i, t, how);
+            if beyond > 0
+                && self.heroes[i].has(Relic::RedThread)
+                && let Some(next) = self.nearest_foe(at, 5_000)
+                && let Some(to) = self.foe(next).map(|f| f.pos)
+            {
+                self.events.push(Event::Bolt { from: at, to });
+                self.pass_on(i, next, beyond);
+            }
+        }
+    }
+
+    /// Damage that has been worked out already goes on to another creature, and from there to the next.
+    fn pass_on(&mut self, i: usize, t: u16, amount: i32) {
+        let Some(f) = self.foe_mut(t) else { return };
+        let soaked = amount.min(f.shield);
+        f.shield -= soaked;
+        f.hp -= amount - soaked;
+        let (at, beyond) = (f.pos, -f.hp);
+        self.events.push(Event::Hit { at, foe: t, amount, by: i as u8, how: How::Gift, critical: false });
+        self.heroes[i].damage_done += amount;
+        if beyond >= 0 {
+            self.foe_down(i, t, How::Gift);
+            if beyond > 0 && let Some(next) = self.nearest_foe(at, 5_000) {
+                self.pass_on(i, next, beyond);
+            }
         }
     }
 
@@ -187,6 +215,9 @@ impl Sim {
                 let thirst = g(self, Gift::Thirst);
                 if thirst > 0 {
                     self.heal(None, i, (damage * thirst / 100).max(1));
+                }
+                if self.heroes[i].has(Relic::MatchBox) && self.heroes[i].attacks.is_multiple_of(4) {
+                    self.give_burn(i, t, 50);
                 }
                 let bite = g(self, Gift::SwarmAttack);
                 if bite > 0 && self.rng.below(5) == 0 {
@@ -546,6 +577,7 @@ impl Sim {
         // Stolen marrow goes back to whom it was taken from.
         if f.pouch() > 0 {
             self.heroes[f.boss.left as usize].marrow += f.pouch();
+            self.run.returned += 1;
             self.events.push(Event::Marrow { hero: f.boss.left, amount: f.pouch() });
         }
 
@@ -733,6 +765,12 @@ impl Sim {
         if trail > 0 && walking && self.tick.is_multiple_of(6) && self.fighting() {
             self.zone(ZoneKind::Fire, Some(i as u8), at, 900, 0, 51, trail);
         }
+        if self.heroes[i].has(Relic::Anchor) && self.heroes[i].still() && self.fighting() {
+            for t in self.foes_within(at, 5_000) {
+                let Some(away) = self.foe(t).map(|f| at - f.pos).filter(|a| a.len() > 1_600) else { continue };
+                self.shove(t, away.with_len(60));
+            }
+        }
         let halo = self.heroes[i].art(Art::Halo);
         if beat && halo > 0 && self.fighting() {
             for t in self.foes_within(at, 2_000) {
@@ -814,6 +852,9 @@ impl Sim {
         if self.wake_stage() >= 3 {
             k += 20;
         }
+        if self.heroes[i].has(Relic::GlassEye) {
+            k += 20;
+        }
         // Whoever stays too long in one room is hurt more and more, so every fight ends.
         k += (self.run.age.saturating_sub(LINGER) / 10) as i32;
         if let Some(f) = from.and_then(|(t, _)| self.foe(t)) {
@@ -842,6 +883,7 @@ impl Sim {
         self.events.push(Event::Hurt { hero: i as u8, amount });
         self.heroes[i].hurt_by = from.map(|(_, kind)| kind);
         if let Some((t, _)) = from
+            && !self.salted()
             && self.foe(t).is_some_and(|f| f.elite == Some(Trait::Thirsty) || f.kind == Foe::Leech)
             && let Some(f) = self.foe_mut(t)
         {
@@ -875,6 +917,10 @@ impl Sim {
         if self.heroes[i].has(Relic::WaspNest) && self.heroes[i].wasp == 0 {
             self.heroes[i].wasp = 20;
             self.hatch(i, at, 16);
+        }
+        if self.heroes[i].has(Relic::StrawDoll) && !self.heroes[i].doll {
+            self.heroes[i].doll = true;
+            self.helper(HelperKind::Doll, i, at, 0, 80);
         }
         let h = &mut self.heroes[i];
         if h.has(Relic::FrozenTear) && !h.tear && h.hp > 0 && h.hp * 3 < h.max_hp() {
