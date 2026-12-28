@@ -320,7 +320,8 @@ function drawMarks(hud) {
     placed.push({ px, py, w: half * 2 - 16, h: e.h });
     place(e, px - half + 8, py, m, away, friend ? friend.helped : m.held);
   }
-  put("toasts", Math.round(doorsEnd), (v) => {
+  // Messages come below the doors' labels and below what a goal asks for.
+  put("toasts", Math.round(Math.max(doorsEnd, $("task").hidden ? 0 : base - 6)), (v) => {
     $("toasts").style.top = v ? `${v + 8}px` : "";
     $("toasts").classList.toggle("doors", v > 0);
     measure();
