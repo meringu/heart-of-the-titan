@@ -40,7 +40,7 @@ export function drawRun(hud, thumb) {
   memories.push(...fresh.memories);
   for (const name of fresh.feats) {
     const f = cat.feats.find((x) => x.name === name);
-    toast("feat", `Feat: ${name}`, `${f.text}. ${f.pays} echoes`);
+    toast("feat", `Feat: ${name}`, `${stop(f.text)} ${f.pays} echoes`);
   }
   for (const n of hud.news) news(n, hud);
 
@@ -134,6 +134,7 @@ function drawBoss(hud) {
   put("boss", b?.foe ?? "", (v) => {
     $("boss").hidden = !v;
     if (v) $("boss").firstElementChild.textContent = foe(v).name;
+    findBase();
   });
   if (!b) return;
   const [bar, over] = $("boss").lastElementChild.children;
@@ -151,6 +152,7 @@ function drawTask(hud, now) {
   put("task", t?.goal ?? "", (id) => {
     $("task").hidden = !id;
     text.textContent = "";
+    put("task-text", null, findBase);
     if (!id) return;
     $("task").className = id;
     name.replaceChildren(icon(id), goal(id).name, h("span"));
@@ -163,6 +165,10 @@ function drawTask(hud, now) {
   });
   if (!t) return;
   if (text.textContent && now > since.goal) text.textContent = "";
+  put("task-text", text.textContent, () => {
+    $("hud").style.setProperty("--task", $("task").offsetHeight + "px");
+    findBase();
+  });
   put("task-seconds", t.seconds ?? "", (v) => (name.lastElementChild.textContent = v === "" ? "" : `${v} s`));
   put("task-part", Math.round(t.part * 100), (v) => {
     bar.firstElementChild.style.scale = `${v / 100} 1`;
@@ -235,7 +241,7 @@ function markText(m, hud) {
 
 /** The top of the room: labels begin below the friends' bars, and messages below the labels of the doors. */
 let base = 72;
-const findBase = () => (base = Math.max($("top").getBoundingClientRect().bottom, $("friends-bars").childElementCount ? $("friends-bars").getBoundingClientRect().bottom : 0) + 6);
+const findBase = () => (base = Math.max(...["top", "friends-bars", "boss", "task"].map((id) => ($(id).childElementCount ? $(id).getBoundingClientRect().bottom : 0))) + 6);
 
 function place(e, x, y, m, away, held) {
   e.box.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
@@ -251,6 +257,11 @@ function rowOfDoors(doors, w) {
   const at = doors.map((m) => Math.min(Math.max(m.x * w, wide / 2 + 6), w - wide / 2 - 6));
   const order = at.map((_, i) => i).sort((a, b) => doors[a].x - doors[b].x);
   for (let n = 1; n < order.length; n++) at[order[n]] = Math.max(at[order[n]], at[order[n - 1]] + step);
+  // Pushing goes to the right only, so the row moves back to where its doors are.
+  const off = at.reduce((sum, x, i) => sum + x - doors[i].x * w, 0) / Math.max(at.length, 1);
+  const crowded = order.some((i, n) => n && at[i] - at[order[n - 1]] <= step + 0.5);
+  let least = wide / 2 + 6;
+  if (crowded) for (const i of order) (at[i] = Math.max(at[i] - off, least)), (least = at[i] + step);
   let most = w - wide / 2 - 6;
   for (const i of order.reverse()) (at[i] = Math.min(at[i], most)), (most = at[i] - step);
   return { wide, at };
@@ -310,6 +321,7 @@ function drawMarks(hud) {
   }
   put("toasts", Math.round(doorsEnd), (v) => {
     $("toasts").style.top = v ? `${v + 8}px` : "";
+    $("toasts").classList.toggle("doors", v > 0);
     measure();
   });
   for (const [key, e] of marks) if (!seen.has(key)) e.box.remove(), marks.delete(key);

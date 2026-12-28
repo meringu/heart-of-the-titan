@@ -300,6 +300,7 @@ function dailyPage() {
       h("div", null,
         h("b", null, `${k.name}, ${k.forms[pick.form].name}`),
         h("p.soft", null, setup.depth ? `Depth ${setup.depth}: ${cat.depths.slice(0, setup.depth).join(". ")}.` : "Depth 0, the plain rules."),
+        setup.omen ? h("p.soft", null, `${omen(setup.omen).name}: ${stop(omen(setup.omen).text)}`) : null,
       ),
     ),
     mine && !running

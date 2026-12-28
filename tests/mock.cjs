@@ -16,6 +16,7 @@ function mock(catalog, still) {
     card({ gift: "CinderAttack", value: 20 }), card({ gift: "StormAttack", rarity: 1, value: 49 }), card({ gift: "RotSkill", rarity: 2, value: 14 })] };
   const m = (window.mock = {
     hud: base(), orders: [], received: [], card, first, frozen: still,
+    arts: (kind) => catalog.arts.filter((a) => a.hero === kind).map((a) => a.id),
     last: (t) => m.orders.filter((o) => o.t === t).at(-1),
     set(o) {
       const { tally, ...rest } = o;

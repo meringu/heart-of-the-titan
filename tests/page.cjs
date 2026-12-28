@@ -20,7 +20,7 @@ const errors = [];
 
 /** Progress of someone who has played for a while. */
 const PLAYED = {
-  v: 1, echoes: 214, heroes: ["Rill", "Knell"], forms: { Ember: [1], Gale: [1, 2] }, talents: [2, 5, 0, 1, 0, 1, 0, 0, 3, 0, 0, 0], depth: 6, memories: 9,
+  v: 2, echoes: 214, heroes: ["Rill", "Knell"], forms: { Ember: [1], Gale: [1, 2] }, talents: [2, 1, 0, 1, 0, 1, 0, 0, 2, 0, 0, 0], depth: 6, memories: 9,
   feats: ["Inside", "Through the shell", "Out of breath", "Swallowed", "Stopped", "Untouched"],
   seen: { gifts: ["CinderAttack", "Bellows", "Pyre", "Steam"], relics: ["OldBoot", "Cork", "Lens"], foes: ["Mite", "Spitter", "Tusker", "Hermit", "Gnat", "Choir", "Antibody"] },
   records: { Ember: { runs: 14, wins: 3, rooms: 24, depth: 4, fastest: 702, hit: 1240, kills: 388 }, Gale: { runs: 3, wins: 0, rooms: 11, hit: 310, kills: 120 } },
@@ -34,7 +34,17 @@ const GIFTS = [["CinderAttack", 0, 2, 32], ["RotSkill", 2, 0, 14], ["StormUltima
 const FIGHT = { phase: "fight", offer: null, world: 1, step: 2, rooms: 9, wake: 0.47, stage: 2, beat: 0.4, skill: 0.4, skill_seconds: 2.6, ult: 0.72, marrow: 134, gifts: GIFTS, relics: ["OldBoot", "Cork"],
   tally: { fought: 341, kills: 143, elites: 2, nerves: 1, flawless: 3, echoes: 36, score: 1530, feats: [0, 1], met: ["Mite", "Gnat"] } };
 const CLEAR = { ...FIGHT, phase: "clear", skill: 1, skill_seconds: 0 };
-const mark = (o) => ({ room: null, reward: null, spirit: null, foe: null, hero: null, held: 0, ...o });
+const mark = (o) => ({ room: null, reward: null, spirit: null, foe: null, hero: null, goal: null, hidden: false, held: 0, ...o });
+const door = (x, room, o) => mark({ t: "door", x, y: 0.28, room, ...o });
+const task = (goal, o) => ({ task: { goal, fate: "open", part: 0.4, hp: null, seconds: null, ...o }, room: "fight", step: 2 });
+const GOALS = ["Hold", "Nests", "Light", "Hunt", "Quiet"].map((g) => "goal " + g);
+/** Runs that ended, newest first. */
+const PAST = [
+  { hero: "Ember", form: 1, depth: 4, omen: "GlassBones", mode: "solo", how: "stopped", world: 3, step: 5, rooms: 24, fought: 702, gifts: GIFTS, relics: ["OldBoot", "Cork"], arts: ["FlyingSparks"] },
+  { hero: "Knell", form: 0, depth: 0, omen: "LoudHearts", mode: "trial", trial: "bells", how: "fell", world: 1, step: 3, rooms: 10, fought: 301, gifts: [], relics: [], arts: [] },
+  { hero: "Gale", form: 2, depth: 2, omen: "ManyTasks", mode: "daily", how: "left", world: 0, step: 2, rooms: 3, fought: 96, gifts: GIFTS.slice(0, 2), relics: [], arts: [] },
+];
+const TRIED = { tinder: { tries: 2, won: true, score: 5120, rooms: 24, fastest: 655 }, garden: { tries: 1, won: false, score: 1240, rooms: 11 } };
 
 /** Every screen: how to get there from the menu. In the page, `mock.set` changes what the game says. */
 const SCREENS = {
@@ -48,15 +58,31 @@ const SCREENS = {
   room: { go: async (p) => (await p.click("#friends"), await p.click("#host"), await p.waitForFunction(() => document.querySelector("#seats li:not(.empty)") && document.querySelector("#net-status").textContent.includes("Waiting"))) },
   daily: { go: (p) => p.click("#daily"), more: { daily: { [Math.floor(Date.now() / 86_400_000)]: { run: "x", hero: "Gale", form: 1, depth: 2, score: 3120, won: true, rooms: 24 }, [Math.floor(Date.now() / 86_400_000) - 2]: { run: "y", hero: "Knell", form: 0, depth: 0, score: 810, won: false, rooms: 7 } } } },
   talents: { go: (p) => p.click("#talents") },
-  ...Object.fromEntries(["Creatures", "Gifts", "Relics", "Memories", "Feats", "Records"].map((t) => [`book-${t.toLowerCase()}`, { go: async (p) => {
+  ...Object.fromEntries(["Creatures", "Gifts", "Arts", "Omens", "Rooms", "Relics", "Memories", "Feats", "Records"].map((t) => [`book-${t.toLowerCase()}`, { go: async (p) => {
     await p.click("#book");
     await p.click(`#tabs button:text-is("${t}")`);
-    if (t === "Gifts") await p.click("#page details:first-of-type summary");
+    if (["Gifts", "Arts"].includes(t)) await p.click("#page details:first-of-type summary");
   } }])),
   how: { go: (p) => p.click("nav [data-open=how]") },
   settings: { go: (p) => p.click("#menu [data-open=settings]") },
   ask: { saved: true, go: (p) => p.click("#play") },
+  "details-looks": { more: { records: { ...PLAYED.records, Ember: { ...PLAYED.records.Ember, depth: 5, forms: { 0: 1, 1: 5 } } }, choice: { ...PLAYED.choice, skins: { Ember: 2 } } }, go: async (p) => (await p.click("#about"), await p.locator("#hero-more").evaluate((e) => e.scrollIntoView())) },
+  "details-shut": { go: async (p) => (await p.locator("#heroes input[value=Fern]").check({ force: true }), await p.click("#about"), await p.locator("#hero-more").evaluate((e) => e.scrollIntoView())) },
+  trials: { more: { trials: TRIED }, go: async (p) => (await p.click("#daily"), await p.click('#runs-tabs button:text-is("Trials")')) },
+  history: { more: { history: PAST }, go: async (p) => (await p.click("#book"), await p.click('#tabs button:text-is("Records")'), await p.locator("#page details summary").first().click(), await p.locator("#page details").first().evaluate((e) => e.scrollIntoView())) },
   first: { run: {} },
+  omen: { omens: true, run: {} },
+  "omen-long": { omens: true, run: {}, then: () => mock.set({ offer: { ...mock.hud.offer, n: 1, cards: [mock.card({ t: "omen", omen: "TwoVoices" }), mock.card({ t: "omen", omen: "UneasyGround" })] } }) },
+  "omen-wait": { party: 2, run: { offer: null, omen: null }, then: () => (mock.hud.heroes[1].choosing = true) },
+  "first-late": { party: 3, run: {}, then: () => (mock.hud.heroes[2].choosing = true) },
+  art: { run: CLEAR, then: () => mock.set({ offer: { kind: "art", spirit: null, event: null, station: false, leave: true, reroll: false, cards: mock.arts("Ember").slice(0, 3).map((art) => mock.card({ t: "art", art })) } }) },
+  ...Object.fromEntries([["Hold", {}], ["Nests", { part: 0.67 }], ["Light", { hp: 0.7 }], ["Hunt", { seconds: 23 }], ["Quiet", { part: 0.82 }]].flatMap(([g, o]) => [
+    [`task-${g.toLowerCase()}`, { run: { ...FIGHT, ...task(g, o) } }],
+    [`task-${g.toLowerCase()}-later`, { more: { hints: [...PLAYED.hints, ...GOALS] }, run: { ...FIGHT, ...task(g, o), marks: [mark({ t: "goal", x: 1.5, y: 0.4, goal: g })] } }],
+  ])),
+  "task-news": { more: { hints: [...PLAYED.hints, ...GOALS] }, run: { ...FIGHT, ...task("Hunt", { fate: "reached" }) }, then: () => mock.set({ news: [{ t: "goal", goal: "Hunt", reached: true }, { t: "goal", goal: "Light", reached: false }, { t: "stolen", amount: 12 }] }) },
+  doors4: { party: 3, run: { ...CLEAR, marks: [door(0.12, "fight", { reward: "gift", spirit: "Cinder", goal: "Quiet" }), door(0.38, "fight", { reward: "art", goal: "Light", held: 0.5 }), door(0.62, "elite", { reward: "relic" }), door(0.88, null, { hidden: true })] }, then: () => mock.set({ news: [{ t: "clear" }, { t: "goal", goal: "Quiet", reached: true }] }) },
+  "doors-near": { run: { ...CLEAR, marks: [door(0.44, "fight", { reward: "gift", spirit: "Storm" }), door(0.5, "event"), door(0.56, "boss", { foe: "RootMother" })] }, then: () => mock.set({ news: [{ t: "clear" }] }) },
   fight: { run: FIGHT, then: () => mock.set({ numbers: [[0.4, 0.4, 32, "hit"], [0.6, 0.42, 128, "critical"], [0.5, 0.56, 18, "hurt"], [0.45, 0.6, 30, "heal"], [0.7, 0.5, 9, "slow"]].map(([x, y, n, t]) => ({ x, y, n, t })) }), wait: 130 },
   low: { run: { ...FIGHT, stage: 4, wake: 0.97, ult: 1, skill: 1, skill_seconds: 0 }, then: () => ((mock.hud.heroes[0].hp = 61), (mock.hud.heroes[0].shield = 90), mock.set({ news: [{ t: "stage", stage: 4, calmed: false }] })) },
   friends3: { party: 3, run: { ...FIGHT, marks: [mark({ t: "friend", x: 0.7, y: 0.6, hero: 1 }), mark({ t: "friend", x: 1.4, y: 0.4, hero: 2 })] }, then: () => (Object.assign(mock.hud.heroes[1], { down: true, hp: 0, helped: 0.4 }), Object.assign(mock.hud.heroes[2], { hp: 300, choosing: true }), mock.set({ news: [{ t: "down", hero: 1 }] })) },
@@ -76,11 +102,16 @@ const SCREENS = {
   song: { run: { ...FIGHT, phase: "song", world: 3, step: 5 }, then: () => mock.set({ offer: { kind: "song", spirit: null, event: null, station: false, leave: false, reroll: false, cards: [mock.card({ t: "stop" }), mock.card({ t: "sing" })] } }) },
   pause: { run: FIGHT, go: (p) => p.click("#pause") },
   build: { run: CLEAR, go: async (p) => (await p.click("#build"), await p.click("#pack-body summary")) },
+  "build-full": { run: { ...CLEAR, omen: "UneasyGround", arts: ["FlyingSparks"] }, go: (p) => p.click("#build") },
+  "pause-omen": { run: { ...FIGHT, omen: "ShallowSleep", depth: 12 }, go: (p) => p.click("#pause") },
+  broken: { run: FIGHT, go: (p) => p.evaluate(() => document.getElementById("game").dispatchEvent(new Event("webglcontextlost"))) },
   replaying: { run: { ...FIGHT, replaying: 3000, tick: 2200 } },
   lost: { run: { ...FIGHT, lost: true } },
   hint: { run: FIGHT, more: { hints: [] } },
   "end-lost": { run: { ...FIGHT, tally: { ...FIGHT.tally, feats: [0, 1, 23], memories: 1 } }, then: () => mock.set({ phase: "lost" }), wait: 4600 },
   "end-stopped": { party: 3, run: { ...FIGHT, world: 3, step: 5, rooms: 24, depth: 6 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 248, feats: [0, 1, 2, 3, 4, 8, 9] } }), wait: 5400 },
+  "end-felled": { more: { echoes: 200 }, run: { ...FIGHT, omen: "Giants" }, then: () => mock.set({ phase: "lost", tally: { felled: "Angler", feats: [0, 1] } }), wait: 4600 },
+  "end-trial": { more: { trials: { tinder: TRIED.tinder } }, start: async (p) => (await p.click("#daily"), await p.click('#runs-tabs button:text-is("Trials")'), await p.click(".trials li:nth-child(2) button")), run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 150, feats: [0, 1] } }), wait: 5400 },
   "end-sang": { run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 2, echoes: 180, feats: [5] } }), wait: 5400 },
 };
 
@@ -145,11 +176,13 @@ function faults(touch) {
     if (touch && e.matches("label:has(input[type=radio])") && (r.width < 41.5 || r.height < 43.5)) out.push(`${name(e)} is ${Math.round(r.width)}×${Math.round(r.height)}`);
   }
   // Things that stand still in a run must not lie on each other.
-  const parts = [...document.querySelectorAll("#wake, #where, #pause, #friends-bars, #boss, #toasts > *, #mine, #skill, #ult, #hint, #memory, #offer")].filter((e) => !top && e.closest("#hud, #toasts") && !document.getElementById("hud").hidden && seen(e));
+  const parts = [...document.querySelectorAll("#wake, #where, #pause, #friends-bars, #boss, #toasts > *, #mine, #skill, #ult, #hint, #memory, #offer, #task, .mark")].filter((e) => !top && e.closest("#hud, #toasts") && !document.getElementById("hud").hidden && seen(e));
   for (const [i, a] of parts.entries()) {
     for (const o of parts.slice(i + 1)) {
       const [x, y] = [a.getBoundingClientRect(), o.getBoundingClientRect()];
       if (a.id === "friends-bars" && o.matches(".toast")) continue;
+      // The sheet of a place covers what is behind it.
+      if ([a, o].some((e) => e.matches(".mark")) && [a, o].some((e) => e.id === "offer")) continue;
       if (x.width && y.width && Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 2) out.push(`${name(a)} lies on ${name(o)}`);
     }
   }
@@ -165,7 +198,8 @@ async function screens() {
       const p = await page(size, stored);
       if (s.run) {
         if (s.party) await p.evaluate(() => (document.getElementById("setup").click(), (document.getElementById("bot-2").value = "Knell"), document.getElementById("bot-2").dispatchEvent(new Event("change")), document.getElementById("setup-dialog").close()));
-        await p.click("#play");
+        if (s.omens) await p.evaluate(() => (mock.omens = true));
+        await (s.start ? s.start(p) : p.click("#play"));
         await p.waitForFunction(() => !document.getElementById("hud").hidden);
         await p.evaluate((o) => mock.set(o), s.run);
         await p.waitForTimeout(60);
@@ -342,7 +376,7 @@ async function buying() {
   assert.deepEqual(await p.evaluate(() => [mock.menu.hero, mock.menu.form]), ["Wisp", 1], "but it can be looked at");
   await p.context().close();
 
-  const t = await page(PHONE, { progress: { ...PLAYED, echoes: 65 } }, false);
+  const t = await page(PHONE, { progress: { ...PLAYED, echoes: 155 } }, false);
   await t.tap("#talents");
   await t.locator("#talent-list button").first().tap();
   k = await progress(t);
@@ -656,11 +690,167 @@ async function friends() {
   console.log("friends play together");
 }
 
+/** Omens, arts, looks, trials and the history, and that a new player sees none of them in the menu. */
+async function more() {
+  const calm = await page(PHONE, null, false);
+  assert.equal((await calm.textContent("#daily")).trim(), "Daily");
+  await calm.tap("#about");
+  assert.equal((await calm.textContent("#hero-more")).trim(), "", "a first-time player sees no looks and arts");
+  await calm.keyboard.press("Escape");
+  await calm.tap("#daily");
+  assert.equal(await calm.locator("#runs-tabs button:visible").count() > 1, false, "and no trials");
+  await calm.keyboard.press("Escape");
+  await calm.tap("#book");
+  assert.doesNotMatch(await calm.textContent("#tabs"), /Arts|Omens|Rooms/);
+  await calm.context().close();
+
+  // Every omen says what it gives and what it takes. The rules count to 1000, the page in percent.
+  const p = await page(PHONE, { progress: PLAYED }, false);
+  const texts = await p.evaluate(async () => {
+    const { cat, omenParts } = await import("/web/text.js");
+    return { parts: cat.omens.map((o) => [o.id, omenParts(o).map((x) => x[0]).join("")]), all: JSON.stringify(cat) };
+  });
+  for (const [id, signs] of texts.parts) assert(signs.includes("+") && signs.includes("-"), `${id} is split into what it gives and takes: ${signs}`);
+  assert.doesNotMatch(texts.all, /of 1000/, "parts of 1000 are for the rules, not for people");
+  await p.evaluate(() => (mock.omens = true));
+  await p.tap("#play");
+  await p.evaluate(() => (mock.hud.offer.n = 7));
+  await p.waitForTimeout(900);
+  await p.locator("#offer .card").nth(1).tap();
+  await p.waitForTimeout(100);
+  assert.deepEqual(await p.evaluate(() => mock.orders.filter((o) => o.pick).map((o) => [o.pick, o.offer])), [[2, 7]], "a pick names its offer");
+  assert.equal(await p.evaluate(() => mock.hud.omen), "ManyTasks");
+  assert.equal((await p.textContent("#offer h2")).trim(), "Choose your first gift");
+
+  // The merchant shows help first. A number key takes what stands at that place.
+  const shop = (n) => mock.set({ phase: "clear", rerolls: 1, offer: { n, kind: "shop", spirit: null, event: null, station: true, leave: false, reroll: false, cards: [mock.card({ t: "relic", relic: "Cork", price: 9 }), mock.card({ t: "relic", relic: "Lens", price: 9 }), mock.card({ t: "calm", amount: 110, price: 9 })] } });
+  await p.evaluate(shop, 8);
+  await p.waitForTimeout(500);
+  assert.match(await p.locator("#offer .card").first().textContent(), /Calm the Titan.*11%/);
+  await p.keyboard.press("1");
+  await p.waitForTimeout(60);
+  assert.deepEqual(await p.evaluate(() => ((o) => [o.pick, o.offer])(mock.orders.filter((o) => o.pick).at(-1))), [3, 8]);
+  for (const [button, pick] of [[0, 14], [1, 15]]) {
+    await p.evaluate(() => (mock.hud.offer = null));
+    await p.waitForTimeout(60);
+    await p.evaluate((n) => mock.set({ phase: "clear", rerolls: 1, offer: { ...structuredClone(mock.first), n, kind: "spirit", spirit: "Cinder", leave: true, reroll: true } }), 20 + pick);
+    await p.waitForTimeout(800);
+    await p.locator("#offer footer button").nth(button).tap();
+    await p.waitForTimeout(60);
+    assert.deepEqual(await p.evaluate(() => ((o) => [o.pick, o.offer])(mock.orders.filter((o) => o.pick).at(-1))), [pick, 20 + pick]);
+  }
+  await p.context().close();
+
+  // On a wide screen the game leaves room for the sheet of a place.
+  const w = await page([844, 390], { progress: PLAYED }, false);
+  await w.tap("#play");
+  await w.evaluate(shop, 3);
+  await w.waitForFunction(() => mock.last("look").side === true);
+  await w.evaluate(() => (mock.hud.offer = null));
+  await w.waitForFunction(() => mock.last("look").side === false);
+  assert.equal(await w.evaluate(() => mock.last("look").calm), false);
+  await w.emulateMedia({ reducedMotion: "reduce" });
+  await w.waitForFunction(() => mock.last("look").calm === true);
+  await w.context().close();
+
+  // Looks: won by winning, kept by hero, and sent with the pick.
+  const l = await page(PHONE, { progress: { ...PLAYED, records: { ...PLAYED.records, Ember: { ...PLAYED.records.Ember, wins: 0, depth: 0 } } } }, false);
+  const win = async (o) => {
+    await l.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ...o.tally, ending: 1, feats: [] } }), { ...FIGHT, tick: 900, ...o });
+    await l.waitForFunction(() => !document.getElementById("end").hidden);
+  };
+  await l.tap("#about");
+  assert.equal(await l.locator("#hero-more input:enabled").count(), 1);
+  await l.keyboard.press("Escape");
+  await l.tap("#play");
+  await win({ depth: 5, omen: "Giants", arts: ["FlyingSparks"] });
+  assert.match(await l.textContent("#end-body"), /New look: Moss.*New look: Gilded/);
+  await l.tap("#done");
+  await l.tap("#about");
+  await l.locator("#hero-more input[value='2']").check({ force: true });
+  assert.equal(await l.evaluate(() => mock.menu.skin), 2);
+  await l.keyboard.press("Escape");
+  await l.locator("#heroes input[value=Gale]").check({ force: true });
+  assert.equal(await l.evaluate(() => mock.menu.skin), 0, "looks are per hero");
+  await l.locator("#heroes input[value=Ember]").check({ force: true });
+  await l.tap("#play");
+  assert.equal(await l.evaluate(() => mock.setup.picks[0].skin), 2);
+  let k = await progress(l);
+  assert.equal(k.history.length, 1);
+  assert.deepEqual([k.history[0].how, k.history[0].omen, k.history[0].arts, k.history[0].gifts.length, k.history[0].rooms], ["stopped", "Giants", ["FlyingSparks"], 7, 9]);
+  assert.equal(k.records.Ember.forms[1], 5, "the deepest win is kept by form");
+  await l.context().close();
+
+  // Ranks that talents don't have any more are paid back, once.
+  const old = await page(PHONE, { progress: { ...PLAYED, v: 1, echoes: 10, talents: [5, 5, 3, 1, 4, 4, 4, 4, 4, 4, 4, 1] } });
+  const back = [20 * 9, 25 * 12, 30 * 3, 0, 15 * 7, 0, 30 * 7, 35 * 7, 25 * 7, 30 * 7, 25 * 7, 0].reduce((a, b) => a + b);
+  for (let i = 0; i < 2; i++) {
+    const k = await progress(old);
+    assert.deepEqual([k.v, k.echoes, k.talents], [2, 10 + back, [3, 2, 2, 1, 2, 4, 2, 2, 2, 2, 2, 1]]);
+    await old.reload();
+    await old.waitForFunction(() => document.getElementById("loading").hidden);
+  }
+  await old.context().close();
+
+  // Whoever knows every memory reads what an event gives them instead of one.
+  for (const [memories, text] of [[9, /Look through them.*A memory, and 30 marrow/], [24, /Look through them.*80 marrow/]]) {
+    const e = await page(PHONE, { progress: { ...PLAYED, memories } }, false);
+    await e.tap("#play");
+    await e.evaluate(() => mock.set({ phase: "clear", offer: { n: 4, kind: "event", spirit: null, event: 3, station: true, leave: false, reroll: false, cards: [0, 1].map((choice) => mock.card({ t: "choice", choice })) } }));
+    await e.waitForTimeout(100);
+    assert.match(await e.textContent("#offer ul"), text);
+    await e.evaluate((o) => mock.set({ ...o, tick: 900 }), CLEAR);
+    await e.waitForTimeout(500);
+    await e.reload();
+    await e.waitForFunction(() => document.getElementById("loading").hidden);
+    await e.tap("#resume");
+    await e.waitForTimeout(100);
+    await e.evaluate(() => mock.set({ phase: "clear", offer: { n: 4, kind: "event", spirit: null, event: 3, station: true, leave: false, reroll: false, cards: [0, 1].map((choice) => mock.card({ t: "choice", choice })) } }));
+    await e.waitForTimeout(100);
+    assert.match(await e.textContent("#offer ul"), text, "also after a reload");
+    await e.context().close();
+  }
+
+  // The history holds twenty runs.
+  const y = await page(PHONE, { progress: { ...PLAYED, history: Array(20).fill(PAST[1]) } }, false);
+  await y.tap("#play");
+  await y.evaluate((o) => mock.set({ ...o, phase: "lost" }), FIGHT);
+  await y.waitForFunction(() => !document.getElementById("end").hidden);
+  k = await progress(y);
+  assert.deepEqual([k.history.length, k.history[0].how], [20, "fell"]);
+  await y.context().close();
+
+  // Trials.
+  const r = await page(PHONE, { progress: { ...PLAYED, echoes: 0, depth: 0 } }, false);
+  const trials = async () => (await r.tap("#daily"), await r.tap('#runs-tabs button:text-is("Trials")'));
+  const go = async (n) => (await r.tap(`.trials li:nth-child(${n}) button`), await r.waitForFunction(() => !document.getElementById("hud").hidden));
+  await trials();
+  assert.equal(await r.locator(".trials li").count(), 3);
+  await go(1);
+  const setup = await r.evaluate(() => mock.setup);
+  assert.deepEqual([setup.seed, setup.omen, setup.depth, setup.picks[0].kind, setup.picks[0].talents.some(Boolean), setup.picks[1]], [52011, "ThinShells", 0, "Ember", false, null]);
+  // 50 echoes for each run, and 20 for the first time it is won.
+  for (const echoes of [70, 120]) {
+    await r.evaluate((o) => mock.set({ ...o, phase: "won", tally: { ...o.tally, ending: 1, echoes: 50, feats: [] } }), FIGHT);
+    await r.waitForFunction(() => !document.getElementById("end").hidden);
+    k = await progress(r);
+    assert.equal(k.trials.tinder.won, true);
+    assert.equal(k.depth, 0, "trials open no depth");
+    await r.tap("#done");
+    await trials();
+    assert.equal(await r.locator(".trials li").count(), 4, "finishing one opens the next, once");
+    assert.equal(k.echoes, echoes, "a trial pays for finishing it once");
+    if (echoes === 70) await go(1);
+  }
+  await r.context().close();
+  console.log("omens, arts, looks, trials and the history work");
+}
+
 (async () => {
   b.at = await chromium.launch();
-  if (pictures === "-") for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends].filter((f) => f.name.match(only ?? ""))) await check();
+  if (pictures === "-") for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends, more].filter((f) => f.name.match(only ?? ""))) await check();
   else if (pictures) await screens();
-  else for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends, screens]) await check();
+  else for (const check of [thumbs, keys, paying, buying, daily, tables, browser, friends, more, screens]) await check();
   assert.deepEqual([...new Set(errors)], [], "errors in the page");
   process.exit(0);
 })().catch((e) => (console.error(e.message ?? e, [...new Set(errors)]), process.exit(1)));

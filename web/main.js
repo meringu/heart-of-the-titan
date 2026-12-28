@@ -50,7 +50,8 @@ app.begin = (r) => {
   closeDialogs();
   const p = r.setup.picks[r.me];
   run = r;
-  keep.startRun({ id: r.id, mode: r.mode, code: r.code, me: r.me, hero: p.kind, form: p.form, depth: r.setup.depth, day: r.day, trial: r.trial });
+  app.song = r.setup.song;
+  keep.startRun({ id: r.id, mode: r.mode, code: r.code, me: r.me, hero: p.kind, form: p.form, depth: r.setup.depth, song: r.setup.song, day: r.day, trial: r.trial });
   // What this phone still knows of the run helps when nobody else has more of it.
   const saved = r.back && keep.savedRun();
   if (saved) app.game.remember(saved.bytes);
@@ -68,6 +69,7 @@ app.resume = () => {
     return toast("echo", "The saved run could not be opened", `It paid ${plural(r?.echoes ?? 0, "echo", "echoes")}.`);
   }
   run = { ...r, resumed: true };
+  app.song = !!r.song;
   keep.resumeRun(saved.tick);
   enterRun();
 };
@@ -334,6 +336,7 @@ function payLeftovers(code) {
 async function ready() {
   app.game = window.wasmBindings;
   setCatalog(JSON.parse(app.game.catalog()));
+  keep.bringUp();
   resize();
   setQuality(quality);
   refresh();

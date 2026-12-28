@@ -102,7 +102,7 @@ const PAGES = {
     const n = progress().memories;
     return [
       of(n, cat.memories.length),
-      n < cat.memories.length ? h("p.soft", null, "Some events in quiet rooms hold a memory. They come in order.") : null,
+      n < cat.memories.length ? h("p.soft", null, "The bosses of the first three worlds each leave a memory, and some events hold one. They come in order.") : null,
       h("ol.memories", null, cat.memories.slice(0, n).map((m) => h("li", null, h("b", null, m.name), h("p", null, m.text)))),
     ].filter(Boolean);
   },

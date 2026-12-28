@@ -22,7 +22,7 @@ function complete(raw) {
   const seen = obj(p.seen);
   return {
     ...p,
-    v: 1,
+    v: whole(p.v) || 1,
     echoes: whole(p.echoes),
     /** Heroes that were bought. Those with a price of 0 are always open. */
     heroes: list(p.heroes),
@@ -60,6 +60,20 @@ function read() {
   } catch {
     return complete(null);
   }
+}
+
+/** What the first rank of each talent cost in progress of version 1. Rank n cost n times that. */
+const FIRST_PRICES = [20, 25, 30, 150, 15, 30, 30, 35, 25, 30, 25, 150];
+/** Brings progress of version 1 up to date: ranks a talent doesn't have now are paid back, once. Needs the catalogue. */
+export function bringUp() {
+  if (now.v >= 2) return;
+  change((p) => {
+    if (p.v >= 2) return;
+    p.v = 2;
+    cat.talents.forEach((t, i) => {
+      for (; p.talents[i] > t.ranks; p.talents[i]--) p.echoes += FIRST_PRICES[i] * p.talents[i];
+    });
+  });
 }
 
 let now = read();
@@ -113,7 +127,7 @@ export const songKnown = () => now.memories >= cat.memories.length;
 /** The run this tab plays. Another tab may have begun one of its own since. */
 let mine = null;
 
-/** `run` is { id, mode, code, me, hero, form, depth, day, trial }. The same id again goes on counting where it was. */
+/** `run` is { id, mode, code, me, hero, form, depth, song, day, trial }. The same id again goes on counting where it was. */
 export function startRun(run) {
   mine = run.id;
   savedTick = stored()?.id === run.id ? stored().tick : -1;

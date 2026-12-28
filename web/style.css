@@ -936,8 +936,13 @@ progress::-moz-progress-bar {
   transform-origin: left;
 }
 
-#hud:has(:is(#boss, #task):not([hidden])) #friends-bars {
+#hud:has(#boss:not([hidden])) #friends-bars {
   top: calc(var(--pad-t) + 108px);
+}
+
+/* What a goal asks for can be a few lines long. */
+#hud:has(#task:not([hidden])) #friends-bars {
+  top: calc(var(--pad-t) + 68px + var(--task, 40px));
 }
 
 #boss {
@@ -1936,7 +1941,7 @@ dialog .big {
 
 dialog dl:not(.numbers) {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, auto) minmax(58%, 1fr);
   gap: 5px 14px;
 }
 
@@ -2028,6 +2033,8 @@ dialog dl:not(.numbers) dt {
 }
 
 .trials button {
+  flex: none;
+  min-width: 68px;
   flex-direction: column;
   align-self: center;
   gap: 0;
@@ -2171,7 +2178,7 @@ dialog dl:not(.numbers) dt {
 .tabs button {
   position: relative;
   flex: 1 0 auto;
-  padding: 0 9px;
+  padding: 0 6px;
   border: 0;
   border-radius: 10px 10px 0 0;
   background: none;
@@ -2437,7 +2444,7 @@ details[open] > summary .way {
     flex-wrap: wrap;
   }
 
-  #friends-bars {
+  #hud:has(#task) #friends-bars.friends-bars.friends-bars {
     top: calc(var(--pad-t) + 60px);
   }
 
@@ -2457,6 +2464,7 @@ details[open] > summary .way {
   #toasts {
     top: calc(var(--pad-t) + 60px);
   }
+
 
   #hint {
     bottom: calc(var(--pad-b) + 24px);
@@ -2634,4 +2642,33 @@ details[open] > summary .way {
   body:has(#friends-bars > :nth-child(2)) #toasts {
     top: calc(var(--pad-t) + 126px);
   }
+}
+
+/* On a low screen the hero stands right below the doors. */
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  #toasts.doors {
+    justify-items: end;
+    padding-right: 180px;
+  }
+}
+
+@media (max-width: 440px) {
+  .trials .today {
+    flex-wrap: wrap;
+  }
+
+  .trials .today > div {
+    flex: 1 1 60%;
+  }
+
+  .trials button {
+    flex: 1 0 100%;
+    flex-direction: row;
+    gap: 10px;
+  }
+}
+
+#offer .waits {
+  margin-top: 4px;
+  color: var(--amber);
 }

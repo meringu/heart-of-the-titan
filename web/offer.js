@@ -2,6 +2,7 @@
 import { $, fill, h, plural } from "./util.js";
 import { icon } from "./icons.js";
 import { RARITY, art, cat, family, gift, hero, omen, omenParts, placeName, relic, rich, spirit, stop } from "./text.js";
+import { app } from "./app.js";
 import * as sound from "./sound.js";
 
 export const LEAVE = 14, REROLL = 15;
@@ -118,12 +119,12 @@ function describe(c, hud) {
     case "marrow":
       return { sign: "marrow", name: "Marrow", text: rich("{} marrow", c.amount) };
     case "calm":
-      return { sign: "calm", name: "Calm the Titan", text: rich("Empties the Titan's heart by {} of 1000", c.amount) };
+      return { sign: "calm", name: "Calm the Titan", text: rich("Empties the Titan's heart by {}%", c.amount / 10) };
     case "nerve":
       return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Fills the Titan's heart by ${NERVE_WAKES}%`, c.amount) };
     case "choice": {
       const x = cat.events[now.event].choices[c.choice];
-      return { sign: "event", name: x.name, text: x.text, plain: true };
+      return { sign: "event", name: x.name, text: app.song ? x.known : x.text, plain: true };
     }
     case "stop":
       return { sign: "heart", name: "Stop the heart", text: "The village sent you to do this" };
@@ -158,7 +159,9 @@ function card(c, i, at, hud) {
 export function drawOffer(hud, thumb) {
   push = thumb.push;
   const o = hud.offer;
-  const key = o ? JSON.stringify(o) : "";
+  // Whoever has chosen waits for the rest, and the game does so for 45 seconds.
+  const waits = !!o && hud.phase === "begin" && hud.heroes.some((x, i) => i !== hud.me && !x.empty && !x.choosing);
+  const key = o ? JSON.stringify([o, waits]) : "";
   if (key === shown.key || (!key && !shown)) return;
   const box = $("offer");
   if (!o) {
@@ -167,7 +170,7 @@ export function drawOffer(hud, thumb) {
     box.hidden = true;
     return;
   }
-  const same = shown && shown.kind === o.kind && o.station;
+  const same = shown && shown.kind === o.kind && (o.station || shown.n === JSON.stringify(o));
   const first = !shown;
   now = o;
   // What helps in need comes first at the merchant.
@@ -176,7 +179,7 @@ export function drawOffer(hud, thumb) {
   sent = "";
   armed = null;
   if (!same) opened = performance.now();
-  shown = { key, kind: o.kind, guard: o.station ? GUARD_NEXT : first ? GUARD : GUARD_NEXT };
+  shown = { key, n: JSON.stringify(o), kind: o.kind, guard: same ? shown.guard : o.station ? GUARD_NEXT : first ? GUARD : GUARD_NEXT };
 
   const event = o.kind === "event" ? cat.events[o.event] : null;
   const from = o.kind === "spirit" ? spirit(o.spirit) : null;
@@ -189,7 +192,8 @@ export function drawOffer(hud, thumb) {
     box,
     h("header", null,
       from || event ? icon(from ? from.id : "event") : null,
-      h("div", null, h("h2", { id: "offer-title" }, title), small ? h("p", null, stop(small)) : null),
+      h("div", null, h("h2", { id: "offer-title" }, title), small ? h("p", null, stop(small)) : null,
+        waits ? h("p.waits", { role: "status" }, "The others are waiting. 45 seconds after the start the first card is taken for you.") : null),
       h("span.purse", { ariaLabel: `${hud.marrow} marrow`, role: "img" }, icon("marrow"), String(hud.marrow))),
     h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Everything is sold.")),
     o.leave || o.reroll || o.station
