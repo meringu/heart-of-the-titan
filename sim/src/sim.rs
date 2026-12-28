@@ -92,7 +92,7 @@ pub struct Setup {
     /// In a run with a fixed omen doors don't look at what the heroes have, so everyone who plays it gets the same.
     #[serde(default)]
     pub omen: Option<Omen>,
-    /// The first run of a player: it has no omen, and doesn't ask for one.
+    /// The first run of a player: no omen, an easy first room, and the first gift after it.
     #[serde(default)]
     pub first: bool,
 }

@@ -326,6 +326,14 @@ pub fn hall(pillars: &[Disc]) -> Room {
     room
 }
 
+/// Where every run begins, at the foot of the rope: small, and straight ahead to its one door in the middle.
+pub fn entrance() -> Room {
+    let mut room = Room { chambers: vec![d(0, -2_200, 4_300), d(0, 2_200, 4_300)], ..Default::default() };
+    finish(&mut room);
+    room.spots = vec![v(0, -1_300), v(0, 2_000)];
+    room
+}
+
 /// A quiet place without creatures.
 pub fn nook(rng: &mut Rng) -> Room {
     let chambers = vec![
@@ -400,7 +408,7 @@ mod tests {
             assert!(r.chambers.iter().all(|c| c.at.x.abs() + c.r < HALF && c.at.y.abs() + c.r < HALF), "room {n}");
         }
         for _ in 0..100 {
-            assert!(nook(&mut rng).whole());
+            assert!(nook(&mut rng).whole() && entrance().whole());
         }
         assert!(hall(&[]).whole());
     }

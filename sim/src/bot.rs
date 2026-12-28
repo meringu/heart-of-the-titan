@@ -248,7 +248,7 @@ fn path(sim: &Sim, from: V, to: V) -> V {
 /// In a room without creatures: stations first, then a door.
 fn stroll(sim: &mut Sim, i: usize, mem: &mut Memory) -> V {
     let pos = sim.heroes[i].pos;
-    if sim.run.phase != Phase::Clear || !sim.heroes[i].offers.is_empty() || sim.offer(i).is_some_and(|o| wants(sim, i, o)) {
+    if !matches!(sim.run.phase, Phase::Begin | Phase::Clear) || !sim.heroes[i].offers.is_empty() || sim.offer(i).is_some_and(|o| wants(sim, i, o)) {
         return V::ZERO;
     }
     let station = sim.run.stations.iter().find(|s| s.offers[i].as_ref().is_some_and(|o| wants(sim, i, o))).map(|s| s.at);

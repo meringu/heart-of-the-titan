@@ -394,6 +394,8 @@ impl Game {
                 Place::Merchant => ("merchant", 2.6),
                 Place::Shrine(_) => ("shrine", 2.8),
                 Place::Nerve => ("nerve", 1.9),
+                Place::Omen => ("omen", 2.2),
+                Place::Gift => ("gift", 2.2),
             };
             marks.extend(self.mark(t.at, high, name));
         }

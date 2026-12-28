@@ -46,7 +46,7 @@ impl Sim {
         self.run.omen == Some(o)
     }
 
-    /// Two omens for the one who leads, who takes one for everyone.
+    /// Two omens for the one who leads, a few steps into the entrance. The leader takes one for everyone.
     pub(crate) fn offer_omens(&mut self) {
         let leader = (0..SEATS).find(|i| !self.heroes[*i].empty).unwrap_or(0);
         let cards = self.drawn_for(leader, |s| {
@@ -54,10 +54,12 @@ impl Sim {
             let b = (a + 1 + s.rng.below(OMENS.len() as u32 - 1) as usize) % OMENS.len();
             vec![(Card::Omen(OMENS[a]), 0), (Card::Omen(OMENS[b]), 0)]
         });
-        self.give(leader, OfferKind::Omen, cards);
+        let mut offers = [const { None }; SEATS];
+        offers[leader] = Some(Offer { n: self.number(leader), kind: OfferKind::Omen, cards });
+        self.put_station(crate::run::Place::Omen, 0, offers);
     }
 
-    /// From now on this omen holds. The first room is laid out again by its rule, and everyone chooses a first gift.
+    /// From now on this omen holds. Everyone's first gift comes next.
     pub(crate) fn take_omen(&mut self, o: Omen) {
         self.run.omen = Some(o);
         self.events.push(Event::Omen { omen: o });
@@ -94,12 +96,6 @@ impl Sim {
             }
             _ => {}
         }
-        self.run.rooms -= 1;
-        self.enter_room();
-        self.run.phase = Phase::Begin;
         self.first_offers();
-        if o == Omen::OwnWay {
-            self.art_for_all();
-        }
     }
 }

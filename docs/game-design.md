@@ -15,9 +15,14 @@ through its body to stop the heart before it wakes. A run takes about 13 to 19 m
 
 Everything dangerous is drawn on the ground before it lands. No damage comes without a warning.
 
-Before the first room the leader takes one of two omens for everyone, then each hero takes a first gift. When a person has
-waited 45 seconds for somebody else's choice, the first card is taken for whoever is still choosing; the count begins again
-once the omen is known. A player's very first run has no omen.
+A run begins in a small entrance at the foot of the rope, without creatures. The omens wait a few steps ahead: the leader
+takes one of two for everyone. Then a spirit waits a few steps further with everyone's first gift, and then the door opens.
+Nothing covers the screen before a hero has walked. When a person has waited 45 seconds for somebody else's choice, the first
+card is taken for whoever is still choosing; the count begins again once the omen is known.
+
+A player's very first run has no omen, and nothing to choose in the entrance. Its first room has two waves of a few slow
+creatures that hit for half. The first gift comes after them, then that room's reward. The second room is a fight without a goal
+or a hazard. From there on it is a run like any other.
 
 ## Omens
 

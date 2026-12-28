@@ -1759,14 +1759,17 @@ impl Game {
                     self.props.nerve(&mut self.stage, root, time, beat);
                     self.lamp(at + Vec3::Y * 0.8, 3.5, light(rgb(0xffb0e0), 0.6 + beat));
                 }
+                Place::Omen | Place::Gift => {
+                    self.lamp(at + Vec3::Y * 1.4, 5.0, light(rgb(0xc8b8ff), if used { 0.3 } else { 1.1 }));
+                }
             }
-            if !used && r.phase == Phase::Clear {
+            if !used && matches!(r.phase, Phase::Begin | Phase::Clear) {
                 self.sparks.lying(at.with_y(0.13), 2.0, Vec3::NEG_Z, Shape::Dashes(0.035), light(BONE, 0.8));
             }
         }
         // Point the way when no door is in sight.
         let h = &s.heroes[me];
-        if r.phase == Phase::Clear && h.alive() && h.offers.is_empty() && !r.doors.is_empty() {
+        if matches!(r.phase, Phase::Begin | Phase::Clear) && h.alive() && h.offers.is_empty() && !r.doors.is_empty() {
             let here = self.acts[me].at;
             let to = r.doors.iter().map(|d| place(d.at)).sum::<Vec3>() / r.doors.len() as f32;
             let away = (to - here).with_y(0.0);

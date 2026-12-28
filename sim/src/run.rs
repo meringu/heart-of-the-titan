@@ -115,6 +115,10 @@ pub enum Place {
     Merchant,
     Shrine(u8),
     Nerve,
+    /// In the entrance: the omens for the one who leads.
+    Omen,
+    /// In the entrance: everyone's first gift.
+    Gift,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -130,6 +134,8 @@ pub struct Run {
     pub world: u8,
     pub step: u8,
     pub phase: Phase,
+    /// They are in the entrance, or on the way out of it. It isn't one of the `rooms`, which are 0 until the first.
+    pub entrance: bool,
     pub kind: RoomKind,
     pub reward: Reward,
     /// The goal of this room and how far it has got.
@@ -143,7 +149,7 @@ pub struct Run {
     pub waves: Vec<Vec<(Foe, Option<Trait>)>>,
     /// Ticks since the room began.
     pub age: u32,
-    /// Ticks a person has waited for the choice of another before the first fight.
+    /// Ticks a person has waited in the entrance for the choice of another.
     pub waited: u32,
     /// 0 to 1000.
     pub wake: i32,
@@ -235,9 +241,12 @@ pub const NERVE_WAKES: i32 = 60;
 /// What turning a reward down pays.
 pub const TURN_DOWN: i32 = 15;
 
-/// Ticks a person waits before the first fight until the first card is taken for whoever is still choosing.
+/// Ticks a person waits in the entrance until the first card is taken for whoever is still choosing.
 /// It begins again once the omen is taken.
 pub const WAIT_MOST: u32 = 900;
+
+/// Where each hero comes in, from the start of a room.
+const BESIDE: [V; SEATS] = [v(0, 300), v(-1_100, -200), v(1_100, -200)];
 
 impl Sim {
     /// Everything about the way down is drawn from a source of its own for each place, so it doesn't matter how the
@@ -283,17 +292,60 @@ impl Sim {
         }
         self.run.kind = RoomKind::Fight;
         self.run.reward = Reward::Gift(self.random_spirit());
-        self.enter_room();
+        self.run.entrance = true;
         self.run.phase = Phase::Begin;
+        self.room = rooms::entrance();
+        for i in 0..SEATS {
+            let h = &mut self.heroes[i];
+            h.face = v(0, 1000);
+            h.pos = self.room.keep(self.room.start + BESIDE[i], HERO_RADIUS);
+        }
         match self.setup.omen {
             Some(o) => self.take_omen(o),
-            None if self.setup.first => self.first_offers(),
+            // Nothing to choose before a player has walked and fought for the first time.
+            None if self.setup.first => {}
             None => self.offer_omens(),
         }
     }
 
-    /// Everyone's first gift, once the omen is known.
+    /// Whether hero `i` still has something to choose in the entrance.
+    fn choosing(&self, i: usize) -> bool {
+        !self.heroes[i].offers.is_empty() || self.run.stations.iter().any(|s| s.offers[i].is_some())
+    }
+
+    /// First the omen, then the gifts, then the door opens.
+    fn step_entrance(&mut self) {
+        if !(0..SEATS).any(|i| self.choosing(i)) {
+            if self.run.doors.is_empty() {
+                let hidden = self.omen(Omen::ClosedDoors);
+                self.run.doors.push(Door { at: self.room.doors[1], kind: self.run.kind, reward: self.run.reward, goal: self.run.next_goal, hidden });
+            }
+            return self.step_doors();
+        }
+        // Bots don't mind waiting.
+        let waiting = (0..SEATS).any(|i| self.run.people & (1 << i) != 0 && !self.choosing(i));
+        self.run.waited += waiting as u32;
+        if self.run.waited < WAIT_MOST {
+            return;
+        }
+        // An omen brings new things to choose, which aren't late yet.
+        for i in (0..SEATS).filter(|i| self.choosing(*i)).collect::<Vec<_>>() {
+            if !self.heroes[i].offers.is_empty() {
+                self.choose(i, 1, 0);
+            } else if let Some(o) = self.run.stations.iter_mut().find_map(|s| s.offers[i].take()) {
+                self.took(i, o.kind, o.cards[0].0);
+            }
+        }
+    }
+
+    /// The first room of a player's first run: few creatures, and they hit for half.
+    pub(crate) fn easy_room(&self) -> bool {
+        self.setup.first && self.run.rooms == 1
+    }
+
+    /// Everyone's first gift: in the entrance once the omen is known, or after the first room of a player's first run.
     pub(crate) fn first_offers(&mut self) {
+        let mut offers = [const { None }; SEATS];
         for i in 0..SEATS {
             if self.heroes[i].empty {
                 continue;
@@ -303,7 +355,15 @@ impl Sim {
                 self.take_relic(i, r);
             }
             let cards = self.drawn_for(i, |s| s.first_gifts(i));
-            self.give(i, OfferKind::First, cards);
+            if self.run.entrance {
+                offers[i] = Some(Offer { n: self.number(i), kind: OfferKind::First, cards });
+            } else {
+                self.give(i, OfferKind::First, cards);
+            }
+        }
+        if self.run.entrance {
+            self.put_station(Place::Gift, self.run.stations.len(), offers);
+            self.run.waited = 0;
         }
     }
 
@@ -391,7 +451,7 @@ impl Sim {
         self.rng = rng;
         let start = self.room.start;
         for (i, h) in self.heroes.iter_mut().enumerate() {
-            h.pos = start + v([0, -1_100, 1_100][i], [300, -200, -200][i]);
+            h.pos = start + BESIDE[i];
             h.face = v(0, 1000);
             h.dash = None;
             h.windup = 0;
@@ -412,7 +472,8 @@ impl Sim {
             h.since_walk = 0;
             h.nimble = 0;
             h.toll = 0;
-            h.draws = 0;
+            // What the entrance offered came from the same place.
+            h.draws = if self.run.rooms == 0 { 100 } else { 0 };
             if h.has(Relic::Thimble) {
                 h.give_shield(70);
             }
@@ -432,7 +493,7 @@ impl Sim {
         run.stations.clear();
         run.waves.clear();
         run.age = 0;
-        run.waited = 0;
+        run.entrance = false;
         run.leaving = (0, 0);
         run.hurt_in_room = false;
         run.ambush = false;
@@ -442,15 +503,19 @@ impl Sim {
         self.events.push(Event::Enter);
         match self.run.kind {
             RoomKind::Fight | RoomKind::Elite => {
-                self.plan_waves();
-                if self.run.kind == RoomKind::Fight {
-                    let goal = self.run.next_goal;
-                    self.set_goal(goal);
+                if self.easy_room() {
+                    self.plan_easy_waves();
+                } else {
+                    self.plan_waves();
+                    if self.run.kind == RoomKind::Fight {
+                        let goal = self.run.next_goal;
+                        self.set_goal(goal);
+                    }
+                    if self.rng.below(3) == 0 {
+                        self.add_station(Place::Nerve, 0);
+                    }
+                    self.lay_hazard();
                 }
-                if self.rng.below(3) == 0 {
-                    self.add_station(Place::Nerve, 0);
-                }
-                self.lay_hazard();
             }
             RoomKind::Boss => {
                 let kind = self.boss_kind();
@@ -576,6 +641,16 @@ impl Sim {
         self.run.waves.reverse();
     }
 
+    /// Two waves of slow ones, taken from the back.
+    fn plan_easy_waves(&mut self) {
+        let more = self.party() as usize - 1;
+        for last in [Foe::Tusker, Foe::Spitter] {
+            let mut wave = vec![(Foe::Spitter, None); 1 + more];
+            wave.push((last, None));
+            self.run.waves.push(wave);
+        }
+    }
+
     fn next_wave(&mut self) {
         let Some(wave) = self.run.waves.pop() else { return };
         let from: Vec<V> = self.heroes.iter().filter(|h| h.alive()).map(|h| h.pos).collect();
@@ -599,24 +674,7 @@ impl Sim {
             return;
         }
         match self.run.phase {
-            Phase::Begin => {
-                let choosing = |h: &Hero| !h.empty && !h.offers.is_empty();
-                if !self.heroes.iter().any(choosing) {
-                    self.run.phase = Phase::Fight;
-                    self.run.age = 0;
-                } else {
-                    // Bots don't mind waiting.
-                    let person = |i: &usize| self.run.people & (1 << i) != 0;
-                    let waiting = (0..SEATS).filter(person).any(|i| self.heroes[i].offers.is_empty());
-                    self.run.waited += waiting as u32;
-                    if self.run.waited < WAIT_MOST {
-                        return;
-                    }
-                    for i in (0..SEATS).filter(|i| choosing(&self.heroes[*i])).collect::<Vec<_>>() {
-                        self.choose(i, 1, 0);
-                    }
-                }
-            }
+            Phase::Begin => self.step_entrance(),
             Phase::Fight => self.step_fight(),
             Phase::Clear => self.step_doors(),
             Phase::Travel(left) => {
@@ -673,7 +731,7 @@ impl Sim {
         }
         if !self.run.waves.is_empty() {
             // Nests don't count for the next wave.
-            if left <= 2 + self.foes.iter().filter(|f| f.kind == Foe::Nest && f.hp > 0).count() {
+            if left <= if self.easy_room() { 0 } else { 2 } + self.foes.iter().filter(|f| f.kind == Foe::Nest && f.hp > 0).count() {
                 self.next_wave();
             }
         } else if left == 0 && !self.task(Goal::Light) {
@@ -751,10 +809,15 @@ impl Sim {
             let pay = 8 + 2 * self.run.world as i32 + self.rng.below(6) as i32 + if boss { 40 } else { 0 };
             self.earn(i, pay);
         }
-        let reward = self.run.reward;
-        for i in 0..SEATS {
-            if !self.heroes[i].empty {
-                self.drawn_for(i, |s| s.pay(i, reward));
+        if self.easy_room() {
+            // The room's own reward comes after the first gift, so it fits beside it.
+            self.first_offers();
+        } else {
+            let reward = self.run.reward;
+            for i in 0..SEATS {
+                if !self.heroes[i].empty {
+                    self.drawn_for(i, |s| s.pay(i, reward));
+                }
             }
         }
         if boss && self.run.step >= ROOMS && !self.setup.song {
@@ -807,7 +870,7 @@ impl Sim {
     }
 
     /// The number of hero `i`'s next offer.
-    fn number(&mut self, i: usize) -> u16 {
+    pub(crate) fn number(&mut self, i: usize) -> u16 {
         let h = &mut self.heroes[i];
         // 0 means any offer.
         h.offered = h.offered.wrapping_add(1).max(1);
@@ -890,6 +953,9 @@ impl Sim {
             while out.len() < count.max(2) + (next == ROOMS - 1) as usize && tries < 40 {
                 tries += 1;
                 let d = self.random_door(next);
+                if self.easy_room() && d.0 != RoomKind::Fight {
+                    continue;
+                }
                 // No two doors with the same behind them.
                 let same = |o: &(RoomKind, Reward)| *o == d || (o.0 == d.0 && !matches!(d.0, RoomKind::Fight));
                 if !out.iter().any(same) {
@@ -909,7 +975,7 @@ impl Sim {
         for (k, ((kind, reward), n)) in out.into_iter().zip(places).enumerate() {
             // From a source of its own, so one more door doesn't change the others.
             let goal = self.drawn(10 + k as u32, |s| s.random_goal(reward));
-            let goal = if kind == RoomKind::Fight { goal } else { Goal::None };
+            let goal = if kind == RoomKind::Fight && !self.easy_room() { goal } else { Goal::None };
             self.run.doors.push(Door { at: self.room.doors[*n], kind, reward, goal, hidden: self.run.omen == Some(Omen::ClosedDoors) });
         }
     }
@@ -964,7 +1030,9 @@ impl Sim {
             return;
         }
         let d = self.run.doors[n];
-        if self.run.kind == RoomKind::Boss && self.run.step >= ROOMS {
+        if self.run.entrance {
+            // The first room is where the count begins.
+        } else if self.run.kind == RoomKind::Boss && self.run.step >= ROOMS {
             self.run.world += 1;
             self.run.step = 0;
             if self.setup.depth >= 17 {
@@ -982,13 +1050,17 @@ impl Sim {
     // ---- stations ----
 
     fn add_station(&mut self, place: Place, spot: usize) {
-        let at = self.room.spots[spot.min(self.room.spots.len() - 1)];
         let mut offers = [const { None }; SEATS];
         for (i, offer) in offers.iter_mut().enumerate() {
             if !self.heroes[i].empty {
                 *offer = Some(self.station_offer(i, place));
             }
         }
+        self.put_station(place, spot, offers);
+    }
+
+    pub(crate) fn put_station(&mut self, place: Place, spot: usize, offers: [Option<Offer>; SEATS]) {
+        let at = self.room.spots[spot.min(self.room.spots.len() - 1)];
         self.run.stations.push(Station { place, at, offers });
     }
 
@@ -1037,6 +1109,7 @@ impl Sim {
                 (OfferKind::Event(e), cards)
             }
             Place::Nerve => (OfferKind::Nerve, vec![(Card::Nerve, 0)]),
+            Place::Omen | Place::Gift => unreachable!("they are laid out with their cards"),
         }
     }
 
@@ -1047,7 +1120,7 @@ impl Sim {
             return Some(o);
         }
         // Not while creatures are about.
-        if self.run.phase != Phase::Clear || h.down {
+        if !matches!(self.run.phase, Phase::Begin | Phase::Clear) || h.down {
             return None;
         }
         self.run.stations.iter().filter(|s| h.pos.within(s.at, 2_000)).find_map(|s| s.offers[i].as_ref())
@@ -1109,8 +1182,21 @@ impl Sim {
                 station.offers[i] = None;
             }
         }
+        self.took(i, offer.kind, card);
+    }
+
+    fn took(&mut self, i: usize, kind: OfferKind, card: Card) {
         self.events.push(Event::Took { hero: i as u8, card });
         self.drawn_for(i, |s| s.take(i, card));
+        if kind == OfferKind::First {
+            if self.omen(Omen::OwnWay) {
+                self.drawn_for(i, |s| s.offer_art(i));
+            }
+            if self.setup.first && !self.run.entrance {
+                let reward = self.run.reward;
+                self.drawn_for(i, |s| s.pay(i, reward));
+            }
+        }
     }
 
     pub(crate) fn take(&mut self, i: usize, card: Card) {

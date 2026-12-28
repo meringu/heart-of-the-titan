@@ -51,6 +51,9 @@ impl Sim {
         if elite.is_some() {
             damage = damage * 125 / 100;
         }
+        if self.easy_room() {
+            damage /= 2;
+        }
         damage = match self.run.omen {
             Some(Omen::Giants) if !kind.boss() => damage * 130 / 100,
             Some(Omen::ThinShells) => damage * 130 / 100,

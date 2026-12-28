@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
     let hero = Pick { kind, form, skin: 0, talents: [0; TALENTS], skill: 2 };
     let mut s = Sim::new(Setup { seed, picks: [Some(hero), None, None], depth, song: false, omen: None, first: false });
-    s.heroes[0].offers.clear();
-    s.run.phase = Phase::Fight;
+    s.enter_room();
     s.run.waves.clear();
     s
 }
@@ -983,17 +982,19 @@ fn nobody_waits_for_ever() {
             s.step(&Frame { bots, ..Default::default() });
         }
         // Two people who both still choose keep nobody waiting, once there is an omen.
-        assert!(s.run.phase == Phase::Begin && s.heroes[0].gifts.is_empty());
+        assert!(s.run.phase == Phase::Begin && s.heroes[0].gifts.is_empty() && s.run.doors.is_empty());
         assert_eq!(s.run.omen.is_some(), friend.is_some() && bots == 0);
         if s.run.omen.is_some() {
             let mut f = Frame::default();
             f.inputs[1].pick = 1;
+            s.heroes[1].pos = s.run.stations[1].at;
             s.step(&f);
+            assert!(!s.heroes[1].gifts.is_empty());
             for n in 0..WAIT_MOST + 5 {
-                assert!(n >= WAIT_MOST - 5 || s.run.phase == Phase::Begin);
+                assert!(n >= WAIT_MOST - 5 || s.heroes[0].gifts.is_empty());
                 s.step(&Frame::default());
             }
-            assert!(s.run.phase == Phase::Fight && !s.heroes[0].gifts.is_empty());
+            assert!(!s.heroes[0].gifts.is_empty() && s.run.doors.len() == 1);
         }
     }
 }
@@ -1065,12 +1066,17 @@ fn the_way(setup: Setup, other: bool) -> Vec<String> {
             }
         }
         let mut f = Frame::default();
-        if !s.heroes[0].offers.is_empty() {
+        // Omens and first gifts wait in the entrance.
+        let station = s.run.stations.iter().find(|t| s.run.entrance && t.offers[0].is_some()).map(|t| t.at);
+        if let Some(at) = station {
+            s.heroes[0].pos = at;
+        }
+        if !s.heroes[0].offers.is_empty() || station.is_some() {
             f.inputs[0].pick = if other { 2 } else { 1 };
             if other && s.tick.is_multiple_of(2) {
                 f.inputs[0].pick = 1;
             }
-        } else if s.run.phase == Phase::Clear && s.run.leaving.1 == 0 {
+        } else if matches!(s.run.phase, Phase::Begin | Phase::Clear) && s.run.leaving.1 == 0 && !s.run.doors.is_empty() {
             // Nerves and merchants are passed by.
             let d = s.run.doors[0].at;
             out.push(s.run.doors.iter().map(|d| format!("{:?} {:?} {:?}", d.kind, d.reward, d.goal)).collect::<Vec<_>>().join(", "));
@@ -1889,10 +1895,16 @@ fn under(omen: Option<Omen>, seed: u64, party: usize) -> Sim {
     if omen.is_none() {
         // As if one were taken that changes nothing here.
         for h in &mut s.heroes {
-            h.offers.clear();
             h.draws = 0;
         }
+        s.run.stations.clear();
         s.first_offers();
+    }
+    // What the entrance offers, still to be chosen in the first room.
+    let gifts = s.run.stations.pop().unwrap().offers;
+    s.enter_room();
+    for (h, o) in s.heroes.iter_mut().zip(gifts) {
+        h.offers.extend(o);
     }
     s
 }
@@ -2153,10 +2165,13 @@ fn every_omen_does_what_it_says() {
                 }
             }
             Omen::OwnWay => {
-                assert!(s.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
-                assert!(!n.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
                 assert_eq!((gifts(&s).len(), gifts(&n).len()), (2, 3));
                 assert_eq!((s.gift_cards(0, Spirit::Rot, 0).len(), n.gift_cards(0, Spirit::Rot, 0).len()), (2, 3));
+                // The art comes after the first gift.
+                s.choose(0, 1, 0);
+                n.choose(0, 1, 0);
+                assert!(s.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
+                assert!(!n.heroes[0].offers.iter().any(|o| o.kind == OfferKind::Art));
             }
         }
     }
@@ -2165,6 +2180,44 @@ fn every_omen_does_what_it_says() {
 fn go_on(s: &mut Sim, ticks: u32) {
     for _ in 0..ticks {
         s.step(&Frame::default());
+    }
+}
+
+/// A player's first run: walk, fight a little, then the first gift.
+#[test]
+fn the_first_run_begins_gently() {
+    for seed in 0..60 {
+        let party = 1 + seed as usize % 3;
+        let mut s = Sim::new(Setup { first: true, omen: None, ..under(None, seed, party).setup });
+        assert!(s.run.entrance && s.run.stations.is_empty());
+        let frame = Frame { bots: 7, ..Default::default() };
+        let until = |s: &mut Sim, what: &dyn Fn(&Sim) -> bool| {
+            while !what(s) && !s.over() {
+                s.step(&frame);
+            }
+        };
+        until(&mut s, &|s| s.run.rooms == 1);
+        // Even bots, who don't hurry, are through in a few seconds.
+        assert!(s.tick < 120 && s.run.omen.is_none() && s.fighting(), "{}", s.tick);
+        let waves = &s.run.waves;
+        assert!(waves.len() == 2 && waves.iter().flatten().all(|w| w.0.info().world == 0 && w.0.info().speed <= 110 && w.1.is_none()));
+        assert!(waves.iter().all(|w| w.len() <= 1 + party) && s.hazard.is_none() && s.run.stations.is_empty() && s.run.task.goal == Goal::None);
+        let plain = under(None, seed, party).appear(Foe::Tusker, V::ZERO, None, 1);
+        let t = s.appear(Foe::Tusker, V::ZERO, None, 1);
+        let mut other = under(None, seed, party);
+        assert_eq!(plain, other.appear(Foe::Tusker, V::ZERO, None, 1));
+        assert_eq!(s.foe(t).unwrap().damage, other.foe(plain).unwrap().damage / 2);
+        until(&mut s, &|s| s.run.phase == Phase::Clear);
+        assert!(!s.over() && s.heroes[0].gifts.is_empty());
+        assert!(s.heroes.iter().filter(|h| !h.empty).all(|h| h.offers.len() == 1 && h.offers[0].kind == OfferKind::First));
+        assert!(s.run.doors.iter().all(|d| d.kind == RoomKind::Fight && d.goal == Goal::None));
+        // Then what the room pays.
+        let reward = s.run.reward;
+        s.choose(0, 1, 0);
+        let Reward::Gift(spirit) = reward else { panic!() };
+        assert!(s.heroes[0].gifts.len() == 1 && s.heroes[0].offers[0].kind == OfferKind::Spirit(spirit));
+        until(&mut s, &|s| s.run.rooms == 2);
+        assert!(s.over() || s.hazard.is_none() && s.run.task.goal == Goal::None && s.run.waves.iter().flatten().count() > 4);
     }
 }
 
@@ -2178,9 +2231,13 @@ fn the_leader_takes_one_of_two_omens() {
         }
         let leader = seed as usize % 2;
         let mut s = Sim::new(Setup { seed, picks, depth: 0, song: false, omen: None, first: false });
-        let offer = s.heroes[leader].offers[0].clone();
+        // It waits a few steps ahead, and nothing covers the screen before.
+        let at = &s.run.stations[0];
+        assert!(s.run.entrance && s.run.rooms == 0 && at.place == crate::run::Place::Omen && s.offer(leader).is_none());
+        let offer = at.offers[leader].clone().unwrap();
         assert!(offer.kind == OfferKind::Omen && offer.cards.len() == 2 && offer.cards[0] != offer.cards[1]);
-        assert!((0..SEATS).all(|i| i == leader || s.heroes[i].offers.is_empty()));
+        assert!((0..SEATS).all(|i| i == leader || at.offers[i].is_none()));
+        s.heroes[leader].pos = at.at;
         // It can't be turned down.
         let mut f = Frame::default();
         f.inputs[leader].pick = Input::LEAVE;
@@ -2191,10 +2248,10 @@ fn the_leader_takes_one_of_two_omens() {
         s.step(&f);
         let Card::Omen(o) = offer.cards[n].0 else { panic!() };
         assert!(s.run.omen == Some(o) && s.events.contains(&Event::Omen { omen: o }));
-        for h in s.heroes.iter().filter(|h| !h.empty) {
-            assert!(h.offers.iter().any(|o| o.kind == OfferKind::First) && h.omen == Some(o) && h.pos.within(s.room.start, 2_000));
+        for (h, gift) in s.heroes.iter().zip(&s.run.stations[1].offers).filter(|(h, _)| !h.empty) {
+            assert!(gift.as_ref().unwrap().kind == OfferKind::First && h.omen == Some(o));
         }
-        assert!(s.run.rooms == 1 && s.run.phase == Phase::Begin);
+        assert!(s.run.rooms == 0 && s.run.phase == Phase::Begin && s.run.doors.is_empty());
         seen.extend(offer.cards.iter().map(|c| format!("{:?}", c.0)));
     }
     assert_eq!(seen.len(), OMENS.len());
@@ -2204,13 +2261,10 @@ fn the_leader_takes_one_of_two_omens() {
         assert!(!i.gives.is_empty() && !i.takes.is_empty());
         assert_eq!(numbers(i.text), &numbers(i.gives) | &numbers(i.takes), "{}", i.name);
     }
-    // A player's first run has none.
-    let first = Sim::new(Setup { omen: None, first: true, ..under(None, 1, 3).setup });
-    assert!(first.run.omen.is_none() && first.heroes.iter().all(|h| h.offers.len() == 1 && h.offers[0].kind == OfferKind::First));
     // Whoever keeps the others waiting gets the first one.
     let mut s = under(None, 1, 3);
     s = Sim::new(Setup { omen: None, ..s.setup });
-    let Card::Omen(first) = s.heroes[0].offers[0].cards[0].0 else { panic!() };
+    let Card::Omen(first) = s.run.stations[0].offers[0].as_ref().unwrap().cards[0].0 else { panic!() };
     go_on(&mut s, WAIT_MOST + 1);
     assert_eq!(s.run.omen, Some(first));
 }

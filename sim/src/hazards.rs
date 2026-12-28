@@ -127,7 +127,7 @@ impl Sim {
         self.hazard = None;
         let always = self.run.omen == Some(Omen::UneasyGround);
         let chance = self.rng.below(2) == 0;
-        if !matches!(self.run.kind, RoomKind::Fight | RoomKind::Elite) || !(always || chance && self.run.rooms > 1) {
+        if !matches!(self.run.kind, RoomKind::Fight | RoomKind::Elite) || !(always || chance && self.run.rooms > if self.setup.first { 2 } else { 1 }) {
             return;
         }
         let kind = HAZARDS[self.run.world.min(3) as usize];
