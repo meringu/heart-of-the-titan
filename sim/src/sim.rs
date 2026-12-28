@@ -459,6 +459,10 @@ impl Creature {
         let r = self.kind.info().radius;
         if self.elite.is_some() { r * 13 / 10 } else { r }
     }
+    /// How much room it needs between walls. Large ones squeeze through every gap that a way leads through.
+    pub fn girth(&self) -> i32 {
+        if self.kind.boss() { self.radius() } else { self.radius().min(440) }
+    }
     /// Whether it can be hit.
     pub fn here(&self) -> bool {
         self.hp > 0 && !matches!(self.act, Act::Appear(_) | Act::Under { .. })
@@ -800,6 +804,9 @@ impl Sim {
                 let at = self.heroes[i].pos;
                 self.room.find_paths(i, at);
             }
+        }
+        if self.task(Goal::Light) {
+            self.room.find_paths(crate::rooms::LIGHT, self.run.task.at);
         }
         self.step_foes();
         self.step_helpers();

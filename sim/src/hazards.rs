@@ -218,7 +218,9 @@ impl Sim {
                         }
                     }
                     for t in self.foes.iter().filter(|f| f.here()).map(|f| f.id).collect::<Vec<_>>() {
-                        self.shove(t, by);
+                        // Never so hard that a slow one can't walk against it.
+                        let most = self.foe(t).unwrap().kind.info().speed / 2;
+                        self.shove(t, by.clamp_len(most));
                     }
                     for s in &mut self.shots {
                         s.pos += by;
@@ -294,7 +296,7 @@ impl Sim {
                 let f = &self.foes[n];
                 let over = matches!(f.act, Act::Jump { .. } | Act::Rush { .. }) || f.kind == Foe::Kite || f.kind.info().speed == 0;
                 if f.here() && !over && f.pos.within(s.at, s.radius) {
-                    let p = self.room.keep(push_out(f.pos, s.at, s.radius), f.radius());
+                    let p = self.room.keep(push_out(f.pos, s.at, s.radius), f.girth());
                     self.foes[n].pos = p;
                 }
             }

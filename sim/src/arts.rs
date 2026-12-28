@@ -243,7 +243,7 @@ impl Sim {
             for t in &dash.hit {
                 let Some(f) = self.foe(*t) else { continue };
                 if !f.kind.boss() && f.kind.info().speed > 0 && !matches!(f.act, Act::Jump { .. }) {
-                    let p = self.room.keep(pos + dash.dir.with_len(300), f.radius());
+                    let p = self.room.keep(pos + dash.dir.with_len(300), f.girth());
                     self.foe_mut(*t).unwrap().pos = p;
                 }
             }

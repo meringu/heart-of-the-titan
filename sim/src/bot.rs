@@ -1,6 +1,6 @@
 //! Bots are part of the rules: every phone works out the same moves for them, so nothing about them is sent.
 
-use crate::{events::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, run::*, sim::*};
+use crate::{events::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, rooms::Disc, run::*, sim::*};
 
 #[derive(Clone, Debug, Default, Hash)]
 pub struct Memory {
@@ -163,7 +163,13 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     let step = me.speed() * 7;
     // Look around in twelve directions and pick the best place to be.
     if here >= 30 || (here > 8 && me.attack_cd > 5) {
-        let mut best = (here * 10 + 40, V::ZERO);
+        // Rather on along the way to the fight than back, and rather on than turning round.
+        let post_away = post.filter(|(at, reach)| !pos.within(*at, *reach)).map(|p| p.0);
+        let out = target.filter(|f| f.pos.dist(pos) - f.radius() > stats.range || !sim.room.sees(pos, f.pos)).map(|f| f.pos);
+        let on = post_away.or(out).map_or(V::ZERO, |to| way(sim, i, to).with_len(1000));
+        let last = v(mem.mv.0 as i32, mem.mv.1 as i32).with_len(1000);
+        // Where it is equally bad all around, someone who has somewhere to go doesn't stand and wait.
+        let mut best = (here * if on == V::ZERO { 10 } else { 14 } + 40, V::ZERO);
         for n in 0..12 {
             let dir = turned(v(0, 1000), n * 30);
             let near = pos + dir.with_len(step / 2);
@@ -178,6 +184,7 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
                 bad += (f.pos.dist(p) - f.radius() - stats.range).max(0) / 200;
             }
             bad += p.len() / 700;
+            bad -= (dir.dot(on) / 25_000 + dir.dot(last) / 50_000) as i32;
             if let Some((at, reach)) = post {
                 bad += (p.dist(at) - reach).max(0) / 50;
             }
@@ -190,11 +197,11 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
     if let Some((at, reach)) = post
         && !pos.within(at, reach)
     {
-        return sim.room.way_from(i, pos, at).unwrap_or_else(|| path(sim, pos, at));
+        return way(sim, i, at);
     }
     let Some(f) = target else {
         // Between waves: back to the middle.
-        return if pos.len() > 5_000 { -pos } else { V::ZERO };
+        return if pos.len() > 5_000 { way(sim, i, sim.room.open_near(V::ZERO)) } else { V::ZERO };
     };
     let away = f.pos - pos;
     let d = away.len() - f.radius();
@@ -203,9 +210,9 @@ fn fight(sim: &Sim, i: usize, mem: &Memory) -> V {
         if let Some((at, reach)) = post
             && f.pos.dist(at) - f.radius() - stats.range > reach
         {
-            return if pos.within(at, reach / 2) { V::ZERO } else { at - pos };
+            return if pos.within(at, reach / 2) { V::ZERO } else { way(sim, i, at) };
         }
-        return sim.room.way_from(i, pos, f.pos).unwrap_or_else(|| path(sim, pos, f.pos));
+        return way(sim, i, f.pos);
     }
     // Keep moving while the next attack isn't ready.
     if (me.attack_cd > 4 || me.nimble > 0) && skill > 0 && stats.range > 3_000 {
@@ -227,22 +234,6 @@ fn across(sim: &Sim, i: usize, mem: &Memory) -> Option<V> {
     let there = |n: i32| me.pos + dir.with_len(me.speed() * n);
     let off = (1..left - 1).find(|n| !there(*n).within(s.at, s.radius + 350)).map(there)?;
     (dir != V::ZERO && sim.room.passes(me.pos, off, HERO_RADIUS) && sim.room.inside(off, HERO_RADIUS)).then_some(dir)
-}
-
-/// Towards `to`, around pillars.
-fn path(sim: &Sim, from: V, to: V) -> V {
-    let dir = to - from;
-    if sim.room.passes(from, to, HERO_RADIUS) {
-        return dir;
-    }
-    // Try directions further and further off the straight one.
-    for a in [25, -25, 50, -50, 75, -75, 100, -100, 130, -130] {
-        let d = turned(dir.with_len(1000), a);
-        if (1..=4).all(|n| sim.room.inside(from + d.with_len(n * 700), HERO_RADIUS)) {
-            return d;
-        }
-    }
-    dir
 }
 
 /// In a room without creatures: stations first, then a door.
@@ -289,16 +280,28 @@ fn stroll(sim: &mut Sim, i: usize, mem: &mut Memory) -> V {
     mem.goal.map_or(V::ZERO, |g| if g.within(pos, 500) { V::ZERO } else { way(sim, i, g) })
 }
 
-/// The way through rooms with bends: over the chambers that lie between.
+/// The way to a place: around walls and pillars, and around holes and acid if there is another way.
 fn way(sim: &Sim, i: usize, to: V) -> V {
     let pos = sim.heroes[i].pos;
+    let holes: Vec<Disc> = sim.hazard.iter().flat_map(|h| h.spots.iter().map(move |s| (h, s))).filter_map(|(h, s)| match (h.kind, s.plate) {
+        (HazardKind::Plates, Plate::Whole) => None,
+        // One can walk along the very edge of a hole.
+        (HazardKind::Plates, _) => Some(Disc { at: s.at, r: s.radius - 300 }),
+        _ => Some(Disc { at: s.at, r: h.reach(s) }),
+    }).filter(|d| !pos.within(d.at, d.r + HERO_RADIUS)).collect();
+    if !holes.is_empty() {
+        let mut room = sim.room.with(holes.into_iter());
+        room.find_paths(i, to);
+        if room.leads(i, pos) {
+            return room.way(i, pos, to, HERO_RADIUS);
+        }
+    }
     if sim.room.passes(pos, to, HERO_RADIUS) {
         return to - pos;
     }
-    let mut field = sim.room.clone();
-    field.find_paths(i, to);
-    let d = field.way(i, pos);
-    if d == V::ZERO { to - pos } else { d }
+    let mut room = sim.room.clone();
+    room.find_paths(i, to);
+    room.way(i, pos, to, HERO_RADIUS)
 }
 
 fn act(sim: &mut Sim, i: usize, mem: &mut Memory, input: &mut Input) {

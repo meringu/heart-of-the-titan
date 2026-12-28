@@ -1,7 +1,7 @@
 //! Checks that everything does what its text says: gifts, relics, heroes, creatures, bosses, elites and events.
 
 use crate::{arts::*, events::*, feats::*, foes::*, gifts::*, goals::*, hazards::*, heroes::*, math::*, omens::*, run::*, sim::*};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn sim(kind: Kind, form: u8, seed: u64, depth: u8) -> Sim {
     let hero = Pick { kind, form, skin: 0, talents: [0; TALENTS], skill: 2 };
@@ -2539,4 +2539,149 @@ fn there_is_as_much_as_there_should_be() {
     assert_eq!((RELICS.len(), EVENTS.len(), OMENS.len(), GOALS.len(), HAZARDS.len()), (60, 32, 20, 5, 4));
     let of = |w| EVENTS.iter().filter(|e| e.world == w).count();
     assert!((0..4).all(|w| of(w) >= 4) && EVENTS.iter().filter(|e| e.after > 0).count() == 6);
+}
+
+/// Where hero `i`, a bot, has reason to walk right now. Whoever is close enough, dodges or holds a post has none.
+fn errand(s: &Sim, i: usize) -> Option<V> {
+    let h = &s.heroes[i];
+    if h.empty || !h.alive() || h.stun > 0 || h.dash.is_some() || h.storm > 0 || !h.offers.is_empty() {
+        return None;
+    }
+    if !s.fighting() {
+        if s.offer(i).is_some() {
+            return None;
+        }
+        let station = s.run.stations.iter().filter(|t| !matches!(t.place, crate::run::Place::Nerve | crate::run::Place::Merchant));
+        let to = station.filter(|t| t.offers[i].is_some()).map(|t| t.at).next();
+        let door = s.run.doors.iter().min_by_key(|d| d.at.dist(h.pos)).map(|d| d.at);
+        let near = |p: &V| !p.within(h.pos, 2_100);
+        return match s.run.phase {
+            Phase::Begin | Phase::Clear if s.run.people == 0 => to.or(door).filter(near),
+            _ => None,
+        };
+    }
+    if s.task(Goal::Hold) || s.task(Goal::Light) {
+        let far = if s.task(Goal::Hold) { s.run.task.radius } else { 5_200 };
+        let walkers = s.foes.iter().any(|f| f.kind.info().speed > 0);
+        return (walkers && !s.run.task.at.within(h.pos, far)).then_some(s.run.task.at);
+    }
+    let t = s.nearest_foe(h.pos, 40_000).and_then(|t| s.foe(t))?;
+    let away = t.pos.dist(h.pos) - t.radius();
+    (away > h.stats().range + 300 || !s.room.sees(h.pos, t.pos)).then_some(t.pos)
+}
+
+/// The same for a creature.
+fn hunts(s: &Sim, f: &Creature) -> bool {
+    let info = f.kind.info();
+    let free = f.here() && matches!(f.act, Act::Walk) && f.stun == 0 && f.frozen == 0 && f.held == 0 && s.hush == 0;
+    let own = f.kind.boss() || info.speed == 0 || matches!(info.mind, Mind::Bomb | Mind::Steal) || s.run.task.foe == Some(f.id);
+    let goes = s.prey(f.pos).map(|(_, p)| (p.dist(f.pos), s.room.sees(f.pos, p)));
+    s.fighting() && free && !own && goes.is_some_and(|(d, sees)| d > info.reach + 900 || !sees && d > 2_500)
+}
+
+#[derive(Default)]
+struct Stuck {
+    /// What was seen, with the run and the tick.
+    seen: Vec<String>,
+    rooms: u32,
+}
+
+/// Bots play a run; `still` is whether a person sits in the first seat and does nothing in fights. Whoever has somewhere
+/// to go for 3 seconds and stays within a step, or for 12 seconds and stays within 3, is stuck.
+fn watch_for_stuck(seed: u64, still: bool) -> Stuck {
+    let party = 1 + seed as usize % 3;
+    let mut picks = [None; SEATS];
+    for (n, p) in picks.iter_mut().enumerate().take(party) {
+        let k = seed as usize / 3 + n * 3;
+        *p = Some(Pick { kind: KINDS[k % 8], form: (k / 8 % 3) as u8, skin: 0, talents: [3; TALENTS], skill: 2 });
+    }
+    let mut s = Sim::new(Setup { seed, picks, depth: (seed % 4) as u8 * 3, song: false, omen: None, first: false });
+    let mut out = Stuck::default();
+    // For heroes and creatures by number: since when they want to go, and from where, for each of two spans.
+    let mut since: BTreeMap<u32, (i32, [(u32, V); 2])> = BTreeMap::new();
+    let (mut room, mut began, mut told) = (0, 0, BTreeSet::new());
+    let mut last = (0, 0, 0);
+    while !s.over() && s.tick < 60_000 {
+        let bots = if still && s.fighting() { 6 } else { 7 };
+        s.step(&Frame { bots, ..Default::default() });
+        // Most runs go on to the end, some as they come.
+        if seed % 5 > 0 {
+            for h in s.heroes.iter_mut().filter(|h| h.alive()) {
+                h.hp = h.hp.max(h.max_hp() / 2);
+            }
+        }
+        if room != s.run.rooms {
+            (room, began) = (s.run.rooms, s.tick);
+            out.rooms += 1;
+            since.clear();
+            told.clear();
+        }
+        let mut now: Vec<(u32, V, i32, String)> = vec![];
+        for i in (0..SEATS).filter(|i| bots & (1 << i) != 0) {
+            if let Some(to) = errand(&s, i) {
+                let h = &s.heroes[i];
+                now.push((i as u32, h.pos, 0, format!("{:?} at {:?} to {to:?}", h.kind, h.pos)));
+            }
+        }
+        for f in s.foes.iter().filter(|f| hunts(&s, f)) {
+            let near: Vec<_> = s.heroes.iter().filter(|h| !h.empty && h.alive()).map(|h| (h.pos, h.pos.dist(f.pos), s.room.sees(h.pos, f.pos))).collect();
+            let helpers: Vec<_> = s.helpers.iter().map(|h| (h.kind, h.pos.dist(f.pos))).collect();
+            now.push((100 + f.id as u32, f.pos, f.hp, format!("{:?} at {:?} elite {:?} slow {} chill {} heroes {near:?} {helpers:?}", f.kind, f.pos, f.elite, f.slow, f.chill)));
+        }
+        // Blows throw creatures back: whoever is hit starts again.
+        since.retain(|k, (hp, _)| now.iter().any(|n| n.0 == *k && n.2 == *hp));
+        for (k, at, hp, what) in now {
+            let (_, spans) = since.entry(k).or_insert((hp, [(s.tick, at); 2]));
+            for (span, (ticks, way)) in spans.iter_mut().zip([(60, 1_000), (240, 3_000)]) {
+                if !at.within(span.1, way) {
+                    *span = (s.tick, at);
+                } else if s.tick - span.0 >= ticks && told.insert(k) {
+                    let hazard = s.hazard.as_ref().map(|h| h.kind);
+                    out.seen.push(format!("run {seed} tick {} room {room} world {} {:?} {:?} {hazard:?}: {ticks} {what}", s.tick, s.run.world, s.run.phase, s.run.task.goal));
+                }
+            }
+        }
+        // Each fight goes on: someone is hit, or something new comes.
+        let state = (s.foes.iter().map(|f| f.hp as i64).sum::<i64>(), s.foes.len(), s.heroes.iter().map(|h| h.hp as i64).sum::<i64>());
+        if state != last || !s.fighting() {
+            (last, began) = (state, s.tick);
+        }
+        if s.tick - began > 600 && told.insert(u32::MAX) {
+            let left: Vec<_> = s.foes.iter().map(|f| (f.kind, f.pos)).collect();
+            out.seen.push(format!("run {seed} tick {} room {room} world {} {:?}: IDLE {left:?}", s.tick, s.run.world, s.run.phase));
+        }
+    }
+    out
+}
+
+/// Watches many runs side by side, some with a person who stands still in every fight. Returns the number of rooms and
+/// everyone who got stuck.
+fn watch_many(runs: u64, threads: u64) -> (usize, Vec<String>) {
+    let watch = |n: u64| (0..runs).filter(|r| r % threads == n).map(|seed| watch_for_stuck(seed, seed / 3 % 3 == 2 && seed % 3 > 0)).collect::<Vec<_>>();
+    let all: Vec<Stuck> = std::thread::scope(|scope| {
+        let watch = &watch;
+        let work: Vec<_> = (0..threads).map(|n| scope.spawn(move || watch(n))).collect();
+        work.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    (all.iter().map(|s| s.rooms as usize).sum(), all.into_iter().flat_map(|s| s.seen).collect())
+}
+
+/// Someone may wait three seconds for acid to go back, but hardly ever, and every fight goes on.
+#[test]
+fn nobody_gets_stuck() {
+    let (rooms, seen) = watch_many(30, 4);
+    assert!(rooms > 500);
+    assert!(seen.len() * 100 < rooms && !seen.iter().any(|s| s.contains("IDLE")), "{rooms} rooms: {seen:#?}");
+}
+
+/// `RUNS=600 cargo test --release -p sim --lib who_gets_stuck -- --ignored --nocapture` prints everyone.
+#[test]
+#[ignore]
+fn who_gets_stuck() {
+    let count = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
+    let (rooms, seen) = watch_many(count("RUNS", 240), count("THREADS", 8));
+    for l in seen {
+        println!("STUCK {l}");
+    }
+    println!("ROOMS {rooms}");
 }

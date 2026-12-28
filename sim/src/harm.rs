@@ -450,7 +450,7 @@ impl Sim {
     pub(crate) fn land(&mut self, t: u16) {
         let Some(f) = self.foe(t) else { return };
         if matches!(f.act, Act::Jump { .. }) {
-            let p = self.room.keep(f.pos, f.radius());
+            let p = self.room.keep(f.pos, f.girth());
             self.foe_mut(t).unwrap().pos = p;
         }
     }
@@ -486,7 +486,7 @@ impl Sim {
             return;
         }
         let by = if f.elite.is_some() { by.scale(1, 2) } else { by };
-        let p = self.room.keep(f.pos + by, f.radius());
+        let p = self.room.keep(f.pos + by, f.girth());
         self.foe_mut(t).unwrap().pos = p;
     }
 

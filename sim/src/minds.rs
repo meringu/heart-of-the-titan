@@ -127,9 +127,9 @@ impl Sim {
     }
 
     /// The hero a creature at `at` goes for, or something that draws it: index and place.
-    fn prey(&self, at: V) -> Option<(Option<usize>, V)> {
+    pub(crate) fn prey(&self, at: V) -> Option<(Option<usize>, V)> {
         let lure = self.helpers.iter().filter(|h| {
-            matches!(h.kind, HelperKind::Lantern | HelperKind::Bell | HelperKind::Doll) && h.pos.within(at, 7_000) && h.life > 0
+            matches!(h.kind, HelperKind::Lantern | HelperKind::Bell | HelperKind::Doll) && h.pos.within(at, 7_000) && h.life > 0 && self.room.sees(at, h.pos)
         });
         if let Some(h) = lure.min_by_key(|h| h.pos.dist(at)) {
             return Some((None, h.pos));
@@ -141,6 +141,17 @@ impl Sim {
             return Some((None, light));
         }
         hero.map(|(_, i)| (Some(i), self.heroes[i].pos))
+    }
+
+    /// The direction in which `f` gets to its prey at `at`, around walls.
+    fn way_to(&self, f: &Creature, hero: Option<usize>, at: V) -> V {
+        // Lanterns, bells and dolls draw only those who see them.
+        let light = self.task(Goal::Light) && at == self.run.task.at;
+        match hero.or(light.then_some(crate::rooms::LIGHT)) {
+            Some(i) => self.room.way(i, f.pos, at, f.girth()),
+            None if self.room.passes(f.pos, at, f.girth()) => at - f.pos,
+            None => self.room.route(f.pos, at)[0] - f.pos,
+        }
     }
 
     /// The pace of everything creatures do, in percent.
@@ -217,7 +228,7 @@ impl Sim {
                 return;
             }
             Act::Rush { ticks, dir, hit } => {
-                let to = self.room.keep(f.pos + dir, f.radius());
+                let to = self.room.keep(f.pos + dir, f.girth());
                 let mut hit = hit;
                 for i in 0..SEATS {
                     let near = self.heroes[i].alive() && self.heroes[i].pos.within(to, f.radius() + HERO_RADIUS + 100);
@@ -262,13 +273,7 @@ impl Sim {
         let away = at - f.pos;
         let distance = away.len();
         let sees = self.room.sees(f.pos, at);
-        let mut goal = match hero {
-            Some(i) if !sees || !self.room.passes(f.pos, at, info.radius.min(500)) => self.room.way(i, f.pos),
-            _ => away,
-        };
-        if goal == V::ZERO {
-            goal = away;
-        }
+        let goal = self.way_to(&f, hero, at);
         let far = matches!(
             info.mind,
             Mind::Shoot(..) | Mind::Heal | Mind::Guard | Mind::Call(_) | Mind::Lob | Mind::Turret(_) | Mind::Web | Mind::Hook | Mind::Drum | Mind::Sweep
@@ -309,7 +314,7 @@ impl Sim {
             } else {
                 away.left() * f.turn as i32
             }
-        } else if distance < info.reach * 7 / 10 {
+        } else if sees && distance < info.reach * 7 / 10 {
             // Close enough, but not its turn: circle.
             away.left() * f.turn as i32
         } else {
@@ -328,7 +333,13 @@ impl Sim {
                 }
             }
         }
-        let p = self.room.keep(f.pos + step + others.clamp_len(130), f.radius());
+        let mut others = others.clamp_len(130);
+        // They push aside, but never stop anyone.
+        let against = others.dot(step) / step.len().max(1) as i64 + step.len() as i64 / 2;
+        if against < 0 {
+            others = others - step.with_len(against as i32);
+        }
+        let p = self.room.keep(f.pos + step + others, f.girth());
         let turn_back = p.dist(f.pos) < speed / 4;
         let f = self.foe_mut(t).unwrap();
         if step != V::ZERO {
@@ -406,7 +417,7 @@ impl Sim {
     /// Away from everyone, along walls if need be.
     pub(crate) fn flee(&mut self, t: u16, speed: i32) {
         let f = self.foe(t).unwrap();
-        let (pos, face, r) = (f.pos, f.face, f.radius());
+        let (pos, face, r) = (f.pos, f.face, f.girth());
         let near = |p: V| self.heroes.iter().filter(|h| h.alive()).map(|h| h.pos.dist(p)).min().unwrap_or(0);
         let mut best = (i32::MIN, V::ZERO);
         for n in 0..16 {
@@ -572,7 +583,7 @@ impl Sim {
                 self.foe_mut(t).unwrap().act = Act::Rush { ticks: 13, dir, hit: 0 };
             }
             Mind::Leap => {
-                let to = self.room.keep(at + aim, f.radius());
+                let to = self.room.keep(at + aim, f.girth());
                 self.foe_mut(t).unwrap().act = Act::Jump { ticks: 9, total: 9, from: at, to };
             }
             Mind::Burst => {
@@ -704,7 +715,7 @@ impl Sim {
         }
         match f.act {
             Act::Rush { ticks, dir, hit } => {
-                let to = self.room.keep(f.pos + dir, f.radius());
+                let to = self.room.keep(f.pos + dir, f.girth());
                 let mut hit = hit;
                 for i in 0..SEATS {
                     let near = self.heroes[i].alive() && self.heroes[i].pos.within(to, f.radius() + HERO_RADIUS);
@@ -786,11 +797,8 @@ impl Sim {
         let face = if away == V::ZERO { f.face } else { away.with_len(1000) };
         let mut p = f.pos;
         if speed > 0 && away.len() > f.radius() + 1_600 {
-            let way = match hero {
-                Some(i) if !self.room.sees(f.pos, at) => self.room.way(i, f.pos),
-                _ => away,
-            };
-            p = self.room.keep(f.pos + way.with_len(speed), f.radius());
+            let way = self.way_to(f, hero, at);
+            p = self.room.keep(f.pos + way.with_len(speed), f.girth());
         }
         let f = self.foe_mut(t).unwrap();
         (f.pos, f.face) = (p, face);
