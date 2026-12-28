@@ -1412,7 +1412,7 @@ fn every_art_does_what_it_says() {
                     most(&a) == 0 && most(&b) == n * 140 / 100
                 }
                 Footbell => {
-                    let [a, b] = both(&|| Plan { walk: true, ticks: 80, at: vec![(0, -3_000)], ..Default::default() });
+                    let [a, b] = both(&|| Plan { walk: true, ticks: 80, at: vec![(2_200, 1_000), (-2_200, 1_000)], ..Default::default() });
                     let each = kind.stats(form).damage * n / 100;
                     !has(&a, How::Gift, each, 1) && has(&b, How::Gift, each, 1)
                 }
