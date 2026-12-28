@@ -118,12 +118,29 @@ impl Net {
     }
 
     fn reload(&mut self, i: usize) {
+        self.reload_with(i, &[]);
+    }
+
+    /// The link between two phones breaks, or comes back, while their pages stay open.
+    fn link(&mut self, a: usize, b: usize, on: bool) {
+        self.way.retain(|m| (m.1, m.2) != (a as u8, b as u8) && (m.1, m.2) != (b as u8, a as u8));
+        for (i, j) in [(a, b), (b, a)] {
+            if self.phones[i].runs {
+                let s = &mut self.phones[i].session;
+                if on { s.peer_joined(j as u8, self.now) } else { s.peer_left(j as u8, self.now) }
+                self.post(i);
+            }
+        }
+    }
+
+    /// With what the phone had saved.
+    fn reload_with(&mut self, i: usize, saved: &[u8]) {
         let mut linked = [false; SEATS];
         for (l, p) in linked.iter_mut().zip(&self.phones) {
             *l = p.here;
         }
         linked[i] = true;
-        self.phones[i] = Phone { session: Session::back(self.setup, i as u8, linked, self.now), runs: true, here: true };
+        self.phones[i] = Phone { session: Session::back(self.setup, i as u8, linked, saved, self.now), runs: true, here: true };
         self.post(i);
         for j in (0..self.phones.len()).filter(|j| *j != i) {
             if self.phones[j].here {
@@ -366,4 +383,69 @@ fn frames_survive_packing() {
         s.receive(1, &junk, 10);
         s.update(100);
     }
+}
+
+#[test]
+fn whoever_played_on_keeps_the_run() {
+    // One phone sleeps for a minute, the link breaks, and it wakes with a match of its own.
+    for sleeper in 0..2 {
+        for early in [true, false] {
+            let mut n = Net::new(60 + sleeper as u64, 2, 40);
+            n.run(8_000);
+            n.phones[sleeper].runs = false;
+            n.run(20_000);
+            n.link(0, 1, false);
+            n.run(40_000);
+            n.phones[sleeper].runs = true;
+            if early {
+                // It notices the broken link and plays alone for a while.
+                n.phones[sleeper].session.peer_left(1 - sleeper as u8, n.now);
+                n.run(4_000);
+            }
+            let had = n.tick(1 - sleeper);
+            assert!(had > 900, "the other one played on: {had}");
+            n.link(0, 1, true);
+            n.agree();
+            assert!(n.tick(sleeper) > had && n.tick(1 - sleeper) > had, "{had} became {}", n.tick(1 - sleeper));
+        }
+    }
+}
+
+#[test]
+fn a_reload_never_restarts_the_run() {
+    // Both reload at once, each with what it saved.
+    let mut n = Net::new(70, 2, 40);
+    n.run(30_000);
+    let saved: Vec<Vec<u8>> = (0..2).map(|i| n.phones[i].session.save()).collect();
+    let had = n.tick(0);
+    n.close(0, true);
+    n.close(1, true);
+    n.reload_with(0, &saved[0]);
+    n.reload_with(1, &saved[1]);
+    n.agree();
+    assert!(n.tick(0) >= had && n.tick(1) >= had, "{had} became {}", n.tick(0));
+    // One reloads with nothing while the other is asleep.
+    for i in 0..2 {
+        let mut n = Net::new(71 + i as u64, 2, 40);
+        n.run(30_000);
+        let had = n.tick(1 - i);
+        n.phones[1 - i].runs = false;
+        n.close(i, false);
+        n.reload(i);
+        n.run(9_000);
+        n.phones[1 - i].runs = true;
+        n.agree();
+        assert!(n.tick(0) >= had && n.tick(1) >= had, "{had} became {}", n.tick(i));
+    }
+    // An old save doesn't win over what the others have.
+    let mut n = Net::new(75, 3, 40);
+    n.run(6_000);
+    let old = n.phones[0].session.save();
+    n.run(30_000);
+    let had = n.tick(1);
+    n.close(0, true);
+    n.run(2_000);
+    n.reload_with(0, &old);
+    n.agree();
+    assert!((0..3).all(|i| n.tick(i) >= had));
 }

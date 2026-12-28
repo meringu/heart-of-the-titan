@@ -16,6 +16,11 @@ const LEADER_QUIET_MS: u64 = 2_500;
 const WAIT_MS: u64 = 3_000;
 /// Someone else leads but doesn't answer: after this long, the run is lost for this phone.
 const LOST_MS: u64 = 12_000;
+/// Six hours of frames, more than any run has. Keeps broken messages from filling the memory.
+const MOST: usize = 432_000;
+/// So many frames more, ten seconds, are clearly more of a match.
+const CLEARLY: u32 = 200;
+const TIMES_CORRECTED: u32 = 12;
 const HASH_EVERY: usize = 100;
 /// Frames behind at which a phone stops hurrying smoothly and jumps ahead.
 const JUMP: usize = 20;
@@ -81,7 +86,6 @@ pub fn pack(frames: &[Frame]) -> Log {
 
 /// At most as many frames as six hours of play, whatever a broken message says. Stops where the bytes make no sense.
 pub fn unpack(log: &[u8]) -> Vec<Frame> {
-    const MOST: usize = 432_000;
     let mut out = vec![];
     let mut last = Frame::default();
     let mut bytes = log.iter().copied();
@@ -142,9 +146,10 @@ enum Msg {
     Have { epoch: u32, count: u32, extra: Log },
     Rejoin,
     /// The match so far, in parts: this one starts at frame `n`. The first part starts the receiver's match anew.
-    Welcome { epoch: u32, n: u32, frames: Log },
+    /// `total` is how many frames there are in all.
+    Welcome { epoch: u32, n: u32, total: u32, frames: Log },
     /// The receiver has an old leader or a different match state, and must rejoin.
-    Stale { epoch: u32 },
+    Stale { epoch: u32, have: u32 },
     Hash { tick: u32, hash: u64 },
     Ping,
     Away,
@@ -186,6 +191,8 @@ pub struct Session {
     /// Only counts while no other phone is here.
     pub paused: bool,
     pub desyncs: u32,
+    /// How often this phone was told that its match is wrong.
+    corrected: u32,
     /// Counts jumps in time, after which pictures shouldn't glide from the old positions.
     pub jumps: u32,
     out: Vec<(u8, Vec<u8>)>,
@@ -216,14 +223,21 @@ impl Session {
             away: false,
             paused: false,
             desyncs: 0,
+            corrected: 0,
             jumps: 0,
             out: vec![],
         }
     }
 
-    /// For someone who reloaded the page: gets the match so far from the others.
-    pub fn back(setup: Setup, me: u8, linked: [bool; SEATS], now: u64) -> Self {
+    /// For someone who reloaded the page: gets the match so far from the others. What this phone saved of the same run
+    /// counts when nobody has more.
+    pub fn back(setup: Setup, me: u8, linked: [bool; SEATS], saved: &[u8], now: u64) -> Self {
         let mut s = Self::new(setup, me, linked, me, now);
+        if let Ok(old) = postcard::from_bytes::<Saved>(saved)
+            && old.setup == setup
+        {
+            s.log = unpack(&old.log);
+        }
         s.rejoin(now);
         s
     }
@@ -307,7 +321,7 @@ impl Session {
         while n == 0 || n < self.log.len() {
             let end = (n + PART).min(self.log.len());
             let frames = pack(&self.log[n..end]);
-            self.send(to, &Msg::Welcome { epoch: self.epoch, n: n as u32, frames });
+            self.send(to, &Msg::Welcome { epoch: self.epoch, n: n as u32, total: self.log.len() as u32, frames });
             n += PART;
         }
     }
@@ -402,6 +416,32 @@ impl Session {
         self.send_all(&Msg::Takeover { epoch: self.epoch, have: self.log.len() as u32 });
     }
 
+    fn have(&self) -> u32 {
+        self.log.len() as u32
+    }
+
+    /// Whether this phone has clearly more of the match than one with `have` frames.
+    fn longer_than(&self, have: u32) -> bool {
+        self.have() > have.saturating_add(CLEARLY)
+    }
+
+    /// After a broken connection two phones may lead, each with a match of its own. Clearly more of a match wins, then
+    /// the later epoch, then the lower slot.
+    fn yields_to(&self, from: u8, epoch: u32, have: u32) -> bool {
+        if self.longer_than(have) {
+            return false;
+        }
+        have > self.have().saturating_add(CLEARLY) || (epoch, SEATS as u8 - from) > (self.epoch, SEATS as u8 - self.leader)
+    }
+
+    /// Tells a phone with another match to take this one.
+    fn correct(&mut self, from: u8, epoch: u32) {
+        if self.leader == self.me {
+            self.epoch = self.epoch.max(epoch.saturating_add(1));
+        }
+        self.send(from, &Msg::Stale { epoch: self.epoch, have: self.have() });
+    }
+
     pub fn receive(&mut self, from: u8, bytes: &[u8], now: u64) {
         let Ok(msg) = postcard::from_bytes::<Msg>(bytes) else { return };
         if from as usize >= SEATS || from == self.me || self.state == State::Lost {
@@ -433,25 +473,33 @@ impl Session {
                 }
             }
             Msg::Frame { epoch, n, frame } => {
-                // After a broken connection both sides may lead. The later epoch wins, then the lower slot.
-                let both = self.leader == self.me && epoch == self.epoch && self.me < from;
-                if epoch < self.epoch || (both && self.state == State::Playing) {
-                    self.send(from, &Msg::Stale { epoch: self.epoch });
-                } else if epoch > self.epoch || from != self.leader || n as usize > self.log.len() {
-                    if self.state == State::Playing {
+                if self.state != State::Playing {
+                    // Whoever leads is settled by the messages of the takeover.
+                } else if from == self.leader && epoch == self.epoch {
+                    if n > self.have() {
                         self.rejoin(now);
+                    } else if n == self.have() && self.log.len() < MOST {
+                        self.log.push(frame);
                     }
-                } else if n as usize == self.log.len() && self.state == State::Playing {
-                    self.log.push(frame);
+                } else if self.yields_to(from, epoch, n.saturating_add(1)) {
+                    self.rejoin(now);
+                } else {
+                    self.correct(from, epoch);
                 }
             }
             Msg::Takeover { epoch, have } => {
-                if epoch < self.epoch || (epoch == self.epoch && from >= self.leader) {
-                    self.send(from, &Msg::Stale { epoch: self.epoch });
-                    return;
-                }
                 let led = self.leader == self.me;
-                self.epoch = epoch;
+                if led && self.longer_than(have) && matches!(self.state, State::Rejoining { .. }) {
+                    // Nobody here has more of the match than this phone.
+                    self.epoch = self.epoch.max(epoch);
+                    return self.take_over(now);
+                }
+                // Those who only followed the last leader have the same match, and hand over what is missing.
+                let later = epoch > self.epoch || (epoch == self.epoch && from < self.leader);
+                if !(if led { self.yields_to(from, epoch, have) } else { later }) {
+                    return self.correct(from, epoch);
+                }
+                self.epoch = self.epoch.max(epoch);
                 self.people[self.leader as usize] &= led;
                 self.leader = from;
                 self.last_sent = Input::default();
@@ -476,6 +524,7 @@ impl Session {
                 if start <= self.log.len() {
                     let known = self.log.len() - start;
                     self.log.extend(extra.into_iter().skip(known));
+                    self.log.truncate(MOST);
                 }
             }
             Msg::Rejoin => {
@@ -488,16 +537,24 @@ impl Session {
                     self.leader_gone(now, 0);
                 } else if self.leader != self.me && self.state == State::Playing {
                     // Someone else leads; that phone answers if the two are linked.
-                    self.send(from, &Msg::Stale { epoch: 0 });
+                    self.send(from, &Msg::Stale { epoch: 0, have: 0 });
                 }
             }
-            Msg::Welcome { epoch, n, frames } if n > 0 => {
+            Msg::Welcome { epoch, n, frames, .. } if n > 0 => {
                 if self.state == State::Playing && from == self.leader && epoch == self.epoch && n as usize == self.log.len() {
                     self.log.extend(unpack(&frames));
+                    self.log.truncate(MOST);
                 }
             }
-            Msg::Welcome { epoch, frames, .. } => {
-                if matches!(self.state, State::Rejoining { .. }) && epoch >= self.epoch {
+            Msg::Welcome { epoch, total, frames, .. } => {
+                if !matches!(self.state, State::Rejoining { .. }) {
+                    return;
+                }
+                if self.leader == self.me && self.longer_than(total) {
+                    self.epoch = self.epoch.max(epoch);
+                    return self.take_over(now);
+                }
+                if epoch >= self.epoch || total > self.have().saturating_add(CLEARLY) {
                     self.epoch = epoch;
                     self.leader = from;
                     self.state = State::Playing;
@@ -509,19 +566,25 @@ impl Session {
                     self.progress = 0;
                 }
             }
-            Msg::Stale { epoch } => match &mut self.state {
-                State::Rejoining { refused, .. } => *refused = true,
-                _ if epoch >= self.epoch => {
-                    self.epoch = epoch;
-                    self.rejoin(now);
+            Msg::Stale { epoch, have } => {
+                if let State::Rejoining { refused, .. } = &mut self.state {
+                    *refused = true;
+                } else if !self.longer_than(have) && (epoch >= self.epoch || have > self.have()) {
+                    self.epoch = self.epoch.max(epoch);
+                    self.corrected += 1;
+                    if self.corrected > TIMES_CORRECTED {
+                        // Something is wrong that playing it all again doesn't cure.
+                        self.state = State::Lost;
+                    } else {
+                        self.rejoin(now);
+                    }
                 }
-                _ => {}
-            },
+            }
             Msg::Hash { tick, hash } => {
                 let n = tick as usize / HASH_EVERY;
                 if leading && n > 0 && self.hashes.get(n - 1).is_some_and(|h| *h != hash) {
                     self.desyncs += 1;
-                    self.send(from, &Msg::Stale { epoch: self.epoch });
+                    self.send(from, &Msg::Stale { epoch: self.epoch, have: self.have() });
                 }
             }
         }

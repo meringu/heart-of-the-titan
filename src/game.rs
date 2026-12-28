@@ -36,6 +36,8 @@ pub enum Order {
         hero: Kind,
         #[serde(default)]
         form: u8,
+        #[serde(default)]
+        skin: u8,
     },
     /// Start a run, or with `back` come back to one after reloading the page.
     Play {
@@ -86,6 +88,8 @@ struct Act {
     trail: f32,
     speed: f32,
     grow: f32,
+    /// A clam's lid, or a pilferer's pouch, 0 to 1.
+    lid: f32,
     at: Vec3,
 }
 
@@ -102,6 +106,7 @@ impl Default for Act {
             trail: 1.0,
             speed: 0.0,
             grow: 1.0,
+            lid: 0.0,
             at: Vec3::ZERO,
         }
     }
@@ -132,7 +137,9 @@ struct Gone {
 
 pub struct Game {
     pub session: Option<Session>,
-    menu_hero: (Kind, u8),
+    /// What this phone saved of the run it is about to come back to.
+    pub saved: Vec<u8>,
+    menu_hero: (Kind, u8, u8),
     menu_turn: f32,
     menu_cast: f32,
     acts: [Act; SEATS],
@@ -180,7 +187,8 @@ impl Default for Game {
     fn default() -> Self {
         Game {
             session: None,
-            menu_hero: (Kind::Ember, 0),
+            saved: vec![],
+            menu_hero: (Kind::Ember, 0, 0),
             menu_turn: 0.0,
             menu_cast: 0.0,
             acts: [Act::default(); SEATS],
@@ -305,12 +313,12 @@ fn len(v: i32) -> f32 {
 impl Game {
     pub fn order(&mut self, order: Order, now: u64) {
         match order {
-            Order::Menu { hero, form } => {
-                if self.menu_hero != (hero, form) || self.session.is_some() {
+            Order::Menu { hero, form, skin } => {
+                if self.menu_hero != (hero, form, skin) || self.session.is_some() {
                     self.menu_cast = 1.0;
                     self.menu_turn = 2.2;
                 }
-                self.menu_hero = (hero, form);
+                self.menu_hero = (hero, form, skin);
                 if self.session.take().is_some() {
                     self.reset();
                 }
@@ -318,7 +326,7 @@ impl Game {
             Order::Play { setup, me, people, leader, back } => {
                 self.reset();
                 self.session = Some(if back {
-                    Session::back(setup, me, people, now)
+                    Session::back(setup, me, people, &std::mem::take(&mut self.saved), now)
                 } else {
                     Session::new(setup, me, people, leader, now)
                 });
@@ -523,10 +531,10 @@ impl Game {
         self.focus = hero_at;
         self.beat(dt, 0.25, 0.0);
         self.snap = false;
-        let (kind, form) = self.menu_hero;
+        let (kind, form, skin) = self.menu_hero;
         let pose = Pose { time: t, cast: ease(self.menu_cast), ..default() };
         let root = stand(hero_at, self.menu_turn + 0.18 + (t * 0.5).sin() * 0.08, 1.2);
-        self.models.hero(&mut self.stage, kind, form, root, pose, [0.0; 4]);
+        self.models.hero_in(&mut self.stage, kind, form, skin, root, pose, [0.0; 4]);
         let tint = kind_glow(kind);
         self.sparks.lying(hero_at.with_y(0.14), 1.15, Vec3::NEG_Z, Shape::Dashes(0.05), light(tint, 0.9));
         self.sparks.facing(hero_at + vec3(0.0, 1.0, -0.8), 2.0, Shape::Glow, light(tint, 0.14));
@@ -1093,7 +1101,8 @@ impl Game {
                 [0.6, 1.0, 0.5, a.heal * 0.25]
             };
             let wobble = if h.stun > 0 { (time * 22.0).sin() * 0.12 } else { 0.0 };
-            self.models.hero(&mut self.stage, h.kind, h.form, stand(at, a.turn + wobble, 1.22), pose, flash);
+            let skin = s.setup.picks[i].as_ref().map_or(0, |p| p.skin);
+            self.models.hero_in(&mut self.stage, h.kind, h.form, skin, stand(at, a.turn + wobble, 1.22), pose, flash);
 
             let mine = i == session.me as usize;
             let paint = SEAT[i];
@@ -1253,7 +1262,9 @@ impl Game {
                 }
                 sim::Act::Walk => {}
             }
-            let a = self.foes[&f.id];
+            let a = self.foes.get_mut(&f.id).unwrap();
+            a.lid = follow(a.lid, if f.open() || f.pouch() > 0 { 1.0 } else { 0.0 }, 9.0, dt);
+            let a = *a;
             let mut flash = if a.flash > 0.35 { [1.0, 0.95, 0.9, a.flash * 0.7] } else { [0.0; 4] };
             if f.frozen > 0 {
                 flash = [0.55, 0.85, 1.0, 0.75];
@@ -1264,6 +1275,8 @@ impl Game {
             }
             let frozen_time = if still { f.id as f32 } else { time + f.id as f32 * 0.7 };
             let pose = BeastPose {
+                open: a.lid,
+                full: a.lid,
                 time: frozen_time,
                 steps: a.steps,
                 speed: a.speed,

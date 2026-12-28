@@ -76,6 +76,12 @@ pub fn load(bytes: &[u8], me: u8) -> bool {
     GAME.with_borrow_mut(|g| g.load(bytes, me, now()))
 }
 
+/// Hands over the saved run before coming back to it among friends, in case nobody else has more of it.
+#[wasm_bindgen]
+pub fn remember(bytes: Vec<u8>) {
+    GAME.with_borrow_mut(|g| g.saved = bytes);
+}
+
 /// A message from another phone.
 #[wasm_bindgen]
 pub fn receive(from: u8, bytes: &[u8]) {
