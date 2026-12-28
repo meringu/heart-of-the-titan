@@ -7,10 +7,12 @@ import * as sound from "./sound.js";
 export const LEAVE = 14, REROLL = 15;
 /** Cards don't listen right after they come up, so a thumb that is still fighting can't choose. */
 const GUARD = 650, GUARD_NEXT = 350;
+/** How much of the Titan's heart a struck nerve fills. */
+const NERVE_WAKES = 6;
 const TITLES = {
   omen: ["Choose an omen", "One rule for this whole run. It gives something and takes something"],
   art: ["Learn an art", "It is yours until the run ends"],
-  first: ["Choose your first gift", ""],
+  first: ["Choose your first gift", "It is yours until the run ends"],
   relics: ["Choose a relic", "It stays until the run ends"],
   boss: ["Choose a relic", "The boss leaves one behind"],
   improve: ["Improve a gift", ""],
@@ -27,8 +29,12 @@ let sent = "";
 let chosen = [];
 let push = () => {};
 let now = null;
+/** The cards in the order they are shown, by their place in the offer. */
+let order = [];
 
 export const offerOpen = () => !$("offer").hidden;
+/** A place in the room is open, which on a wide screen stands beside the room. */
+export const placeOpen = () => offerOpen() && !!now?.station;
 export function forgetOffer() {
   shown = sent = "";
   now = armed = null;
@@ -52,7 +58,8 @@ function take(pick) {
   if (pick === LEAVE ? !now.leave : pick === REROLL ? !now.reroll : !card?.can) return;
   sent = shown.key;
   if (card) chosen = [...chosen, card.gift ?? card.relic ?? card.art ?? card.omen].filter(Boolean).slice(-3);
-  push({ pick });
+  // The number says which offer was on the screen, so a late tap never takes a card of the next one.
+  push({ pick, offer: now.n ?? 0 });
   sound.play(pick === LEAVE ? "marrow" : "button");
   $("offer").classList.add("taken");
   // If the game didn't take it, the cards listen again.
@@ -63,7 +70,7 @@ function take(pick) {
 export function offerKey(code) {
   if (!now) return false;
   const n = /^(?:Digit|Numpad)([0-9])$/.exec(code)?.[1];
-  if (n) take(n === "0" ? LEAVE : +n);
+  if (n) take(n === "0" ? LEAVE : (order[n - 1] ?? -1) + 1);
   else if (code === "KeyR") take(REROLL);
   else return false;
   return true;
@@ -111,9 +118,9 @@ function describe(c, hud) {
     case "marrow":
       return { sign: "marrow", name: "Marrow", text: rich("{} marrow", c.amount) };
     case "calm":
-      return { sign: "calm", name: "Calm the Titan", text: rich("The Titan sleeps deeper: {} of 1000", c.amount) };
+      return { sign: "calm", name: "Calm the Titan", text: rich("Empties the Titan's heart by {} of 1000", c.amount) };
     case "nerve":
-      return { sign: "nerve", name: "Strike it", text: c.amount ? rich("{} marrow for every hero. The Titan feels it and wakes a little", c.amount) : "Marrow for every hero. The Titan feels it and wakes a little" };
+      return { sign: "nerve", name: "Strike it", text: rich(`{} marrow for every hero. Fills the Titan's heart by ${NERVE_WAKES}%`, c.amount) };
     case "choice": {
       const x = cat.events[now.event].choices[c.choice];
       return { sign: "event", name: x.name, text: x.text, plain: true };
@@ -126,7 +133,7 @@ function describe(c, hud) {
   return { sign: "event", name: "", text: "" };
 }
 
-function card(c, i, hud) {
+function card(c, i, at, hud) {
   const d = describe(c, hud);
   const rare = d.rarity === undefined ? "" : `.rare${d.rarity}`;
   return h("li", null,
@@ -141,10 +148,10 @@ function card(c, i, hud) {
             : h(sign === "+" ? "span.gives" : "span.takes", null, icon(sign === "+" ? "gives" : "takes"), h("span.off", null, sign === "+" ? "Gives: " : "Takes: "), h("span", null, text)))))
           : h("span.text", null, d.text),
         d.note ? h("span.note", null, d.note) : null,
-        d.tags ? h("span.tags", null, d.tags.filter(Boolean).join(" · ")) : null,
+        d.tags && now.kind !== "shop" ? h("span.tags", null, d.tags.filter(Boolean).join(" · ")) : null,
       ),
       c.price ? h("span.price", null, icon("marrow"), String(c.price)) : null,
-      h("kbd", { ariaHidden: "true" }, String(i + 1)),
+      h("kbd", { ariaHidden: "true" }, String(at + 1)),
     ), { disabled: !c.can, style: d.tint ? `--tint: ${d.tint}` : "" }));
 }
 
@@ -163,6 +170,9 @@ export function drawOffer(hud, thumb) {
   const same = shown && shown.kind === o.kind && o.station;
   const first = !shown;
   now = o;
+  // What helps in need comes first at the merchant.
+  const need = (i) => (o.kind === "shop" && ["heal", "calm"].includes(o.cards[i].t) ? 0 : 1);
+  order = o.cards.map((_, i) => i).sort((a, b) => need(a) - need(b));
   sent = "";
   armed = null;
   if (!same) opened = performance.now();
@@ -181,7 +191,7 @@ export function drawOffer(hud, thumb) {
       from || event ? icon(from ? from.id : "event") : null,
       h("div", null, h("h2", { id: "offer-title" }, title), small ? h("p", null, stop(small)) : null),
       h("span.purse", { ariaLabel: `${hud.marrow} marrow`, role: "img" }, icon("marrow"), String(hud.marrow))),
-    h("ul", null, o.cards.length ? o.cards.map((c, i) => card(c, i, hud)) : h("li.soft", null, "Everything is sold.")),
+    h("ul", null, o.cards.length ? order.map((i, at) => card(o.cards[i], i, at, hud)) : h("li.soft", null, "Everything is sold.")),
     o.leave || o.reroll || o.station
       ? h("footer", null,
           o.leave ? chooser(LEAVE, "quiet", null, "Turn down, +15", icon("marrow"), h("span.off", null, "marrow")) : null,

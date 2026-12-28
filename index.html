@@ -25,7 +25,7 @@
 </head>
 
 <body>
-  <div id="stage"><canvas id="game"></canvas></div>
+  <div id="stage"><canvas id="game" tabindex="-1" aria-hidden="true"></canvas></div>
   <canvas id="numbers" aria-hidden="true"></canvas>
   <div id="fade" aria-hidden="true"></div>
   <div id="touch"></div>
@@ -56,6 +56,7 @@
         <div aria-live="polite">
           <h2 id="hero-name"></h2>
           <p id="hero-role"></p>
+          <p id="hero-best" class="soft"></p>
         </div>
         <button id="about" type="button">Details</button>
       </div>
@@ -73,7 +74,7 @@
         <button id="daily" type="button" data-icon="daily"><span>Daily</span></button>
         <button id="talents" type="button" data-icon="talents"><span>Talents</span></button>
         <button id="book" type="button" data-icon="book"><span>Book</span></button>
-        <button type="button" data-open="how" data-icon="how"><span>How to</span></button>
+        <button type="button" data-open="how" data-icon="how"><span>Help</span></button>
       </nav>
     </div>
   </main>
@@ -169,7 +170,7 @@
     <p id="hint" role="status"></p>
     <div id="bottom">
       <div id="mine">
-        <button id="build" type="button" data-icon="bag"><span>Gifts</span></button>
+        <button id="build" type="button" data-icon="bag"><span>Bag</span></button>
         <div id="purse" role="img"><b></b><i></i></div>
         <div id="health" role="img">
           <i></i><i class="over"></i>
@@ -292,8 +293,7 @@
       <h2 id="how-title">How to play</h2>
       <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
     </header>
-    <p>A Titan lies asleep across the land. Go down through its Shell, Lungs and Gut to its Heart, and stop it before the
-      Titan wakes.</p>
+    <p>A Titan lies asleep across the land. Go down through its Shell, Lungs and Gut to its Heart, and stop it.</p>
     <dl class="fingers">
       <dt>Drag</dt>
       <dd>Walk</dd>
@@ -303,7 +303,7 @@
       <dd>Skill in that direction</dd>
       <dt>Tap</dt>
       <dd>Skill at the nearest creature</dd>
-      <dt>Gold button</dt>
+      <dt>Star button, bottom right</dt>
       <dd>Ultimate, once it is full</dd>
     </dl>
     <dl class="keys">
@@ -320,15 +320,17 @@
       <dt>0, R</dt>
       <dd>Turn down, ask for others</dd>
       <dt>G, P</dt>
-      <dd>Your gifts, pause</dd>
+      <dd>Your bag, pause</dd>
     </dl>
     <ul>
       <li>Shapes on the ground show where a hit will land. Walk out of them.</li>
       <li>A run begins with an omen: one rule for the whole run, which gives something and takes something.</li>
       <li>Each fight pays a gift, an art, a relic, marrow or health. The doors say what comes next. Some fights have a goal,
         shown at the top.</li>
-      <li>Time and noise wake the Titan. The heart at the top left shows how far it is. A fire or the merchant can calm it.</li>
-      <li>Every run pays echoes, also a lost one. They buy heroes, forms and talents.</li>
+      <li>Marrow, the bone at the bottom left, buys things from the merchant.</li>
+      <li>Fighting time, nerves and some events wake the Titan. The heart at the top left shows how far it is, and each of its
+        five stages makes the run harder. A fire or the merchant can calm it.</li>
+      <li>Every room you clear pays echoes, even if you lose the run. They buy heroes, forms and talents.</li>
     </ul>
     <form method="dialog"><button class="big">Close</button></form>
   </dialog>

@@ -1,12 +1,20 @@
 // The rules' own texts come from the game's catalogue. Here is how the page puts them into sentences.
 import { h, plural } from "./util.js";
 
+/** The rules count how awake the Titan is, and how full an ultimate is, in parts of 1000. People read percent. */
+const percent = (text) => text.replace(/(\d+) of 1000/g, (_, n) => `${n / 10}%`);
+const readable = (x) =>
+  typeof x === "string" ? percent(x)
+  : Array.isArray(x) ? x.map(readable)
+  : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, readable(v)]))
+  : x;
+
 /** @type {any} */
 export let cat = null;
 const maps = {};
 
 export function setCatalog(c) {
-  cat = c;
+  cat = c = readable(c);
   for (const k of ["heroes", "gifts", "relics", "foes", "spirits", "arts", "omens", "goals"]) maps[k] = new Map((c[k] ?? []).map((x) => [x.id, x]));
 }
 export const hero = (id) => maps.heroes.get(id);
@@ -31,14 +39,16 @@ export const PLACES = [
 export const placeName = (p) => PLACES.find(([id]) => id === p)[1];
 
 /** "2 time(s)" becomes "2 times". */
-const count = (text, n) => text.replace(/\(s\)/g, n === 1 ? "" : "s");
+const count = (text, n) => text.replace(/\(s\)/g, n === 1 ? "" : "s").replace("{} of 1000", "{}%");
+const shown = (text, n) => (text.includes("{} of 1000") ? n / 10 : n);
 
 /** A text of the catalogue with its number in it. */
-export const plain = (text, n) => count(text, n).replace("{}", n);
+export const plain = (text, n) => count(text, n).replace("{}", shown(text, n));
 
 /** The same as elements, the number in bold. With `was`, it shows the old number and the new one. */
 export function rich(text, n, was) {
   const [a, b] = count(text, n).split("{}");
+  [n, was] = [shown(text, n), was === undefined ? was : shown(text, was)];
   if (b === undefined) return [a];
   const same = was === undefined || was === n;
   const value = same
@@ -85,7 +95,7 @@ export function omenParts(o) {
 }
 
 
-export const ROOMS = { fight: "Fight", elite: "Elite", rest: "Rest", shop: "Merchant", event: "Event", boss: "Boss" };
+export const ROOMS = { fight: "Fight", elite: "Elite", rest: "Fire", shop: "Merchant", event: "Event", boss: "Boss" };
 
 export function reward(m) {
   switch (m.reward) {
@@ -136,7 +146,7 @@ export const ENDINGS = {
   ],
   2: [
     "You sing the song from the first line, past the place where it broke off, to the end.",
-    "The heart slows down. The dream of the sea is over, and Old Mother sleeps the way she used to.",
+    "The heart slows down. The dream of the sea is over, and Old Mother sleeps.",
     "In the night she gets up without waking. She lifts each foot over each roof.",
     "In the morning there is a valley where the Hill was, and her footprints lead north, after the others.",
     "Hush is still singing.",

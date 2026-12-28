@@ -9,7 +9,7 @@ import * as sound from "./sound.js";
 import { drawChoice, refresh, setupMenu, showHero, startTrial } from "./menu.js";
 import { backToRoom, enter, leaveRoom, setupRoom } from "./room.js";
 import { drawNumbers, drawRun, resetRun, resize, toast } from "./run.js";
-import { offerKey, offerOpen } from "./offer.js";
+import { offerKey, offerOpen, placeOpen } from "./offer.js";
 import { openPack, setupPack } from "./pack.js";
 import { drawEnd } from "./end.js";
 import { setupBook } from "./book.js";
@@ -268,9 +268,18 @@ const asked = url.get("quality") ?? box.get(QUALITY);
 let quality = Number(asked ?? 2);
 let fixed = asked !== null;
 let slow = 0;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let side = false;
+/** Tells the game how to draw. With `side` the right half of the picture is covered, and `calm` keeps the camera still. */
+const sendLook = () => order({ t: "look", quality, ratio: Math.min(devicePixelRatio, RATIOS[quality]), side, calm: still.matches });
+still.addEventListener("change", () => app.game && sendLook());
 function setQuality(q) {
   quality = q;
-  order({ t: "look", quality: q, ratio: Math.min(devicePixelRatio, RATIOS[q]) });
+  sendLook();
+}
+function lookBeside() {
+  const now = app.view === "hud" && placeOpen() && innerWidth >= innerHeight;
+  if (now !== side) (side = now), sendLook();
 }
 /** Steps down when frames take too long for a few seconds. Lasts until the page is loaded again. */
 function watchSpeed(ms) {
@@ -301,10 +310,13 @@ function tick(now) {
     runFrame(now);
     drawNumbers(now);
   }
+  lookBeside();
   sound.playMusic(...music());
   if (++frames % 6 === 0) watchSpeed(h.ms);
   window.titan = h;
   if (frames === 12) {
+    // Nothing in the picture can be used with a keyboard or read aloud. The page has it all.
+    $("game").tabIndex = -1;
     $("loading").classList.add("gone");
     setTimeout(() => ($("loading").hidden = true), 700);
   }

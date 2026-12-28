@@ -96,7 +96,7 @@ strong {
 }
 
 small {
-  font-size: 0.82rem;
+  font-size: 0.85rem;
 }
 
 .soft {
@@ -519,7 +519,7 @@ progress::-moz-progress-bar {
   display: flex;
   align-items: center;
   gap: 2px;
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   line-height: 1;
   color: var(--bone);
 }
@@ -1369,6 +1369,30 @@ progress::-moz-progress-bar {
   line-height: 1.05;
 }
 
+/* Doors stand side by side, so their labels are narrow: the sign above, two short lines below. */
+.mark.door {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: var(--wide, 100px);
+  padding: 5px 5px 6px;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.mark.door .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.mark.door .way {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 17px;
+  height: 17px;
+}
+
 .mark b,
 .mark small {
   display: block;
@@ -2137,18 +2161,17 @@ dialog dl:not(.numbers) dt {
 
 .tabs {
   display: flex;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 0 2px;
   margin: 0 -16px;
   padding: 0 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--line);
 }
 
 .tabs button {
   position: relative;
   flex: 1 0 auto;
-  padding: 0 11px;
+  padding: 0 9px;
   border: 0;
   border-radius: 10px 10px 0 0;
   background: none;

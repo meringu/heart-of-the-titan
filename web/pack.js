@@ -21,7 +21,7 @@ export function openPack(hud, paused) {
   const k = hero(me.kind);
   const sorted = PLACES.flatMap(([id]) => hud.gifts.filter((g) => gift(g.id).place === id));
   const names = hud.phase === "won" || hud.phase === "lost" ? [] : cat.stages;
-  $("pack-title").textContent = paused ? (alone(hud) ? "Paused" : "The run goes on") : "Your gifts";
+  $("pack-title").textContent = paused ? (alone(hud) ? "Paused" : "The run goes on") : "Your bag";
   fill(
     $("pack-body"),
     [

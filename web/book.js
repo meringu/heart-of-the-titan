@@ -9,7 +9,8 @@ const { progress } = keep;
 const of = (n, all) => h("p.soft.count", null, `${n} of ${all}`);
 const line = (sign, name, text, more, tint) =>
   h("li.item", tint ? { "--tint": tint } : null, icon(sign), h("div", null, h("b", null, name), h("p", null, text), more ? h("p.soft", null, more) : null));
-const unknown = (text) => h("li.item.unknown", null, icon("lock"), h("div", null, h("b", null, "Unknown"), h("p", null, text)));
+/** What is still to be met or found. */
+const unknown = (n) => (n ? h("li.item.unknown", null, icon("lock"), h("div", null, h("b", null, `${n} more`))) : null);
 
 /** Pages for someone who has played a run. */
 const LATER = ["Arts", "Omens", "Rooms"];
@@ -41,7 +42,7 @@ const PAGES = {
     const met = progress().seen.foes;
     const part = (title, foes) => [
       h("h3", null, title),
-      h("ul.list", null, foes.map((f) => (met.includes(f.id) ? line(f.boss ? "boss" : "elite", f.name, stop(f.text)) : unknown(f.boss ? "A boss" : "A creature")))),
+      h("ul.list", null, foes.filter((f) => met.includes(f.id)).map((f) => line(f.boss ? "boss" : "elite", f.name, stop(f.text))), unknown(foes.filter((f) => !met.includes(f.id)).length)),
     ];
     const world = (w) => cat.foes.filter((f) => f.world === w).sort((a, b) => a.boss - b.boss);
     return [
@@ -95,7 +96,7 @@ const PAGES = {
   },
   Relics() {
     const seen = progress().seen.relics;
-    return [of(seen.length, cat.relics.length), h("ul.list", null, cat.relics.map((r) => (seen.includes(r.id) ? line("relic", r.name, stop(r.text)) : unknown("A relic"))))];
+    return [of(seen.length, cat.relics.length), h("ul.list", null, cat.relics.filter((r) => seen.includes(r.id)).map((r) => line("relic", r.name, stop(r.text))), unknown(cat.relics.filter((r) => !seen.includes(r.id)).length))];
   },
   Memories() {
     const n = progress().memories;

@@ -24,7 +24,7 @@ const PLAYED = {
   feats: ["Inside", "Through the shell", "Out of breath", "Swallowed", "Stopped", "Untouched"],
   seen: { gifts: ["CinderAttack", "Bellows", "Pyre", "Steam"], relics: ["OldBoot", "Cork", "Lens"], foes: ["Mite", "Spitter", "Tusker", "Hermit", "Gnat", "Choir", "Antibody"] },
   records: { Ember: { runs: 14, wins: 3, rooms: 24, depth: 4, fastest: 702, hit: 1240, kills: 388 }, Gale: { runs: 3, wins: 0, rooms: 11, hit: 310, kills: 120 } },
-  hints: ["choose", "walk", "attack", "skill", "ground", "ult", "door", "waking"],
+  hints: ["walk", "attack", "skill", "ground", "ult", "door", "waking"],
   choice: { hero: "Ember", forms: { Ember: 1 }, depth: 3, bots: ["Fern", null] },
   paid: [],
 };
@@ -78,7 +78,7 @@ const SCREENS = {
   build: { run: CLEAR, go: async (p) => (await p.click("#build"), await p.click("#pack-body summary")) },
   replaying: { run: { ...FIGHT, replaying: 3000, tick: 2200 } },
   lost: { run: { ...FIGHT, lost: true } },
-  hint: { run: FIGHT, more: { hints: ["choose"] } },
+  hint: { run: FIGHT, more: { hints: [] } },
   "end-lost": { run: { ...FIGHT, tally: { ...FIGHT.tally, feats: [0, 1, 23], memories: 1 } }, then: () => mock.set({ phase: "lost" }), wait: 4600 },
   "end-stopped": { party: 3, run: { ...FIGHT, world: 3, step: 5, rooms: 24, depth: 6 }, then: () => mock.set({ phase: "won", tally: { ending: 1, echoes: 248, feats: [0, 1, 2, 3, 4, 8, 9] } }), wait: 5400 },
   "end-sang": { run: { ...FIGHT, world: 3, step: 5, rooms: 24 }, then: () => mock.set({ phase: "won", tally: { ending: 2, echoes: 180, feats: [5] } }), wait: 5400 },

@@ -36,7 +36,7 @@ function complete(raw) {
     /** How many memories are known. They are found in order. */
     memories: whole(p.memories),
     seen: { gifts: list(seen.gifts), relics: list(seen.relics), foes: list(seen.foes) },
-    /** By hero: { runs, wins, rooms, depth, fastest, hit, kills }. */
+    /** By hero: { runs, wins, rooms, depth, fastest, hit, kills, forms: { form: deepest win } }. */
     records: obj(p.records),
     /** By day: { run, hero, form, depth, score, won, rooms }. No score while the try is still on. */
     daily: obj(p.daily),
@@ -222,6 +222,8 @@ export function endRun(hud) {
     best.hit = Math.max(whole(old.hit), me.best_hit);
     if (won || old.depth !== undefined) best.depth = Math.max(whole(old.depth), won ? hud.depth : 0);
     if (won || old.fastest) best.fastest = Math.min(old.fastest || Infinity, won ? t.fought : Infinity);
+    best.forms = { ...obj(old.forms) };
+    if (won) best.forms[r.form] = Math.max(whole(best.forms[r.form]), hud.depth);
     p.records[r.hero] = best;
     const skins = [1, 2].filter((i) => !looks.includes(i) && skinOpen(r.hero, i));
     let opened = null;

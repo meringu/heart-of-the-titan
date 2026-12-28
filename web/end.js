@@ -1,12 +1,16 @@
 // The end of a run: how far it went, what it paid and what is new.
 import { $, clock, fill, h, number, plural } from "./util.js";
 import { icon } from "./icons.js";
-import { ENDINGS, cat, hero, omen, place, stop } from "./text.js";
+import { ENDINGS, cat, foe, hero, omen, place, stop } from "./text.js";
 import * as keep from "./keep.js";
 import * as sound from "./sound.js";
-import { dailyShare } from "./menu.js";
+import { canOpen, dailyShare } from "./menu.js";
 import { trial } from "./trials.js";
+import { leaveRoom } from "./room.js";
 import { app } from "./app.js";
+
+/** "A Mite", "An Angler", and "The Hermit" for bosses. */
+const a = (f) => (f.boss ? f.name.replace(/^(The )?/, "The ") : `${/^[AEIOU]/.test(f.name) ? "An" : "A"} ${f.name}`);
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -22,6 +26,7 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
   const prepared = trial(paid?.trial);
   const today = paid?.scored ? keep.progress().daily[paid.day] : null;
 
+  const opens = canOpen(hud.heroes[hud.me].kind);
   const skins = (paid?.skins ?? []).map((i) => cat.skins[i]);
 
   $("end").dataset.how = won ? (t.ending === 2 ? "sang" : "stopped") : "lost";
@@ -31,8 +36,9 @@ export function drawEnd(hud, paid, { gaveUp, practice }) {
       h("h2", { id: "end-title" }, won ? (t.ending === 2 ? "She sleeps" : "The heart has stopped") : gaveUp ? "You turned back" : "You fell"),
       won
         ? h("div.story", null, ENDINGS[t.ending === 2 ? 2 : 1].map((x) => h("p", null, x)))
-        : h("p", null, `${place(hud.world, hud.step)}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.`),
+        : h("p", null, `${place(hud.world, hud.step)}. The Titan was ${cat.stages[hud.stage].toLowerCase()}.${!gaveUp && foe(t.felled) ? ` ${a(foe(t.felled))} felled you.` : ""}`),
       h("div.earned", null, icon("echo"), h("p", { ariaLabel: plural(echoes, "echo", "echoes") }, count, " echoes")),
+      opens ? h("div.item.new", null, icon("echo"), h("div", null, h("p", null, opens.text)), h("button", { onclick: () => (app.lobby && leaveRoom(), opens.go()) }, "Go there")) : null,
       h("dl.numbers", null,
         [["Rooms", hud.rooms], ["Time fighting", clock(t.fought)], ["Creatures", number.format(t.kills)], ["Elites", t.elites], ["Rooms unhurt", t.flawless], ["Depth", hud.depth]]
           .map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, String(b))))),

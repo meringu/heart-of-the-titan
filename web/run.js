@@ -93,7 +93,7 @@ export function drawRun(hud, thumb) {
   button("ult", hud.ult, hud.ult >= 1 ? "" : `${Math.floor(hud.ult * 100)}%`, hud.ult >= 1);
   put("ult-full", hud.ult >= 1, (v) => v && sound.play("ready", 0.7));
   put("build", (hud.phase === "clear" || hud.phase === "begin") && !hud.offer, (v) => ($("build").hidden = !v));
-  put("gifts", hud.gifts.length + hud.relics.length + (hud.arts?.length ?? 0), (v) => ($("build").lastElementChild.textContent = `Gifts ${v}`));
+  put("gifts", hud.gifts.length + hud.relics.length + (hud.arts?.length ?? 0), (v) => ($("build").lastElementChild.textContent = `Bag ${v}`));
 
   drawFriends(hud);
   drawBoss(hud);
@@ -115,8 +115,10 @@ function button(id, full, text, ready) {
 function drawFriends(hud) {
   const others = hud.heroes.map((x, i) => [x, i]).filter(([x, i]) => i !== hud.me && !x.empty);
   const bars = $("friends-bars");
-  put("friends", others.map(([x]) => x.kind).join(), () =>
-    bars.replaceChildren(...others.map(([x]) => h("div", { "--hero": hero(x.kind).color }, icon(x.kind), h("div", null, h("b"), h("span.bar", null, h("i")))))));
+  put("friends", others.map(([x]) => x.kind).join(), () => {
+    bars.replaceChildren(...others.map(([x]) => h("div", { "--hero": hero(x.kind).color }, icon(x.kind), h("div", null, h("b"), h("span.bar", null, h("i"))))));
+    findBase();
+  });
   others.forEach(([x, i], n) => {
     const e = bars.children[n];
     put(`f${i}`, x.down ? "down" : x.choosing ? "choosing" : x.person ? "" : "bot", (v) => {
@@ -220,7 +222,7 @@ function markText(m, hud) {
     case "merchant":
       return ["Merchant", ""];
     case "shrine":
-      return ["Look closer", ""];
+      return ["Event", ""];
     case "nerve":
       return ["Nerve", ""];
     case "friend": {
@@ -231,20 +233,51 @@ function markText(m, hud) {
   return ["", ""];
 }
 
+/** The top of the room: labels begin below the friends' bars, and messages below the labels of the doors. */
+let base = 72;
+const findBase = () => (base = Math.max($("top").getBoundingClientRect().bottom, $("friends-bars").childElementCount ? $("friends-bars").getBoundingClientRect().bottom : 0) + 6);
+
+function place(e, x, y, m, away, held) {
+  e.box.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+  e.box.classList.toggle("away", away);
+  if (away) e.box.lastElementChild.style.rotate = `${Math.round((Math.atan2((m.y - 0.5) * size[1], (m.x - 0.5) * size[0]) * 180) / Math.PI) - 90}deg`;
+  e.box.firstElementChild.style.scale = `${held} 1`;
+}
+
+/** Doors side by side, each as near to its own door as the others leave it. */
+function rowOfDoors(doors, w) {
+  const wide = Math.min(100, Math.floor((w - 10) / Math.max(doors.length, 1)) - 6);
+  const step = wide + 6;
+  const at = doors.map((m) => Math.min(Math.max(m.x * w, wide / 2 + 6), w - wide / 2 - 6));
+  const order = at.map((_, i) => i).sort((a, b) => doors[a].x - doors[b].x);
+  for (let n = 1; n < order.length; n++) at[order[n]] = Math.max(at[order[n]], at[order[n - 1]] + step);
+  let most = w - wide / 2 - 6;
+  for (const i of order.reverse()) (at[i] = Math.min(at[i], most)), (most = at[i] - step);
+  return { wide, at };
+}
+
 function drawMarks(hud) {
   const quiet = hud.offer && !hud.offer.station;
   const seen = new Set();
   const placed = [];
   const [w, tall] = size;
   const counts = {};
-  const top = toastsEnd || 96;
-  for (const m of quiet ? [] : hud.marks) {
+  const top = Math.max(toastsEnd, base);
+  const doors = quiet ? [] : hud.marks.filter((m) => m.t === "door");
+  const row = rowOfDoors(doors, w);
+  put("wide", row.wide, (v) => {
+    $("marks").style.setProperty("--wide", v + "px");
+    for (const e of marks.values()) e.h = e.box.offsetHeight;
+  });
+  let doorsEnd = 0;
+  for (const m of quiet ? [] : [...doors, ...hud.marks.filter((m) => m.t !== "door")]) {
     const friend = m.t === "friend" ? hud.heroes[m.hero] : null;
     const away = m.x < 0 || m.x > 1 || m.y < 0 || m.y > 1;
     // A friend is labelled while they need help or are out of sight.
     if (friend && !friend.down && !away) continue;
     // What a goal is about can be seen in the room, so its sign is only for finding it.
     if (m.t === "goal" && !away) continue;
+    if (m.t === "nerve" && hud.phase !== "clear") continue;
     const [a, b] = markText(m, hud);
     const same = `${m.t} ${m.hero ?? ""} ${a} ${b}`;
     const key = `${same} ${(counts[same] = (counts[same] ?? 0) + 1)}`;
@@ -259,17 +292,26 @@ function drawMarks(hud) {
       e = { box, w: box.offsetWidth, h: box.offsetHeight };
       marks.set(key, e);
     }
+    if (m.t === "door") {
+      const x = row.at[doors.indexOf(m)];
+      const y = Math.min(Math.max(m.y * tall - e.h, base), tall * 0.72);
+      doorsEnd = Math.max(doorsEnd, y < tall * 0.4 ? y + e.h : 0);
+      placed.push({ px: x, py: y, w: row.wide, h: e.h });
+      place(e, x - row.wide / 2, y, m, away, m.held);
+      continue;
+    }
     // The arrow at the end of a label shows while the place is out of sight.
     const half = (e.w + (away ? 24 : 0)) / 2 + 8;
     const px = Math.min(Math.max(m.x * w, half), w - half);
     let py = Math.min(Math.max(m.y * tall - e.h, top), tall * 0.72);
     for (const o of placed) if (Math.abs(o.px - px) < o.w / 2 + half - 4 && Math.abs(o.py - py) < (o.h + e.h) / 2 + 4) py = o.py + (o.h + e.h) / 2 + 5;
     placed.push({ px, py, w: half * 2 - 16, h: e.h });
-    e.box.style.translate = `${(px - half + 8).toFixed(1)}px ${py.toFixed(1)}px`;
-    e.box.classList.toggle("away", away);
-    if (away) e.box.lastElementChild.style.rotate = `${Math.round((Math.atan2((m.y - 0.5) * tall, (m.x - 0.5) * w) * 180) / Math.PI) - 90}deg`;
-    e.box.firstElementChild.style.scale = `${friend ? friend.helped : m.held} 1`;
+    place(e, px - half + 8, py, m, away, friend ? friend.helped : m.held);
   }
+  put("toasts", Math.round(doorsEnd), (v) => {
+    $("toasts").style.top = v ? `${v + 8}px` : "";
+    measure();
+  });
   for (const [key, e] of marks) if (!seen.has(key)) e.box.remove(), marks.delete(key);
 }
 
@@ -284,6 +326,7 @@ let dirty = false;
 export function resize() {
   size = [innerWidth, innerHeight];
   const k = Math.min(devicePixelRatio, 1.5);
+  if (!$("hud").hidden) findBase();
   $("numbers").width = size[0] * k;
   $("numbers").height = size[1] * k;
   pen.scale(k, k);
@@ -365,6 +408,8 @@ function news(n, hud) {
     case "boss":
       return titleCard("Boss", foe(n.foe).name, stop(foe(n.foe).text));
     case "clear":
+      // The end of the last boss is the end of the run.
+      if (hud.room === "boss" && hud.world >= cat.worlds.length - 1) return;
       return toast("check", "Room clear", "", "good");
     case "took":
       return took(n, hud, who);
@@ -417,15 +462,13 @@ function drawMemory(hud, now) {
 
 /** Name, text for a thumb, text for a keyboard, when to show it, and when it has done its work. */
 const HINTS = [
-  ["omen", "Take the omen that suits you", "Take an omen with a click or with 1 and 2", (d) => d.offer?.kind === "omen", () => false],
-  ["choose", "Choose a gift. It is yours until the run ends", "Choose a gift with a click or with 1, 2 and 3", (d) => d.offer && d.offer.kind !== "omen" && !d.offer.station, () => false],
   ["walk", "Drag anywhere to walk", "Walk with WASD or the arrow keys", (d) => d.phase === "fight", () => since.walked > 1500],
   ["attack", "Let go to attack. You stand still while you do", "Stand still to attack the nearest creature", (d) => d.phase === "fight" && since.walked > 1500, (d) => d.heroes[d.me].damage > 150],
   ["skill", "Flick, or tap, for your skill", "Click for your skill, or press Space", (d) => d.phase === "fight" && d.heroes[d.me].damage > 150, (d) => d.skill < 1],
   ["ground", "Shapes on the ground show where a hit will land. Walk out of them", null, (d) => d.phase === "fight" && since.fight > 9000, () => false],
-  ["ult", "The gold button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => d.phase === "fight" && d.ult >= 1, (d) => d.ult < 1],
+  ["ult", "The star button is full. Tap it for your ultimate", "Your ultimate is full. Press E", (d) => d.phase === "fight" && d.ult >= 1, (d) => d.ult < 1],
   ["door", "Walk into a door to go on. It says what is behind it", null, (d) => d.phase === "clear" && !d.offer && d.marks.some((m) => m.t === "door"), () => false],
-  ["waking", "The heart at the top left fills with time and noise. The Titan wakes when it is full", null, (d) => d.phase === "fight" && d.stage >= 1, () => false],
+  ["waking", "The heart at the top left fills while you fight. Each fifth makes the run harder", null, (d) => d.phase === "fight" && d.stage >= 1, () => false],
 ];
 let hint = null;
 

@@ -64,6 +64,7 @@ function drawForms(boxId) {
         { className: shut ? "shut" : "", "--hero": hero(kind).color },
         h("input", { type: "radio", name: boxId + "-pick", value: i, checked: i === form }),
         h("b", null, f.name),
+        !shut && progress().records[kind]?.forms?.[i] !== undefined ? h("small", null, `Won at depth ${progress().records[kind].forms[i]}`) : null,
         shut ? h("small", null, icon("echo"), String(f.price)) : null,
       );
     }),
@@ -126,13 +127,15 @@ export function drawChoice() {
     $(id).dataset.open = shut;
   }
   for (const id of ["forms", "room-forms"]) {
-    const key = kind + [0, 1, 2].map((n) => keep.formOpen(kind, n)).join();
+    const key = kind + [0, 1, 2].map((n) => [keep.formOpen(kind, n), progress().records[kind]?.forms?.[n]]).join();
     if ($(id).dataset.key !== key) drawForms(id);
     $(id).dataset.key = key;
     for (const i of $(id).querySelectorAll("input")) i.checked = +i.value === form;
   }
   $("hero-name").textContent = k.name;
   $("hero-role").textContent = k.role;
+  const best = progress().records[kind];
+  $("hero-best").textContent = best?.wins ? `Deepest win: depth ${best.depth}` : "";
   $("hero-title").textContent = `${k.name}, ${f.name}`;
   $("inline-details").replaceChildren(...details(kind, form));
   $("hero-dialog").querySelector(".details").replaceChildren(...details(kind, form));
@@ -164,8 +167,8 @@ export function drawChoice() {
   for (const id of ["setup", "room-setup"]) {
     fill(
       $(id),
-      h("span", null, icon("bot"), String(along)),
-      progress().depth ? h("span", null, icon("down"), String(depth)) : null,
+      h("span", null, `Bots ${along}`),
+      progress().depth ? h("span", null, `Depth ${depth}`) : null,
     );
     $(id).title = `Set up the run: ${plural(along, "bot")}${progress().depth ? `, depth ${depth}` : ""}`;
     $(id).ariaLabel = $(id).title;
@@ -265,7 +268,7 @@ function drawTalents() {
 
 // ---- the daily run and the trials ----
 
-const DATE = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const dateOf = (d) => DATE.format(new Date(d * 86_400_000));
 const howFar = (r) => (r.won ? "Won" : `Room ${r.rooms ?? 1}`);
 
@@ -306,6 +309,7 @@ function dailyPage() {
     h("button.big", { onclick: () => startDaily(today, setup) }, mine ? "Go in for practice" : "Go in"),
     running ? h("p.soft", null, "Today's try has begun. Go on with it from the menu.") : null,
     h("p.soft", null, `The next one starts in ${left >= 60 ? `${Math.floor(left / 60)} h ` : ""}${left % 60} min.`),
+    h("p.soft", null, "Points: 100 a room, 300 a world, 40 an elite, 50 a room unhurt, 2 a creature. A win adds 2,000, and more for a calm Titan and a short fight."),
     h("h3", null, "The last seven days"),
     h("table", null, h("tbody", null, last.map(([d, r]) =>
       h("tr", null, h("th", { scope: "row" }, dateOf(d)), h("td", null, r ? hero(r.hero)?.name ?? "" : ""), h("td", null, r?.score !== undefined ? howFar(r) : r ? "Begun" : ""),
@@ -401,6 +405,23 @@ export function setupMenu() {
   $("talents-dialog").addEventListener("close", () => refresh());
   turnRuns = tabs($("runs-tabs"), $("daily-body"), (name) => RUNS[name]());
   $("daily").addEventListener("click", () => (open("daily-dialog"), drawRuns()));
+}
+
+/** What the echoes can open now: { text, go } or null. The hero that was just played comes first. */
+export function canOpen(kind) {
+  const have = progress().echoes;
+  const look = (hero, form) => () => {
+    choose((c) => ((c.hero = hero), (c.forms = { ...c.forms, [hero]: form })));
+    app.menu();
+    $("play").focus();
+  };
+  const k = hero(kind);
+  const form = keep.heroOpen(kind) ? k.forms.findIndex((f, i) => !keep.formOpen(kind, i) && f.price <= have) : -1;
+  if (form > 0) return { text: `You can open ${k.forms[form].name} for ${k.name} now.`, go: look(kind, form) };
+  const next = cat.heroes.filter((x) => !keep.heroOpen(x.id) && x.price <= have).sort((a, b) => a.price - b.price)[0];
+  if (next) return { text: `You can open ${next.name} now.`, go: look(next.id, 0) };
+  const t = cat.talents.find((t, i) => progress().talents[i] < t.ranks && t.prices[progress().talents[i]] <= have);
+  return t ? { text: `You can buy the talent ${t.name} now.`, go: () => (app.menu(), $("talents").click()) } : null;
 }
 
 /** What the one who opened a room decides for everybody. */
