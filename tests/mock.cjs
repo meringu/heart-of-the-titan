@@ -62,7 +62,7 @@ function mock(catalog, still) {
       return out;
     },
     catalog: () => say(catalog),
-    daily: (day) => say({ seed: 724647995789647 + day, picks: [{ kind: "Gale", form: 1, talents: Array(12).fill(0), skill: 2 }, null, null], depth: 2, song: false }),
+    daily: (day) => say({ seed: 724647995789647 + day, picks: [{ kind: "Gale", form: 1, talents: Array(12).fill(0), skill: 2 }, null, null], depth: 2, song: false, omen: "TwoVoices" }),
     save: () => (m.hud.playing && !["won", "lost"].includes(m.hud.phase) ? new TextEncoder().encode(say({ setup: m.setup, hud: m.hud })) : new Uint8Array()),
     load(bytes, me) {
       try {
