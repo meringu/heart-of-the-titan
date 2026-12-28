@@ -4,11 +4,14 @@ A dungeon run for phones, for one to three players, about 15 minutes. A Titan ha
 its shell, its lungs and its gut, and stop the heart before it wakes. Play at https://heart-of-the-titan.henare.dev, alone,
 with bots or with friends.
 
-- **One thumb.** Drag to walk, let go to attack, flick or tap to use the skill, gold button for the ultimate. On a
+- **One thumb.** Drag to walk, let go to attack, flick or tap to use the skill, star button for the ultimate. On a
   computer: WASD, click or Space, E, and 1 to 8 for cards.
-- **The Titan sleeps.** Time and noise wake it, and each of five stages makes the way down harder.
-- **Runs differ.** 8 heroes with 3 forms each, 80 gifts from 8 spirits, 28 bonds between them, 40 relics, 8 bosses,
-  16 events and 20 depths. The daily run is the same for everyone.
+- **The Titan sleeps.** Fighting time and nerves wake it, and each of five stages makes the way down harder.
+- **Runs differ.** 8 heroes with 3 forms and 6 arts each, 80 gifts from 8 spirits, 28 bonds between them, 60 relics,
+  8 bosses, 32 events and 20 depths. An omen gives each run a rule of its own, some fights have a goal, and the ground of
+  each world has a danger of its own.
+- **More than one way to play.** The daily run has the same rooms for everyone, and 24 trials each set the hero, the depth
+  and the omen.
 - **No game server.** Public [Nostr](https://nostr.com) relays introduce the phones to each other, and after that they
   connect directly with WebRTC. Some mobile networks block direct connections; Wi-Fi nearly always works. Players in a
   room can see each other's IP address.
@@ -20,7 +23,7 @@ with bots or with friends.
 | Where | What |
 | --- | --- |
 | `sim/src/sim.rs`, `harm.rs`, `minds.rs`, `run.rs` | The rules: 20 ticks a second, whole numbers only, one seeded source of chance |
-| `sim/src/heroes.rs`, `gifts.rs`, `foes.rs`, `events.rs`, `feats.rs` | Everything there is, with its numbers and its texts |
+| `sim/src/heroes.rs`, `arts.rs`, `gifts.rs`, `foes.rs`, `omens.rs`, `goals.rs`, `hazards.rs`, `events.rs`, `feats.rs` | Everything there is, with its numbers and its texts |
 | `sim/src/rooms.rs` | Rooms grown from circles, and the ways creatures walk in them |
 | `sim/src/bot.rs` | Bots. They are part of the rules, so every phone works out the same moves |
 | `sim/src/net.rs` | Keeps phones in step. One leads and numbers everyone's inputs; all play the same frames |
@@ -46,7 +49,7 @@ Needs [Rust](https://rustup.rs) and [Trunk](https://trunkrs.dev).
 trunk serve                          # play it at localhost:8080
 cargo test --release -p sim          # rules, bots and lost connections
 tests/balance.sh                     # bots play whole runs; prints how often each hero wins
-node tests/page.cjs                  # the page alone, with a stand-in for the game; needs Playwright
+node tests/page.cjs                  # the page alone, with a stand-in for the game; needs Playwright. 1/4 runs a quarter
 trunk build && node tests/touch.cjs  # thumb controls
 node tests/loading.cjs               # starts however slowly each file arrives; try it on a release build too
 node tests/rooms.cjs local           # a run between two pages

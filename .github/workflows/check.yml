@@ -12,3 +12,14 @@ jobs:
       - run: cargo test --release -p sim
       - run: cargo clippy -p sim --all-targets -- -D warnings
       - run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm install --no-save playwright@1.66.0 && npx playwright install --with-deps chromium
+      - run: node tests/page.cjs ${{ matrix.part }}/4
