@@ -462,7 +462,7 @@ impl Game {
                     shield: o.shield,
                     down: o.down,
                     helped: o.helped as f32 / HELP_TICKS as f32,
-                    choosing: !o.offers.is_empty(),
+                    choosing: !o.offers.is_empty() || r.entrance && r.stations.iter().any(|p| p.offers[i].is_some()),
                     kills: o.kills,
                     falls: o.falls,
                     damage: o.damage_done,
