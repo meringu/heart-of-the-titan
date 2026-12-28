@@ -179,11 +179,19 @@ fn trials() {
         .collect();
     assert_eq!(all.len(), 24);
     let (runs, threads, skill) = (count("RUNS", 24), count("THREADS", 4).max(1), count("SKILL", 2) as u8);
-    // `SEEDS=8` also tries the seeds after each trial's own, `ONLY=paper` plays one trial.
+    // `SEEDS=8` also tries the seeds after each trial's own, `ONLY=paper,fan:52100` plays two trials, one with another seed.
     let only = std::env::var("ONLY").unwrap_or_default();
-    let seeds = |t: &Vec<String>| (0..count("SEEDS", 1)).map(|k| t[6].parse::<u64>().unwrap() + k).collect::<Vec<_>>();
-    let all = all.iter().filter(|t| only.is_empty() || only.split(',').any(|o| o == t[0])).flat_map(|t| seeds(t).into_iter().map(move |s| (t, s)));
-    for (t, seed) in all {
+    let mut plays = vec![];
+    for t in &all {
+        let own: u64 = t[6].parse().unwrap();
+        for o in only.split(',') {
+            let (id, seed) = o.split_once(':').map_or((o, own), |(id, s)| (id, s.parse().unwrap()));
+            if only.is_empty() || id == t[0] {
+                plays.extend((0..count("SEEDS", 1)).map(|k| (t, seed + k)));
+            }
+        }
+    }
+    for (t, seed) in plays {
         let kind = *KINDS.iter().find(|k| format!("{k:?}") == t[2]).unwrap();
         let omen = *omens::OMENS.iter().find(|o| format!("{o:?}") == t[5]).unwrap();
         let hero = Pick { kind, form: t[3].parse().unwrap(), skin: 0, talents: [0; TALENTS], skill };
