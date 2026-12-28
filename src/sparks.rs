@@ -17,6 +17,15 @@ pub enum Shape {
     Dashes(f32),
     Petal,
     Arrow,
+    /// A warning on the ground, with how far it has come.
+    Warning(f32),
+    /// The same as a strip.
+    Strip(f32),
+    /// A ring with two gaps, with its width.
+    Gaps(f32),
+    /// With a number that makes each one different.
+    Puddle(f32),
+    Zap(f32),
 }
 
 impl Shape {
@@ -30,6 +39,11 @@ impl Shape {
             Shape::Dashes(k) => [5.0, k],
             Shape::Petal => [6.0, 0.0],
             Shape::Arrow => [7.0, 0.0],
+            Shape::Warning(k) => [8.0, k],
+            Shape::Strip(k) => [9.0, k],
+            Shape::Gaps(k) => [10.0, k],
+            Shape::Puddle(k) => [11.0, k],
+            Shape::Zap(k) => [12.0, k],
         }
     }
 }

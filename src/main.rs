@@ -1,8 +1,11 @@
-//! Wake of the Titan in the browser. The page around it (web/) has the menus, the touch controls, the sound and the
-//! connections. This program has the rules and draws the island.
+//! Heart of the Titan in the browser. The page around it (web/) has the menus, the touch controls, the sound and the
+//! connections. This program has the rules and draws the inside of the Titan.
 
+mod beasts;
+mod catalog;
 mod creatures;
 mod game;
+mod hud;
 mod shapes;
 mod sparks;
 mod world;
@@ -48,6 +51,30 @@ pub fn hud() -> String {
     GAME.with_borrow_mut(|g| serde_json::to_string(&g.hud()).unwrap_or_default())
 }
 
+/// Every hero, gift, relic, creature and event with its text, as JSON.
+#[wasm_bindgen]
+pub fn catalog() -> String {
+    catalog::all().to_string()
+}
+
+/// The setup of the daily run for a day, counted from 1 January 1970, as JSON.
+#[wasm_bindgen]
+pub fn daily(day: u32) -> String {
+    serde_json::to_string(&sim::feats::daily(day)).unwrap_or_default()
+}
+
+/// The run so far, to go on with later. Empty when there is none.
+#[wasm_bindgen]
+pub fn save() -> Vec<u8> {
+    GAME.with_borrow(|g| g.session.as_ref().filter(|s| !s.sim().over()).map(|s| s.save()).unwrap_or_default())
+}
+
+/// Goes on with a saved run. Returns whether that worked.
+#[wasm_bindgen]
+pub fn load(bytes: &[u8], me: u8) -> bool {
+    GAME.with_borrow_mut(|g| g.load(bytes, me, now()))
+}
+
 /// A message from another phone.
 #[wasm_bindgen]
 pub fn receive(from: u8, bytes: &[u8]) {
@@ -58,7 +85,7 @@ pub fn receive(from: u8, bytes: &[u8]) {
     });
 }
 
-/// The next message for another phone: its slot, then the message. Empty when there are no more.
+/// The next messages for other phones: the seat, then the message.
 #[wasm_bindgen]
 pub fn outbox() -> Vec<js_sys::Uint8Array> {
     let all = GAME.with_borrow_mut(|g| g.session.as_mut().map(|s| s.take_messages()).unwrap_or_default());
@@ -71,7 +98,7 @@ pub fn outbox() -> Vec<js_sys::Uint8Array> {
 }
 
 macro_rules! look {
-    ($name:ident, $handle:ident, $id:literal, $file:literal, $alpha:expr, $shadows:literal, $vertex:literal) => {
+    ($name:ident, $handle:ident, $id:literal, $file:literal, [$($part:literal),*], $alpha:expr, $shadows:literal, $vertex:literal) => {
         const $handle: Handle<Shader> = uuid_handle!($id);
 
         impl Material for $name {
@@ -95,7 +122,7 @@ macro_rules! look {
         impl $name {
             fn load(app: &mut App) {
                 app.add_plugins(MaterialPlugin::<$name>::default());
-                let source = concat!(include_str!("look/common.wesl"), include_str!($file));
+                let source = concat!($(include_str!($part),)* include_str!($file));
                 let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
                 let _ = shaders.insert($handle.id(), Shader::from_wesl(source, $file));
             }
@@ -104,18 +131,31 @@ macro_rules! look {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
-struct Solid {}
+struct Solid {
+    #[uniform(0)]
+    mood: Mood,
+}
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
 struct Ground {
     #[uniform(0)]
+    mood: Mood,
+    #[uniform(1)]
     lamps: Lamps,
 }
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
-struct Water {}
-#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
-struct Sky {}
-#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
 struct Spark {}
+
+/// The light of the place, as body.wesl has it.
+#[derive(ShaderType, Clone, Copy, Default, Debug)]
+pub struct Mood {
+    pub sun: Vec4,
+    pub sky: Vec4,
+    pub low: Vec4,
+    pub haze: Vec4,
+    pub vein: Vec4,
+    pub beat: Vec4,
+    pub focus: Vec4,
+}
 
 #[derive(ShaderType, Clone, Copy, Default)]
 struct Lamps {
@@ -123,17 +163,18 @@ struct Lamps {
     color: [Vec4; 12],
 }
 
-look!(Solid, SOLID, "5b0a7e52-0a34-4d8e-9f0c-2a3e6b1c0001", "look/solid.wesl", AlphaMode::Opaque, true, true);
-look!(Ground, GROUND, "5b0a7e52-0a34-4d8e-9f0c-2a3e6b1c0002", "look/ground.wesl", AlphaMode::Opaque, false, false);
-look!(Water, WATER, "5b0a7e52-0a34-4d8e-9f0c-2a3e6b1c0003", "look/water.wesl", AlphaMode::Opaque, false, false);
-look!(Sky, SKY, "5b0a7e52-0a34-4d8e-9f0c-2a3e6b1c0004", "look/sky.wesl", AlphaMode::Opaque, false, false);
-look!(Spark, SPARK, "5b0a7e52-0a34-4d8e-9f0c-2a3e6b1c0005", "look/spark.wesl", AlphaMode::Add, false, false);
+look!(Solid, SOLID, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0001", "look/solid.wesl", ["look/common.wesl", "look/body.wesl"], AlphaMode::Opaque, true, true);
+look!(Ground, GROUND, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0002", "look/ground.wesl", ["look/common.wesl", "look/body.wesl"], AlphaMode::Opaque, false, false);
+look!(Spark, SPARK, "6c1a7e52-0a34-4d8e-9f0c-2a3e6b1c0005", "look/spark.wesl", ["look/common.wesl"], AlphaMode::Add, false, false);
 
 #[derive(Resource)]
 struct Moving {
     stage: Handle<Mesh>,
     sparks: Handle<Mesh>,
+    still: Handle<Mesh>,
+    floor: Handle<Mesh>,
     ground: Handle<Ground>,
+    solid: Handle<Solid>,
 }
 
 fn main() {
@@ -151,54 +192,33 @@ fn main() {
             })
             .set(LogPlugin { level: bevy::log::Level::WARN, filter: String::new(), ..default() }),
     )
-    .insert_resource(ClearColor(Color::srgb(0.10, 0.07, 0.14)))
+    .insert_resource(ClearColor(Color::srgb(0.05, 0.03, 0.06)))
     .insert_resource(DirectionalLightShadowMap { size: 2048 });
     Solid::load(&mut app);
     Ground::load(&mut app);
-    Water::load(&mut app);
-    Sky::load(&mut app);
     Spark::load(&mut app);
     app.add_systems(Startup, setup).add_systems(Update, (frame, quality)).run();
 }
 
-#[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut solids: ResMut<Assets<Solid>>,
     mut grounds: ResMut<Assets<Ground>>,
-    mut waters: ResMut<Assets<Water>>,
-    mut skies: ResMut<Assets<Sky>>,
     mut sparks: ResMut<Assets<Spark>>,
 ) {
-    let solid = solids.add(Solid {});
-    let ground = grounds.add(Ground::default());
-    let mut still = world::scenery();
-    for team in 0..2 {
-        still = still.and(world::plinth().put(bevy::math::Affine3A::from_translation(world::place(sim::map::core(team)))));
-    }
-    commands.spawn((Mesh3d(meshes.add(still.mesh())), MeshMaterial3d(solid.clone())));
-    commands.spawn((Mesh3d(meshes.add(world::ground().mesh())), MeshMaterial3d(ground.clone())));
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(1400.0, 1400.0))),
-        MeshMaterial3d(waters.add(Water {})),
-        Transform::from_xyz(0.0, -0.36, 0.0),
-    ));
-    // Seen from the inside.
-    let dome = shapes::ball(Vec3::splat(-900.0), 2, [1.0; 4]);
-    commands.spawn((
-        Mesh3d(meshes.add(dome.mesh())),
-        MeshMaterial3d(skies.add(Sky {})),
-        NoFrustumCulling,
-        NotShadowCaster,
-    ));
-
     let moving = Moving {
         stage: meshes.add(shapes::mesh_of(&[], 3)),
         sparks: meshes.add(sparks::Sparks::default().mesh()),
-        ground,
+        still: meshes.add(shapes::mesh_of(&[], 3)),
+        floor: meshes.add(shapes::mesh_of(&[], 3)),
+        ground: grounds.add(Ground::default()),
+        solid: solids.add(Solid::default()),
     };
-    commands.spawn((Mesh3d(moving.stage.clone()), MeshMaterial3d(solid), NoFrustumCulling));
+    for mesh in [&moving.stage, &moving.still] {
+        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(moving.solid.clone()), NoFrustumCulling));
+    }
+    commands.spawn((Mesh3d(moving.floor.clone()), MeshMaterial3d(moving.ground.clone()), NoFrustumCulling));
     commands.spawn((
         Mesh3d(moving.sparks.clone()),
         MeshMaterial3d(sparks.add(Spark {})),
@@ -206,15 +226,14 @@ fn setup(
         NotShadowCaster,
     ));
     commands.insert_resource(moving);
-
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, shadow_normal_bias: 1.2, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 1, minimum_distance: 1.0, maximum_distance: 46.0, ..default() }.build(),
-        Transform::from_xyz(-5.0, 8.0, -7.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(-4.0, 9.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
         Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection { fov: game::FOV, near: 0.3, far: 1000.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { fov: game::FOV, near: 0.3, far: 300.0, ..default() }),
         // The shaders have their own curve. This one only dithers.
         Tonemapping::Linear,
         DebandDither::Enabled,
@@ -223,6 +242,7 @@ fn setup(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn frame(
     time: Res<Time<Real>>,
     moving: Res<Moving>,
@@ -230,6 +250,8 @@ fn frame(
     mut camera: Single<&mut Transform, With<Camera3d>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut grounds: ResMut<Assets<Ground>>,
+    mut solids: ResMut<Assets<Solid>>,
+    mut clear: ResMut<ClearColor>,
 ) {
     let aspect = (window.width() / window.height().max(1.0)).clamp(0.2, 5.0);
     GAME.with_borrow_mut(|g| {
@@ -242,7 +264,17 @@ fn frame(
         let room = g.stage.corners.len().max(1).next_multiple_of(6144);
         let _ = meshes.insert(moving.stage.id(), shapes::mesh_of(&g.stage.corners, room));
         let _ = meshes.insert(moving.sparks.id(), g.sparks.mesh());
+        if let Some((floor, still)) = g.place.take() {
+            let _ = meshes.insert(moving.floor.id(), floor.mesh());
+            let _ = meshes.insert(moving.still.id(), still.mesh());
+        }
+        let h = g.mood.haze;
+        clear.0 = Color::linear_rgb(h.x, h.y, h.z);
+        if let Some(mut m) = solids.get_mut(&moving.solid) {
+            m.mood = g.mood;
+        }
         if let Some(mut m) = grounds.get_mut(&moving.ground) {
+            m.mood = g.mood;
             for (i, (at, radius, paint)) in g.lamps.iter().enumerate() {
                 m.lamps.at[i] = at.extend(*radius);
                 m.lamps.color[i] = Vec4::from(*paint);
@@ -269,7 +301,7 @@ fn quality(
         camera.insert((
             Hdr,
             Bloom {
-                intensity: 0.10,
+                intensity: 0.12,
                 low_frequency_boost: 0.45,
                 low_frequency_boost_curvature: 0.9,
                 high_pass_frequency: 1.0,

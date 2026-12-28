@@ -29,6 +29,25 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     } else if (shape == 6) { // petal
         let d = abs(p.x) - (1.0 - p.y * p.y) * 0.55;
         m = smoothstep((fwidth(d) * 1.2 + 0.002), 0.0, d);
+    } else if (shape == 8) { // warning: fills from the middle, k is how far
+        let edge = smoothstep(1.0, 1.0 - soft, r) * smoothstep(0.90 - soft, 0.90, r);
+        m = max(edge, smoothstep(k, k - 0.05, r) * 0.55 + step(r, 1.0) * 0.16);
+    } else if (shape == 9) { // warning strip: fills along its length
+        let side = max(smoothstep(0.90, 0.94, abs(p.x)), smoothstep(0.985, 0.99, abs(p.y)));
+        m = max(side, step(p.y * 0.5 + 0.5, k) * 0.45 + 0.15);
+    } else if (shape == 10) { // ring with two gaps, up and down; k is its width
+        let gap = smoothstep(0.900, 0.913, abs(normalize(p + 0.00001).y));
+        m = smoothstep(1.0, 1.0 - soft, r) * smoothstep(1.0 - k - soft, 1.0 - k, r) * (1.0 - gap);
+    } else if (shape == 11) { // puddle, with a wandering edge
+        let a = atan2(p.y, p.x);
+        let e = 0.90 + 0.06 * sin(a * 5.0 + k * 9.0) + 0.04 * sin(a * 11.0 - k * 5.0 + globals.time);
+        let bubble = smoothstep(0.55, 0.9, noise(p * 5.0 + vec2<f32>(k * 20.0, globals.time * 0.7)));
+        m = smoothstep(e, e - 0.05, r) * (0.60 + 0.35 * smoothstep(e - 0.2, e, r) + 0.4 * bubble);
+    } else if (shape == 12) { // lightning along y
+        let j = noise(vec2<f32>(p.y * 5.0 + k * 40.0, globals.time * 22.0)) - 0.5;
+        let j2 = noise(vec2<f32>(p.y * 14.0 + k * 11.0, globals.time * 31.0)) - 0.5;
+        let x = abs(p.x + (j * 1.3 + j2 * 0.5) * (1.0 - p.y * p.y));
+        m = smoothstep(0.10, 0.0, x) * 1.5 + smoothstep(0.55, 0.0, x) * 0.35;
     } else { // arrow head, pointing up
         let d = max(abs(p.x) * 1.1 + p.y * 0.75 - 0.62, -p.y - 0.55 + abs(p.x) * 0.55);
         m = smoothstep((fwidth(d) * 1.2 + 0.002), 0.0, d);

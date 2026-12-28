@@ -5,6 +5,7 @@
 
 pub mod bot;
 pub mod events;
+pub mod feats;
 pub mod foes;
 pub mod gifts;
 mod harm;
