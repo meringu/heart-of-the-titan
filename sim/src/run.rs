@@ -464,7 +464,7 @@ impl Sim {
             }
         }
         // Somebody has to do the biting.
-        if kinds.iter().all(|k| matches!(k.info().mind, Mind::Heal | Mind::Guard)) {
+        if kinds.iter().all(|k| k.info().damage == 0) {
             kinds.push([Foe::Mite, Foe::Gnat, Foe::Leech, Foe::Cell][world.min(3) as usize]);
         }
         for w in 0..count {
@@ -472,8 +472,8 @@ impl Sim {
             let mut wave = vec![];
             while left > 0 && wave.len() < 15 {
                 let k = kinds[self.rng.below(kinds.len() as u32) as usize];
-                let helpers = wave.iter().filter(|(f, _): &&(Foe, _)| matches!(f.info().mind, Mind::Heal | Mind::Guard)).count();
-                if matches!(k.info().mind, Mind::Heal | Mind::Guard) && helpers >= 2 {
+                let helpers = wave.iter().filter(|(f, _): &&(Foe, _)| f.info().damage == 0).count();
+                if k.info().damage == 0 && helpers >= 2 {
                     left -= 1;
                     continue;
                 }

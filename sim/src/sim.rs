@@ -1675,8 +1675,19 @@ impl Sim {
                 self.events.push(Event::Boom { at: z.pos, radius: z.radius, by: None, paint: Paint::Foe });
                 for i in 0..SEATS {
                     if near(&self.heroes[i], z) {
+                        let before = self.heroes[i].damage_taken;
                         self.hurt(i, z.damage, z.foe);
+                        if let Some((t, Foe::Pilferer)) = z.foe
+                            && self.heroes[i].damage_taken > before
+                        {
+                            self.steal(t, i);
+                        }
                     }
+                }
+            }
+            ZoneKind::Web => {
+                for h in self.heroes.iter_mut().filter(|h| near(h, z) && h.dash.is_none()) {
+                    h.slow = h.slow.max(4);
                 }
             }
             ZoneKind::Line => {
@@ -1684,7 +1695,15 @@ impl Sim {
                 for i in 0..SEATS {
                     let h = &self.heroes[i];
                     if h.alive() && off_line(h.pos, z.pos, z.to) < z.radius + HERO_RADIUS / 2 {
+                        let before = self.heroes[i].damage_taken;
                         self.hurt(i, z.damage, z.foe);
+                        if let Some((t, Foe::Angler)) = z.foe
+                            && self.heroes[i].damage_taken > before
+                            && let Some(at) = self.foe(t).map(|f| f.pos)
+                        {
+                            let away = at - self.heroes[i].pos;
+                            self.push_hero(i, away.with_len((away.len() - 1_100).clamp(0, 3_600)));
+                        }
                     }
                 }
             }

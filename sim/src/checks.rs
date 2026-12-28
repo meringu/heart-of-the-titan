@@ -1494,3 +1494,90 @@ fn arts_are_offered() {
     }
     assert!(held[4] > 0 && held[1..].iter().sum::<i32>() > 10, "{held:?}");
 }
+
+/// The hero stands still among creatures of one kind for a while; returns what happened.
+fn meet(kind: Foe, ticks: u32, distance: i32, each: impl Fn(&mut Sim, u16)) -> (Sim, Vec<Event>, u16) {
+    let mut s = sim(Kind::Cairn, 0, 9, 0);
+    s.room = crate::rooms::hall(&[]);
+    s.heroes[0].pos = v(0, -3_000);
+    s.heroes[0].marrow = 30;
+    let t = foe(&mut s, kind, 0, distance, None);
+    let mut all = vec![];
+    for _ in 0..ticks {
+        s.heroes[0].hp = 800;
+        s.heroes[0].attack_cd = 9;
+        s.events.clear();
+        each(&mut s, t);
+        all.extend_from_slice(&s.events);
+        s.step(&Frame::default());
+        all.extend_from_slice(&s.events);
+    }
+    (s, all, t)
+}
+
+#[test]
+fn new_creatures_do_what_they_say() {
+    // Webs slow.
+    let slowed = std::cell::Cell::new(0);
+    meet(Foe::Webber, 200, 5_000, |s, _| slowed.set(slowed.get() + (s.heroes[0].slow > 0) as i32));
+    assert!(slowed.get() > 40);
+    // A clam is hard until it opens, for two seconds each time.
+    let open = std::cell::Cell::new(0);
+    let (mut s, _, t) = meet(Foe::Clam, 100, 5_000, |s, t| open.set(open.get() + s.foe(t).unwrap().open() as i32));
+    assert!((38..=41).contains(&open.get()), "{}", open.get());
+    let mut hit = |lid: u8| {
+        s.foe_mut(t).unwrap().boss.left = lid;
+        (s.foe_mut(t).unwrap().act, s.foe_mut(t).unwrap().fresh) = (Act::Walk, false);
+        let hp = s.foe(t).unwrap().hp;
+        s.hit(0, t, 50, How::Skill);
+        hp - s.foe(t).unwrap().hp
+    };
+    assert_eq!((hit(0), hit(5)), (10, 50));
+    // An angler pulls you to it.
+    let (s, _, t) = meet(Foe::Angler, 90, 6_000, |_, _| {});
+    assert!(s.heroes[0].pos.y > -2_000 && s.heroes[0].damage_taken > 0 && s.foe(t).is_some());
+    // A kite never stands still.
+    let last = std::cell::Cell::new(V::ZERO);
+    let (_, e, _) = meet(Foe::Kite, 200, 5_000, |s, t| {
+        let at = s.foe(t).unwrap().pos;
+        assert!(at != last.replace(at));
+    });
+    assert!(e.iter().any(|e| matches!(e, Event::Hurt { .. })));
+    // A pilferer takes 12 marrow, is gone after nine seconds, or gives it back.
+    let (s, e, t) = meet(Foe::Pilferer, 300, 1_500, |_, _| {});
+    assert!(e.contains(&Event::Stolen { hero: 0, amount: 12 }) && !e.contains(&Event::Marrow { hero: 0, amount: 12 }) && s.foe(t).is_none());
+    assert!(e.iter().any(|e| matches!(e, Event::FoeGone { kind: Foe::Pilferer, .. })));
+    let (_, e, _) = meet(Foe::Pilferer, 120, 1_500, |s, t| if s.foe(t).is_some_and(|f| f.pouch() == 12) { s.hit(0, t, 100_000, How::Skill) });
+    assert!(e.contains(&Event::Marrow { hero: 0, amount: 12 }));
+    // A moulter leaves an egg, and comes out of it once.
+    let (mut s, _, t) = meet(Foe::Moulter, 3, 8_000, |_, _| {});
+    s.hit(0, t, 100_000, How::Skill);
+    let wait = |s: &mut Sim, ticks| for _ in 0..ticks {
+        s.heroes[0].hp = 800;
+        s.step(&Frame::default());
+    };
+    wait(&mut s, 90);
+    assert!(s.foes.len() == 1 && s.foes[0].kind == Foe::Egg);
+    wait(&mut s, 25);
+    assert!(s.foes.len() == 1 && s.foes[0].kind == Foe::Moulter);
+    let t = s.foes[0].id;
+    s.hit(0, t, 100_000, How::Skill);
+    wait(&mut s, 5);
+    assert!(s.foes.iter().all(|f| f.kind != Foe::Egg));
+    // A drummer sets the others off.
+    let mut s = sim(Kind::Cairn, 0, 9, 0);
+    s.room = crate::rooms::hall(&[]);
+    let (d, m) = (foe(&mut s, Foe::Drummer, 0, 6_000, None), foe(&mut s, Foe::Mite, 1_000, 7_000, None));
+    s.foe_mut(d).unwrap().cd = 0;
+    s.foe_mut(m).unwrap().cd = 500;
+    wait(&mut s, 30);
+    assert!(s.foe(m).unwrap().hurried > 0 && s.foe(m).unwrap().cd < 100);
+    // A sweeper strikes along three lines, one after the other.
+    let lines = std::cell::RefCell::new(BTreeSet::new());
+    meet(Foe::Sweeper, 100, 6_000, |s, _| lines.borrow_mut().extend(s.zones.iter().filter(|z| z.kind == ZoneKind::Line).map(|z| (z.total, z.id))));
+    let lines: Vec<u16> = lines.borrow().iter().map(|l| l.0).collect();
+    assert_eq!(lines, [22, 32, 42]);
+    // A nest hatches creatures.
+    let (s, _, _) = meet(Foe::Nest, 200, 9_000, |_, _| {});
+    assert!(s.foes.len() >= 3);
+}

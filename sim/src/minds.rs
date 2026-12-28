@@ -4,6 +4,8 @@ use crate::{foes::*, math::*, sim::*};
 
 /// How many creatures may be about to attack at the same moment, for each hero.
 const TOKENS: usize = 5;
+/// Ticks until a Moulter comes out of its egg.
+const EGG_TICKS: i32 = 100;
 
 impl Sim {
     pub(crate) fn appear(&mut self, kind: Foe, at: V, elite: Option<Trait>, delay: u16) -> u16 {
@@ -167,6 +169,9 @@ impl Sim {
         if f.venom > 0 {
             speed = speed * (100 - self.heroes[f.venom_by as usize].gift(crate::gifts::Gift::Weakness).min(60)) / 100;
         }
+        if self.own_ways(t, speed) {
+            return;
+        }
         match f.act {
             Act::Appear(_) => return,
             Act::Walk => {}
@@ -231,9 +236,9 @@ impl Sim {
         }
         let far = matches!(
             info.mind,
-            Mind::Shoot(..) | Mind::Heal | Mind::Guard | Mind::Call(_) | Mind::Lob | Mind::Turret(_)
+            Mind::Shoot(..) | Mind::Heal | Mind::Guard | Mind::Call(_) | Mind::Lob | Mind::Turret(_) | Mind::Web | Mind::Hook | Mind::Drum | Mind::Sweep
         );
-        if ready && distance <= info.reach + HERO_RADIUS && (sees || matches!(info.mind, Mind::Burrow | Mind::Lob)) && self.may_attack(t) {
+        if ready && distance <= info.reach + HERO_RADIUS && (sees || matches!(info.mind, Mind::Burrow | Mind::Lob | Mind::Web)) && self.may_attack(t) {
             let mut aim = away;
             // Shooters aim a little ahead of someone who is walking.
             if let (Some(i), Mind::Shoot(..)) = (hero, info.mind) {
@@ -306,6 +311,129 @@ impl Sim {
         }
     }
 
+    /// What some creatures do instead of walking up and attacking. Returns whether that was all for this tick.
+    fn own_ways(&mut self, t: u16, speed: i32) -> bool {
+        let f = self.foe_mut(t).unwrap();
+        match f.kind.info().mind {
+            Mind::Shut(_) => {
+                f.boss.left = f.boss.left.saturating_sub(1);
+                false
+            }
+            Mind::Nest => {
+                f.boss.wait += 1;
+                let (at, hatches) = (f.pos, f.boss.wait % f.kind.info().every == 40);
+                if hatches && self.foes.len() < 10 + 4 * self.party() as usize {
+                    let kind = self.hatchling();
+                    let turn = self.rng.below(360) as i32;
+                    let p = self.room.keep(at + turned(v(1_700, 0), turn), 400);
+                    self.appear(kind, p, None, 14);
+                }
+                true
+            }
+            Mind::Egg => {
+                f.boss.wait += 1;
+                if f.boss.wait >= EGG_TICKS {
+                    // Whatever comes out of it doesn't lay another.
+                    f.hp = 0;
+                    let at = f.pos;
+                    self.events.push(Event::FoeGone { at, kind: Foe::Egg });
+                    self.appear(Foe::Moulter, at, None, 4);
+                    self.foes.last_mut().unwrap().boss.index = 1;
+                }
+                true
+            }
+            Mind::Steal if f.boss.index > 0 => {
+                f.boss.wait -= 1;
+                if f.boss.wait <= 0 {
+                    self.leaves(t);
+                } else {
+                    f.act = Act::Walk;
+                    self.flee(t, speed);
+                }
+                true
+            }
+            Mind::Bomb => {
+                self.fly(t, speed);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A creature goes away without dying.
+    pub(crate) fn leaves(&mut self, t: u16) {
+        let Some(f) = self.foe_mut(t) else { return };
+        f.hp = 0;
+        let (at, kind) = (f.pos, f.kind);
+        self.events.push(Event::FoeGone { at, kind });
+    }
+
+    /// Away from everyone, along walls if need be.
+    pub(crate) fn flee(&mut self, t: u16, speed: i32) {
+        let f = self.foe(t).unwrap();
+        let (pos, face, r) = (f.pos, f.face, f.radius());
+        let near = |p: V| self.heroes.iter().filter(|h| h.alive()).map(|h| h.pos.dist(p)).min().unwrap_or(0);
+        let mut best = (i32::MIN, V::ZERO);
+        for n in 0..16 {
+            let dir = turned(v(0, 1000), n * 45 / 2);
+            // How far it can run this way.
+            let free = (1..=5).take_while(|n| self.room.inside(pos + dir.with_len(n * 700), r)).count() as i32;
+            if free == 0 {
+                continue;
+            }
+            // It goes on the way it goes rather than turning back and forth.
+            let like = near(pos + dir.with_len(free * 700)) + near(pos + dir.with_len(900)) + free * 150 + (dir.dot(face) / 1_500) as i32;
+            if like > best.0 {
+                best = (like, dir);
+            }
+        }
+        let p = self.room.keep(pos + best.1.with_len(speed), r);
+        let f = self.foe_mut(t).unwrap();
+        f.pos = p;
+        if best.1 != V::ZERO {
+            f.face = best.1;
+        }
+    }
+
+    /// Over heroes' heads in wide turns, dropping seeds.
+    fn fly(&mut self, t: u16, speed: i32) {
+        let f = self.foe(t).unwrap();
+        let (pos, r, damage) = (f.pos, f.radius(), f.damage);
+        let mut face = f.face.with_len(1000);
+        let prey = self.prey(pos).map(|p| p.1);
+        if let Some(at) = prey {
+            let away = at - pos;
+            if away != V::ZERO {
+                face = (face + away.with_len(if away.len() > 3_500 { 170 } else { 45 })).with_len(1000);
+            }
+        }
+        if !self.room.inside(pos + face.with_len(1_300), r) {
+            face = turned(face, 40 * f.turn as i32);
+        }
+        let p = self.room.keep(pos + face.with_len(speed), r);
+        let f = self.foe_mut(t).unwrap();
+        (f.pos, f.face) = (p, face);
+        f.cd -= 1;
+        if f.cd <= 0 {
+            f.cd = f.kind.info().every;
+            if prey.is_some_and(|at| at.within(p, 5_000)) {
+                self.zone_of(t, ZoneKind::Slam, p, 1_050, 19, 1, damage);
+            }
+        }
+    }
+
+    /// A pilferer's bite landed on hero `i`.
+    pub(crate) fn steal(&mut self, t: u16, i: usize) {
+        let take = self.heroes[i].marrow.min(12);
+        let Some(f) = self.foe_mut(t) else { return };
+        if take <= 0 || f.boss.index > 0 {
+            return;
+        }
+        (f.boss.index, f.boss.left, f.boss.wait) = (take as u8, i as u8, 180);
+        self.heroes[i].marrow -= take;
+        self.events.push(Event::Stolen { hero: i as u8, amount: take });
+    }
+
     /// Only a few at once attack each hero, so a crowd stays readable.
     fn may_attack(&self, t: u16) -> bool {
         let busy = self.foes.iter().filter(|f| f.id != t && matches!(f.act, Act::Warn { .. })).count();
@@ -360,7 +488,23 @@ impl Sim {
                 self.zone_of(t, ZoneKind::Slam, to, r + 900, warn + 9, 1, damage);
                 self.zones.last_mut().unwrap().bound = true;
             }
-            Mind::Bite => {
+            Mind::Web => self.zone_of(t, ZoneKind::Web, at, 1_700, warn + 6, 160, 0),
+            Mind::Hook => {
+                self.zone_of(t, ZoneKind::Line, pos, 480, warn, 1, damage);
+                let z = self.zones.last_mut().unwrap();
+                (z.to, z.bound) = (pos + aim.with_len(info.reach + 600), true);
+            }
+            Mind::Sweep => {
+                // One line after the other; it stands still until the last one has landed.
+                let side = f.turn as i32;
+                for n in 0..3 {
+                    self.zone_of(t, ZoneKind::Line, pos, 560, warn + 10 * n as u16, 1, damage);
+                    let z = self.zones.last_mut().unwrap();
+                    (z.to, z.bound) = (pos + turned(aim, (n - 1) * 26 * side).with_len(info.reach + 1_000), true);
+                }
+                self.foe_mut(t).unwrap().act = Act::Warn { ticks: info.warn + 20, aim };
+            }
+            Mind::Bite | Mind::Steal => {
                 let front = pos + aim.clamp_len(info.reach);
                 self.zone_of(t, ZoneKind::Slam, front, 520 + r, warn, 1, damage);
                 self.zones.last_mut().unwrap().bound = true;
@@ -432,8 +576,40 @@ impl Sim {
                 }
             }
             Mind::Blow => self.gust(at, 1_500, true, 6_000),
+            Mind::Shut(count) => {
+                self.events.push(Event::FoeShot { at });
+                for n in 0..count as i32 {
+                    self.spit(Some(t), at, turned(aim, (2 * n - count as i32 + 1) * 9), 230, f.damage, Shot::Spit);
+                }
+                // Open for two seconds in all.
+                self.foe_mut(t).unwrap().boss.left = 40 - info.warn as u8;
+            }
+            Mind::Drum => {
+                for o in self.foes_within(at, 6_000) {
+                    let o = self.foe_mut(o).unwrap();
+                    if o.id != t && !o.kind.boss() {
+                        o.hurried = 60;
+                        // One drummer doesn't set off another.
+                        if !matches!(o.kind.info().mind, Mind::Drum) {
+                            o.cd = 0;
+                        }
+                    }
+                }
+                self.events.push(Event::Ring { at });
+            }
             _ => {}
         }
+    }
+
+    /// A small creature of this world, as nests hatch them.
+    fn hatchling(&mut self) -> Foe {
+        let small: &[Foe] = match self.run.world {
+            0 => &[Foe::Mite, Foe::Mite, Foe::Spitter],
+            1 => &[Foe::Gnat, Foe::Gnat, Foe::Clinger],
+            2 => &[Foe::Maggot, Foe::Maggot, Foe::Leech],
+            _ => &[Foe::Half, Foe::Half, Foe::Lancer],
+        };
+        small[self.rng.below(small.len() as u32) as usize]
     }
 
     pub(crate) fn push_hero(&mut self, i: usize, by: V) {

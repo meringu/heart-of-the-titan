@@ -113,7 +113,12 @@ impl Sim {
         let f = self.foe(t).unwrap();
         let shell = f.kind.info().shell;
         let mut blocked = false;
-        if shell > 0 && direct && f.stun == 0 && f.frozen == 0 && f.face.dot((from - f.pos).with_len(1000)) > 500_000 {
+        let hard = match f.kind.info().mind {
+            // Shut on all sides.
+            Mind::Shut(_) => !f.open(),
+            _ => f.face.dot((from - f.pos).with_len(1000)) > 500_000,
+        };
+        if shell > 0 && direct && f.stun == 0 && f.frozen == 0 && hard {
             damage = damage * (100 - shell) / 100;
             blocked = true;
         }
@@ -503,6 +508,9 @@ impl Sim {
         let mut splits = vec![];
         match f.kind.info().rest {
             Rest::Splits(kind, count) => splits.push((kind, count)),
+            Rest::Egg if f.boss.index == 0 => {
+                self.appear(Foe::Egg, f.pos, None, 4);
+            }
             Rest::Pool => self.zone_of(t, ZoneKind::Acid, f.pos, 1_700, 14, 130, 12 * f.damage / f.kind.info().damage.max(1)),
             Rest::Explodes if !matches!(f.act, Act::Warn { .. }) => {
                 self.zone_of(t, ZoneKind::Slam, f.pos, 1_700, 18, 1, f.damage)
@@ -522,6 +530,12 @@ impl Sim {
                 let at = self.room.keep(f.pos + turned(v(700, 0), n as i32 * 360 / count as i32), 300);
                 self.appear(kind, at, None, 8);
             }
+        }
+
+        // Stolen marrow goes back to whom it was taken from.
+        if f.pouch() > 0 {
+            self.heroes[f.boss.left as usize].marrow += f.pouch();
+            self.events.push(Event::Marrow { hero: f.boss.left, amount: f.pouch() });
         }
 
         // What gifts make of it, for the hero who caused each ill, and for everyone who took part.
