@@ -53,6 +53,7 @@ pub fn all() -> Value {
         "worlds": WORLDS,
         "rooms": ROOMS,
         "stages": STAGES,
+        "stage_texts": STAGE_TEXTS,
         "depths": DEPTHS,
         "events": EVENTS.iter().map(|e| json!({
             "name": e.name, "text": e.text,

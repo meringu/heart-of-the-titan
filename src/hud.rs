@@ -241,7 +241,7 @@ fn card(h: &Hero, card: Card, price: i32) -> CardHud {
         Card::Life(n) => CardHud { t: "life", amount: n, ..base },
         Card::Marrow(n) => CardHud { t: "marrow", amount: n, ..base },
         Card::Calm(n) => CardHud { t: "calm", amount: n, ..base },
-        Card::Nerve => CardHud { t: "nerve", ..base },
+        Card::Nerve => CardHud { t: "nerve", amount: NERVE_MARROW, ..base },
         Card::Event(e, n) => {
             debug_assert!((n as usize) < EVENTS[e as usize].choices.len());
             CardHud { t: "choice", choice: Some(n), ..base }
