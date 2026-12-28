@@ -70,7 +70,7 @@ pub fn height(kind: Foe) -> f32 {
         Foe::Antibody => 1.65,
         Foe::Hermit => 2.6,
         Foe::RootMother => 3.3,
-        Foe::Choir => 3.0,
+        Foe::Choir => 3.3,
         Foe::Eel => 2.0,
         Foe::Gullet => 1.3,
         Foe::Glutton => 3.4,
@@ -135,7 +135,7 @@ fn disc(h: f32, r: f32, paint: Paint) -> Clay {
 fn glare(x: f32, y: f32, z: f32, r: f32) -> Clay {
     const EDGE: [(f32, f32); 5] = [(-1.1, -0.25), (-0.3, -0.85), (0.8, -0.65), (1.35, 0.1), (1.2, 0.85)];
     let point = |k: f32, z: f32| EDGE.map(|(x, y)| vec3(x * k * r, y * k * r, z * r));
-    let (back, rim, hot) = (point(0.6, -1.5), point(1.5, 0.2), point(1.0, 0.45));
+    let (back, rim, hot) = (point(0.6, -1.5), point(1.42, 0.2), point(1.0, 0.45));
     let mut out = Clay::default();
     for i in 0..5 {
         let j = (i + 1) % 5;
@@ -162,13 +162,25 @@ fn around(count: usize, from: f32, clay: &Clay) -> Clay {
     out
 }
 
-/// A row of rings whose stripes take turns in colour.
-fn striped(rings: &[(f32, f32)], sides: usize, paints: [Paint; 2]) -> Clay {
-    let mut out = Clay::default();
-    for (n, w) in rings.windows(2).enumerate() {
-        out = out.and(lathe(w, sides, paints[n % 2]));
+/// Rings joined up like `lathe`, open at both ends.
+fn open(rings: &[(f32, f32)], sides: usize, paint: Paint) -> Clay {
+    let mut out = lathe(rings, sides, paint);
+    let caps = sides * 6;
+    // The ends are the last six corners of each side.
+    let side = out.corners.len() / sides;
+    if out.corners.len() == sides * (rings.len() - 1) * 6 + caps {
+        let mut n = 0;
+        out.corners.retain(|_| {
+            n += 1;
+            (n - 1) % side < side - 6
+        });
     }
     out
+}
+
+/// A row of rings whose stripes take turns in colour, open at both ends.
+fn striped(rings: &[(f32, f32)], sides: usize, paints: [Paint; 2]) -> Clay {
+    rings.windows(2).enumerate().fold(Clay::default(), |c, (n, w)| c.and(open(w, sides, paints[n % 2])))
 }
 
 /// A thin leg that points along +x: up to a knee, then down to a foot.
@@ -291,7 +303,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
         }
         Foe::Bellow => {
             let bag = ahead(striped(
-                &[(-0.52, 0.12), (-0.42, 0.44), (-0.32, 0.34), (-0.20, 0.54), (-0.08, 0.38), (0.04, 0.55), (0.16, 0.38), (0.28, 0.44)],
+                &[(-0.52, 0.02), (-0.42, 0.44), (-0.32, 0.34), (-0.20, 0.54), (-0.08, 0.38), (0.04, 0.55), (0.16, 0.38), (0.28, 0.44)],
                 9,
                 [TEAL, rgb(0x2f8c92)],
             ));
@@ -303,7 +315,7 @@ fn parts(kind: Foe) -> Vec<Clay> {
         }
         Foe::Gnat => {
             let body = ball(vec3(0.12, 0.11, 0.13), 0, TEAL)
-                .and(ahead(striped(&[(-0.34, 0.02), (-0.24, 0.10), (-0.14, 0.12), (-0.05, 0.08)], 5, [CORAL, DEEP])))
+                .and(ahead(striped(&[(-0.34, 0.01), (-0.24, 0.10), (-0.14, 0.12), (-0.05, 0.08)], 5, [CORAL, DEEP])))
                 .and(needle(vec3(0.0, -0.02, 0.10), vec3(0.0, -0.08, 0.20), 0.03, BONE, BONE))
                 .and(gem(0.075, HOT).at(0.08, 0.05, 0.09).both());
             let wing = sheet(&[Vec3::ZERO, vec3(0.14, 0.0, 0.10), vec3(0.36, 0.0, 0.02), vec3(0.32, 0.0, -0.13), vec3(0.10, 0.0, -0.09)], MIST);
@@ -505,9 +517,396 @@ fn parts(kind: Foe) -> Vec<Clay> {
     }
 }
 
-fn boss_parts(_: Foe) -> Vec<Clay> {
-    vec![]
+// ---- bosses ----
+
+const STONE: Paint = rgb(0x8c8496);
+const MOSS: Paint = rgb(0x6aa84e);
+const BARK: Paint = rgb(0x6a3a44);
+const GOLD: Paint = rgb(0xe8b04a);
+/// Light that comes out where a boss is broken.
+const INSIDE: Paint = glow(0xffa040, 1.5);
+
+/// A glowing crack along points.
+fn seam(points: &[Vec3], r: f32) -> Clay {
+    let last = points.len() - 1;
+    let points: Vec<_> = points.iter().enumerate().map(|(n, p)| (*p, if n == 0 || n == last { r * 0.2 } else { r })).collect();
+    tube(&points, 4, HOT)
 }
+
+/// Paints the triangles that `which` picks by their middle.
+fn dyed(mut clay: Clay, paint: Paint, which: impl Fn(Vec3) -> bool) -> Clay {
+    for t in clay.corners.chunks_mut(3) {
+        if which((t[0].at + t[1].at + t[2].at) / 3.0) {
+            t.iter_mut().for_each(|c| c.paint = paint);
+        }
+    }
+    clay
+}
+
+/// The surface of the Titan's heart in a direction: wide shoulders, a blunt point below.
+fn heart_skin(d: Vec3) -> Vec3 {
+    let low = (-d.y).max(0.0);
+    let lobe = 0.24 * d.x.abs() * d.y.max(0.0);
+    vec3(d.x * (1.72 - 0.75 * low), d.y * 1.72 + lobe, d.z * (1.55 - 0.55 * low)) + vec3(0.28 * low * low, 0.0, 0.0)
+}
+
+fn boss_parts(kind: Foe) -> Vec<Clay> {
+    match kind {
+        Foe::Hermit => {
+            let body = ball(vec3(0.95, 0.48, 0.78), 1, RUST)
+                .top(rgb(0xc8465a), 0.8)
+                .at(0.0, 0.0, 0.42)
+                .and(ball(vec3(0.62, 0.26, 0.40), 1, BONE).at(0.0, -0.16, 0.86))
+                .and(around(5, 0.0, &needle(vec3(0.0, 0.28, 0.36), vec3(0.0, 0.10, 0.10), 0.09, BONE, BONE)).at(0.0, 0.0, 0.62))
+                .and((-2..=2).fold(Clay::default(), |c, n| {
+                    let x = n as f32;
+                    c.and(needle(vec3(x * 0.13, -0.16, 1.18), vec3(x * 0.04, -0.22, 0.16), 0.06, BONE, HOT))
+                }));
+            let dome = lathe(&[(-0.10, 1.10), (0.35, 1.18), (0.90, 1.00), (1.35, 0.62), (1.62, 0.20), (1.66, 0.0)], 11, INSIDE).rough(0.05, 3);
+            let dome = dyed(dome, rgb(0x5a2a34), |m| (m.x * 31.0 + m.y * 17.0 + m.z * 23.0).sin() > -0.45);
+            // Plates of the Titan's shell. Two groups break off.
+            let mut plates = [Clay::default(), Clay::default(), Clay::default()];
+            let mut k = 0;
+            for (count, h, r, tilt, wide) in [(9, 0.30, 1.22, 1.42, 0.47), (7, 0.92, 1.05, 0.86, 0.50), (4, 1.42, 0.58, 0.42, 0.46), (1, 1.66, 0.0, 0.0, 0.40)] {
+                for n in 0..count {
+                    let a = (n as f32 + 0.5 * (count % 2) as f32) / count as f32 * TAU;
+                    let stone = shade(STONE, [1.0, 0.86, 1.12][k % 3]);
+                    let plate = lathe(&[(-0.06, wide * 0.9), (0.04, wide), (0.15, wide * 0.80), (0.22, wide * 0.35)], 6, stone).rough(0.03, k as u32 + 1);
+                    let place = bone(vec3(a.sin() * r, h, a.cos() * r), ry(a) * rx(tilt));
+                    let mut placed = Clay::default();
+                    placed.add(&plate, place);
+                    let group = [0, 2, 0, 1, 0, 2, 1][k % 7];
+                    plates[group].add(&placed.top(shade(MOSS, [1.0, 0.85][k % 2]), 0.62), Affine3A::IDENTITY);
+                    k += 1;
+                }
+            }
+            let [mut stay, first, second] = plates;
+            // What grew on it.
+            for (x, y, z, r, c) in [(-0.55, 1.62, 0.10, 0.30, 0x6fbf5a), (-0.30, 1.86, -0.18, 0.24, 0x8fd06a), (0.62, 1.40, -0.40, 0.22, 0x5aa850)] {
+                stay = stay.and(ball(vec3(r, r * 0.8, r), 1, rgb(c)).rough(0.03, 2).at(x, y, z));
+            }
+            for (x, z, h) in [(0.30, 0.35, 0.34), (0.48, 0.18, 0.24)] {
+                stay = stay
+                    .and(lathe(&[(0.0, 0.05), (h, 0.04)], 5, BONE).at(x, 1.62, z))
+                    .and(lathe(&[(0.0, 0.17), (0.06, 0.15), (0.14, 0.0)], 7, glow(0x7fe8c8, 1.0)).at(x, 1.60 + h, z));
+            }
+            let palm = ball(vec3(0.36, 0.26, 0.44), 1, RUST)
+                .top(rgb(0xc8465a), 0.7)
+                .and(tube(&[(vec3(0.16, -0.05, 0.25), 0.21), (vec3(0.30, -0.05, 0.62), 0.15), (vec3(0.12, -0.02, 0.98), 0.03)], 6, RUST))
+                .and((0..3).fold(Clay::default(), |c, n| c.and(needle(vec3(0.16, 0.0, 0.52 + 0.14 * n as f32), vec3(-0.14, 0.0, 0.02), 0.055, BONE, BONE))));
+            let finger = tube(&[(Vec3::ZERO, 0.17), (vec3(-0.20, 0.02, 0.34), 0.13), (vec3(-0.02, 0.0, 0.72), 0.02)], 6, rgb(0xc8465a));
+            let limb = lathe(&[(-0.05, 0.75), (0.2, 1.0), (0.8, 0.9), (1.05, 0.65)], 6, BROWN);
+            let shin = leg(1.0, 0.42, 0.62, 0.15, RUST);
+            let eye = tube(&[(Vec3::ZERO, 0.07), (vec3(0.04, 0.36, 0.06), 0.05)], 5, RUST)
+                .and(ball(Vec3::splat(0.17), 1, INK).at(0.05, 0.48, 0.08))
+                .and(ball(vec3(0.12, 0.12, 0.08), 0, HOT).at(0.05, 0.54, 0.18));
+            vec![body, dome, stay, first, second, palm, finger, limb, shin, eye]
+        }
+        Foe::RootMother => {
+            let trunk = lathe(&[(0.0, 1.05), (0.20, 0.82), (0.70, 0.56), (1.25, 0.50), (1.75, 0.64), (2.05, 0.52), (2.20, 0.20)], 9, BARK)
+                .rough(0.05, 5)
+                .and(around(7, 0.2, &needle(vec3(0.0, 0.30, 0.72), vec3(0.0, 1.0, -0.12), 0.20, shade(BARK, 1.35), BARK)));
+            let mask = ball(vec3(0.46, 0.56, 0.17), 1, BONE)
+                .and(needle(vec3(0.20, 0.36, 0.0), vec3(0.26, 0.55, 0.0), 0.13, BONE, RUST).both())
+                .and(needle(vec3(0.0, 0.42, 0.02), vec3(0.0, 0.50, 0.05), 0.13, BONE, RUST))
+                .and(glare(0.18, 0.06, 0.13, 0.125))
+                .and(ball(vec3(0.13, 0.05, 0.05), 0, HOT).at(0.0, -0.28, 0.13))
+                .and(seam(&[vec3(0.05, 0.40, 0.15), vec3(-0.02, 0.24, 0.18), vec3(0.04, 0.10, 0.19)], 0.02));
+            let cracks = (0..5).fold(Clay::default(), |c, n| {
+                let a = (n as f32 - 2.0) * 0.62;
+                let on = |h: f32, r: f32, b: f32| vec3((a + b).sin() * r, h, (a + b).cos() * r);
+                c.and(seam(&[on(0.30, 0.84, 0.0), on(0.62, 0.64, 0.14), on(0.92, 0.58, -0.04), on(1.18, 0.54, 0.10)], 0.06))
+            });
+            let core = ball(vec3(0.34, 0.46, 0.20), 1, INSIDE)
+                .and((0..7).fold(Clay::default(), |c, n| {
+                    let a = n as f32 / 7.0 * TAU;
+                    let d = vec3(a.sin(), a.cos() * 1.2, 0.0);
+                    c.and(needle(d * 0.32, d * 0.24 + Vec3::Z * 0.30, 0.15, BARK, shade(BARK, 1.4)))
+                }))
+                .at(0.0, 0.72, 0.56);
+            let root = tube(
+                &[
+                    (vec3(0.0, 0.42, 0.40), 0.25),
+                    (vec3(0.0, 0.62, 0.92), 0.21),
+                    (vec3(0.05, 0.24, 1.38), 0.17),
+                    (vec3(-0.08, 0.10, 1.75), 0.12),
+                    (vec3(0.10, 0.34, 2.10), 0.02),
+                ],
+                6,
+                BARK,
+            )
+            .top(shade(BARK, 1.35), 0.55);
+            let mut branch = tube(&[(Vec3::ZERO, 0.15), (vec3(0.0, 0.42, 0.34), 0.11), (vec3(0.06, 0.62, 0.80), 0.04)], 5, BARK);
+            for (x, y, z, r, c) in [(0.05, 0.70, 0.82, 0.32, 0xd03a56), (-0.20, 0.62, 0.50, 0.25, 0xe85a6a), (0.24, 0.52, 0.56, 0.24, 0xb02a4c)] {
+                branch = branch.and(ball(vec3(r, r * 0.72, r), 1, rgb(c)).rough(0.04, 3).at(x, y, z));
+            }
+            let arm = tube(&[(Vec3::ZERO, 0.19), (vec3(0.42, 0.06, 0.10), 0.16), (vec3(0.78, -0.18, 0.42), 0.13), (vec3(0.86, -0.12, 0.78), 0.10)], 6, BARK)
+                .and((-1..=1).fold(Clay::default(), |c, n| {
+                    let k = n as f32;
+                    c.and(needle(vec3(0.86 + 0.07 * k, -0.12, 0.76), vec3(0.18 * k - 0.05, -0.10, 0.44), 0.075, BARK, BONE))
+                }));
+            vec![trunk, mask, cracks, core, root, branch, arm.clone(), arm.mirrored()]
+        }
+        Foe::Choir => {
+            // One lung that breathes for all three.
+            let lung = striped(
+                &[(0.0, 1.18), (0.14, 1.30), (0.30, 1.08), (0.44, 1.18), (0.58, 0.88), (0.70, 0.92), (0.86, 0.01)],
+                12,
+                [TEAL, CORAL],
+            )
+            .and(around(12, 0.13, &lathe(&[(0.0, 0.07), (0.20, 0.0)], 4, HOT).turn(rx(1.2)).at(0.0, 0.30, 1.04)));
+            let singer = lathe(&[(0.0, 0.40), (0.55, 0.34), (0.98, 0.27), (1.14, 0.18)], 8, DEEP)
+                .and(lathe(&[(0.86, 0.36), (1.00, 0.35), (1.10, 0.24)], 8, CORAL))
+                .and(ball(vec3(0.36, 0.42, 0.34), 1, TEAL).at(0.0, 1.38, -0.04))
+                .and(needle(vec3(0.0, 1.68, -0.12), vec3(0.0, 0.34, -0.26), 0.18, TEAL, CORAL));
+            let face = ball(vec3(0.27, 0.34, 0.14), 1, BONE).and(glare(0.115, 0.10, 0.09, 0.068)).and(ball(vec3(0.125, 0.155, 0.05), 1, INK).at(0.0, -0.13, 0.11));
+            let mouth = ball(vec3(0.085, 0.11, 0.05), 0, HOT);
+            let pipes = (-3..=3).fold(Clay::default(), |c, n| {
+                let k = n as f32;
+                let long = 0.62 - 0.07 * k.abs();
+                c.and(lathe(&[(0.24, 0.045), (long, 0.06), (long + 0.03, 0.035)], 5, GOLD).turn(rz(-0.36 * k)))
+            });
+            let cloth = sheet(
+                &[Vec3::ZERO, vec3(0.30, 0.22, 0.10), vec3(0.85, 0.10, 0.24), vec3(1.00, -0.42, 0.34), vec3(0.72, -0.34, 0.26), vec3(0.58, -0.72, 0.24), vec3(0.34, -0.50, 0.14), vec3(0.16, -0.80, 0.08)],
+                MIST,
+            );
+            let cracks = (0..4).fold(Clay::default(), |c, n| {
+                let a = n as f32 * 1.4 - 0.6;
+                let on = |h: f32, r: f32, b: f32| vec3((a + b).sin() * r, h, (a + b).cos() * r);
+                c.and(seam(&[on(0.18, 1.29, 0.0), on(0.44, 1.21, 0.16), on(0.70, 0.95, 0.02)], 0.06))
+            });
+            vec![lung, singer, face, mouth, pipes, cloth.clone(), cloth.mirrored(), hoop(1.0, 0.05, 0.05, 18, glow(0xe8d8ff, 1.2)), cracks]
+        }
+        Foe::Eel => {
+            let head = ball(vec3(0.46, 0.30, 0.74), 1, TEAL)
+                .top(rgb(0x2a8a94), 0.8)
+                .and(glare(0.27, 0.16, 0.36, 0.125))
+                .and((0..4).fold(Clay::default(), |c, n| {
+                    let k = n as f32;
+                    c.and(needle(vec3(0.33 - 0.07 * k, -0.08, 0.28 + 0.13 * k), vec3(0.02, -0.24, 0.05), 0.055, BONE, BONE).both())
+                }))
+                .and((-1..=1).fold(Clay::default(), |c, n| {
+                    c.and(leaf(0.95, 0.34, -0.12, CORAL).turn(rx(-0.45)).turn(ry(PI + 0.55 * n as f32)).at(0.0, 0.20, -0.10))
+                }))
+                .and(tube(&[(vec3(0.26, -0.02, 0.56), 0.035), (vec3(0.60, 0.10, 0.50), 0.03), (vec3(0.86, -0.06, 0.06), 0.008)], 4, CORAL).both());
+            let jaw = ball(vec3(0.38, 0.13, 0.62), 1, CORAL)
+                .at(0.0, 0.0, 0.36)
+                .and((0..4).fold(Clay::default(), |c, n| {
+                    let k = n as f32;
+                    c.and(needle(vec3(0.29 - 0.05 * k, 0.06, 0.34 + 0.15 * k), vec3(0.0, 0.22, 0.04), 0.05, BONE, BONE).both())
+                }));
+            let throat = ball(vec3(0.27, 0.16, 0.34), 1, HOT);
+            let fin = leaf(0.50, 0.32, -0.08, CORAL);
+            let tail = leaf(0.95, 0.60, 0.0, CORAL).turn(rz(PI / 2.0)).and(leaf(0.75, 0.42, 0.0, MIST));
+            let open = dyed(link(DEEP, CORAL), INSIDE, |m| (0.2..0.85).contains(&m.y) && m.z > 0.1);
+            vec![head, jaw, throat, link(TEAL, CORAL), link(DEEP, CORAL), open, fin.turn(rx(-0.7)), tail]
+        }
+        Foe::Gullet => {
+            let lips = open(&[(0.0, 1.46), (0.28, 1.54), (0.60, 1.36), (0.74, 1.10)], 13, PLUM)
+                .rough(0.04, 6)
+                .top(rgb(0x8c50cc), 0.72)
+                .and(open(&[(0.735, 1.105), (0.62, 0.92), (0.34, 0.80)], 13, rgb(0xc04a90)))
+                .and(open(&[(0.34, 0.80), (0.08, 0.70)], 13, WINE))
+                .and(glare(0.36, 0.54, 1.40, 0.17))
+                .and((0..9).fold(Clay::default(), |c, n| {
+                    let a = 0.75 + n as f32 * 0.6;
+                    c.and(ball(Vec3::splat([0.16, 0.10, 0.13][n % 3]), 0, ACID).at(a.sin() * 1.48, [0.36, 0.20, 0.50][n % 3], a.cos() * 1.48))
+                }));
+            // The floor breaks where it comes up.
+            let mut slabs = Clay::default();
+            for n in 0..11 {
+                let a = n as f32 / 11.0 * TAU + 0.2;
+                let slab = block(vec3(0.62, 0.14, 0.48), shade(rgb(0xb09a58), [1.0, 0.82, 1.12][n % 3])).rough(0.05, n as u32 + 1);
+                slabs.add(&slab, bone(vec3(a.sin() * 1.68, 0.10, a.cos() * 1.68), ry(a) * rx(-0.55) * rz(0.15)));
+            }
+            let tooth = tube(&[(vec3(0.0, -0.10, 0.0), 0.17), (vec3(0.0, 0.30, 0.03), 0.13), (vec3(0.0, 0.62, -0.10), 0.01)], 5, BONE);
+            let tip = ball(vec3(0.24, 0.12, 0.26), 1, PINK).and(ball(Vec3::splat(0.12), 0, ACID).at(0.0, 0.08, 0.04));
+            let cracks = (0..7).fold(Clay::default(), |c, n| {
+                let a = n as f32 * 0.9 + 0.45;
+                let on = |h: f32, r: f32, b: f32| vec3((a + b).sin() * r, h, (a + b).cos() * r);
+                c.and(seam(&[on(0.05, 1.50, 0.0), on(0.30, 1.56, 0.10), on(0.56, 1.42, -0.04), on(0.74, 1.14, 0.05)], 0.06))
+            });
+            vec![lips, slabs, tooth, disc(0.0, 0.76, HOT), link(PINK, PINK), tip, cracks]
+        }
+        Foe::Glutton => {
+            let skin = ball(vec3(1.62, 1.14, 1.50), 2, PLUM).rough(0.03, 4).top(rgb(0x8c50cc), 0.86);
+            let mut body = dyed(skin, PINK, |m| m.z > 0.75 && m.y < -0.05)
+                .and(ball(vec3(0.42, 0.36, 0.38), 1, PLUM).at(0.62, 0.92, 0.78).both())
+                .and(glare(0.62, 0.98, 1.03, 0.20))
+                .and(ball(vec3(1.02, 0.38, 0.30), 1, INK).at(0.0, 0.20, 1.22));
+            for n in 0..6 {
+                let x = n as f32 * 0.32 - 0.80;
+                body = body.and(needle(vec3(x, 0.52, 1.50 - 0.22 * x * x), vec3(0.0, -0.26, 0.05), 0.11, BONE, BONE));
+            }
+            let jaw = ball(vec3(1.12, 0.25, 0.46), 1, PLUM).and((0..5).fold(Clay::default(), |c, n| {
+                let x = n as f32 * 0.38 - 0.76;
+                c.and(needle(vec3(x, 0.12, 0.30 - 0.16 * x * x), vec3(0.0, 0.36, 0.02), 0.13, BONE, BONE))
+            }));
+            let throat = ball(vec3(0.72, 0.26, 0.12), 1, HOT);
+            let arm = tube(&[(Vec3::ZERO, 0.30), (vec3(0.40, -0.40, 0.25), 0.24), (vec3(0.42, -0.86, 0.55), 0.20)], 6, PLUM)
+                .and(around(3, -0.7, &needle(vec3(0.0, 0.0, 0.12), vec3(0.0, -0.10, 0.26), 0.09, BONE, BONE)).at(0.42, -0.94, 0.58));
+            // What it ate last: a house, a ship and a cart.
+            let wall = rgb(0xf0dcb4);
+            let roof = rgb(0xb8503a);
+            let gable = |z: f32| [vec3(-0.44, 0.62, z), vec3(0.44, 0.62, z), vec3(0.0, 1.06, z)];
+            let mut house = block(vec3(0.80, 0.90, 0.72), wall).at(0.0, 0.18, 0.0);
+            let ([a, b, c], [d, e, f]) = (gable(0.36), gable(-0.36));
+            house.tri(a, b, c, wall);
+            house.tri(e, d, f, wall);
+            let (far, near) = (0.46, -0.46);
+            let slope = |x: f32| [vec3(x, 0.54, far), vec3(x, 0.54, near), vec3(0.0, 1.12, near), vec3(0.0, 1.12, far)];
+            for x in [0.54, -0.54] {
+                let [a, b, c, d] = slope(x);
+                house.quad(a, b, c, d, roof);
+                house.quad(d, c, b, a, roof);
+            }
+            let house = house
+                .and(block(vec3(0.24, 0.28, 0.04), glow(0xffd88a, 1.6)).at(0.16, 0.36, 0.37))
+                .and(block(vec3(0.24, 0.50, 0.04), rgb(0x5a3a34)).at(-0.18, 0.18, 0.37))
+                .and(block(vec3(0.17, 0.42, 0.17), STONE).at(0.24, 1.02, -0.16));
+            let wood = rgb(0x8a5c40);
+            let sail = [vec3(0.06, 1.62, 0.02), vec3(0.62, 1.50, 0.16), vec3(0.74, 1.05, 0.26), vec3(0.48, 0.98, 0.20), vec3(0.60, 0.62, 0.24), vec3(0.06, 0.66, 0.02)];
+            let mast = lathe(&[(-0.4, 0.10), (1.85, 0.05)], 6, wood)
+                .and(tube(&[(vec3(-0.50, 1.55, -0.05), 0.045), (vec3(0.72, 1.60, 0.12), 0.045)], 4, wood))
+                .and(sheet(&sail, rgb(0xf4ead0)))
+                .and(sheet(&[vec3(-0.05, 1.54, 0.0), vec3(-0.46, 1.50, 0.02), vec3(-0.40, 1.10, 0.06), vec3(-0.24, 1.18, 0.05), vec3(-0.05, 0.90, 0.0)], rgb(0xe4d4b0)))
+                .and(sheet(&[vec3(0.0, 1.88, 0.0), vec3(0.0, 1.66, 0.0), vec3(-0.40, 1.74, 0.06)], RUST));
+            let wheel = hoop(0.36, 0.06, 0.06, 10, wood)
+                .and((0..3).fold(Clay::default(), |c, n| {
+                    let d = vec3((n as f32 * PI / 3.0).sin(), 0.0, (n as f32 * PI / 3.0).cos()) * 0.34;
+                    c.and(tube(&[(-d, 0.035), (d, 0.035)], 4, wood))
+                }))
+                .and(lathe(&[(-0.10, 0.09), (0.10, 0.09)], 6, rgb(0x4a3a44)));
+            let cart = block(vec3(0.70, 0.36, 1.0), rgb(0xa8744c))
+                .and(block(vec3(0.56, 0.05, 0.86), rgb(0x4a2c30)).at(0.0, 0.17, 0.0))
+                .and(wheel.turn(rz(PI / 2.0)).at(0.44, -0.10, 0.10).both());
+            let on = |d: Vec3| d.normalize() * vec3(1.64, 1.16, 1.52);
+            let mut cracks = Clay::default();
+            for n in 0..6 {
+                let a = n as f32 * 0.80 + 0.95;
+                cracks = cracks.and(seam(&[on(vec3(a.sin(), -0.25, a.cos())), on(vec3((a + 0.16).sin(), 0.15, (a + 0.16).cos())), on(vec3(a.sin(), 0.60, a.cos()))], 0.07));
+                cracks = cracks.and(ball(Vec3::splat(0.20), 0, ACID).put(Affine3A::from_translation(on(vec3((a + 0.4).sin(), 0.35, (a + 0.4).cos())))));
+            }
+            let foot = ball(vec3(0.42, 0.22, 0.55), 1, WINE).at(0.0, 0.18, 0.15);
+            vec![body, jaw, throat, arm.clone(), arm.mirrored(), house, mast, cart, cracks, foot]
+        }
+        Foe::Warden => {
+            let torso = lathe(&[(-0.55, 0.40), (-0.25, 0.46), (0.25, 0.70), (0.52, 0.62), (0.66, 0.28)], 8, IVORY)
+                .and(lathe(&[(-0.30, 0.475), (-0.18, 0.50)], 8, GOLD))
+                .and(lathe(&[(0.44, 0.66), (0.54, 0.64)], 8, GOLD))
+                .and(around(7, 0.0, &leaf(0.80, 0.52, 0.0, WINE).turn(rx(1.30)).at(0.0, -0.32, 0.34)))
+                // A keyhole on the chest.
+                .and(ahead(disc(0.0, 0.15, HOT)).at(0.0, 0.12, 0.03).and(block(vec3(0.12, 0.30, 0.05), HOT).at(0.0, -0.06, 0.0)).turn(rx(-0.62)).at(0.0, 0.40, 0.67));
+            let helm = lathe(&[(-0.26, 0.24), (0.0, 0.34), (0.26, 0.30), (0.36, 0.16)], 8, IVORY)
+                .and(glare(0.13, 0.04, 0.27, 0.095))
+                .and(needle(vec3(0.0, -0.20, 0.27), vec3(0.0, 0.26, 0.08), 0.06, GOLD, GOLD))
+                .and(lathe(&[(0.20, 0.335), (0.30, 0.31)], 8, GOLD))
+                .and(around(5, PI / 5.0, &needle(vec3(0.0, 0.26, 0.26), vec3(0.0, 0.46, 0.10), 0.10, GOLD, GOLD)));
+            let shoulder = ball(vec3(0.36, 0.30, 0.38), 1, IVORY).and(lathe(&[(-0.10, 0.375), (0.0, 0.38)], 8, GOLD)).and(needle(vec3(0.14, 0.22, 0.0), vec3(0.22, 0.36, 0.0), 0.12, GOLD, GOLD));
+            let boot = tube(&[(vec3(0.0, 0.95, 0.0), 0.17), (vec3(0.0, 0.30, 0.03), 0.16)], 6, WINE)
+                .and(lathe(&[(0.0, 0.26), (0.34, 0.19), (0.44, 0.22)], 7, IVORY))
+                .and(ball(vec3(0.20, 0.15, 0.34), 1, IVORY).at(0.0, 0.12, 0.16));
+            // The shield is a door. One half breaks away.
+            let plank = |x: f32, top: f32, c: f32| block(vec3(0.27, top + 0.80, 0.12), shade(rgb(0x8a5060), c)).at(x, (top - 0.80) / 2.0, 0.0);
+            let left = plank(-0.42, 0.62, 0.9)
+                .and(plank(-0.14, 0.88, 1.1))
+                .and(block(vec3(0.62, 0.12, 0.17), GOLD).at(-0.28, 0.40, 0.0))
+                .and(block(vec3(0.62, 0.12, 0.17), GOLD).at(-0.28, -0.45, 0.0))
+                .and(block(vec3(0.10, 1.40, 0.18), IVORY).at(-0.58, -0.10, 0.0))
+                .and(ahead(hoop(0.13, 0.03, 0.03, 8, GOLD)).at(-0.10, -0.02, 0.12));
+            let right = left.mirrored();
+            let mut key = lathe(&[(-1.15, 0.06), (1.75, 0.06)], 6, GOLD)
+                .and(ahead(hoop(0.26, 0.06, 0.06, 10, GOLD)).at(0.0, -1.40, 0.0))
+                .and(lathe(&[(1.00, 0.10), (1.08, 0.10)], 6, IVORY))
+                .and(lathe(&[(1.72, 0.11), (1.80, 0.13), (2.20, 0.0)], 5, HOT));
+            for (y, long) in [(1.62, 0.50), (1.42, 0.34), (1.22, 0.50)] {
+                key = key.and(block(vec3(long, 0.13, 0.10), GOLD).at(long / 2.0, y, 0.0)).and(block(vec3(0.05, 0.15, 0.12), HOT).at(long, y, 0.0));
+            }
+            let cape = sheet(
+                &[vec3(0.0, 0.0, 0.0), vec3(0.50, 0.0, 0.02), vec3(0.72, -0.95, -0.34), vec3(0.52, -1.50, -0.52), vec3(0.24, -1.34, -0.50), vec3(0.0, -1.62, -0.56), vec3(-0.24, -1.34, -0.50), vec3(-0.52, -1.50, -0.52), vec3(-0.72, -0.95, -0.34), vec3(-0.50, 0.0, 0.02)],
+                rgb(0x8a2060),
+            );
+            let cracks = seam(&[vec3(0.34, 0.50, 0.54), vec3(0.22, 0.24, 0.66), vec3(0.38, 0.02, 0.50), vec3(0.24, -0.22, 0.46)], 0.05)
+                .and(seam(&[vec3(-0.44, 0.44, 0.48), vec3(-0.30, 0.20, 0.62), vec3(-0.42, -0.10, 0.40)], 0.05))
+                .and(seam(&[vec3(-0.20, 0.45, -0.60), vec3(0.05, 0.22, -0.72), vec3(-0.10, -0.10, -0.56)], 0.05));
+            let limb = lathe(&[(-0.05, 0.75), (0.2, 1.0), (0.8, 0.85), (1.0, 1.0), (1.12, 0.7)], 6, WINE);
+            vec![torso, helm, shoulder, boot, left, right, key, cape, cracks, limb]
+        }
+        _ => {
+            // Cut from one ball: the front opens in two halves.
+            let red = rgb(0xf2485e);
+            let mut pieces = [Clay::default(), Clay::default(), Clay::default()];
+            for t in ball(Vec3::ONE, 3, red).corners.chunks(3) {
+                let middle = ((t[0].at + t[1].at + t[2].at) / 3.0).normalize();
+                let front = middle.z > 0.2 && vec2(middle.x / 0.46, (middle.y - 0.28) / 0.62).length() < 1.0;
+                let [a, b, c] = [0, 1, 2].map(|i| heart_skin(t[i].at));
+                let paint = shade(red, 0.80 + 0.28 * (middle.y * 0.5 + 0.5) + 0.10 * (middle * 5.0).element_sum().sin());
+                let piece = &mut pieces[if !front { 0 } else if middle.x > 0.0 { 1 } else { 2 }];
+                piece.tri(a, b, c, if front { shade(paint, 1.18) } else { paint });
+                if front {
+                    // Halves have a thickness.
+                    let [a, b, c] = [a, b, c].map(|v| v * 0.93);
+                    piece.tri(c, b, a, WINE);
+                }
+            }
+            let [body, right, left] = pieces.map(|c| c.rough(0.035, 5));
+            let vein = |a: f32, from: f32, to: f32, bend: f32| {
+                let points: Vec<_> = (0..=5)
+                    .map(|n| {
+                        let k = n as f32 / 5.0;
+                        let (h, b) = (from + (to - from) * k, a + bend * (k * 3.0).sin());
+                        let r = (1.0 - h * h).max(0.0).sqrt();
+                        (heart_skin(vec3(b.sin() * r, h, b.cos() * r)) * 1.015, 0.075 * (1.0 - 0.75 * k))
+                    })
+                    .collect();
+                tube(&points, 4, glow(0xffb060, 1.1))
+            };
+            let veins = [(0.95, 0.85, -0.55, 0.3), (-0.95, 0.85, -0.5, -0.35), (1.9, 0.8, -0.4, 0.3), (-2.0, 0.8, -0.6, 0.3), (3.0, 0.85, -0.5, 0.4), (1.25, 0.35, -0.75, -0.3), (-1.35, 0.4, -0.8, 0.3)]
+                .into_iter()
+                .fold(Clay::default(), |c, (a, from, to, bend)| c.and(vein(a, from, to, bend)));
+            let pale = rgb(0xffb0a4);
+            let pipe = |points: &[(Vec3, f32)], paint: Paint| {
+                let (end, r) = points[points.len() - 1];
+                let before = points[points.len() - 2].0;
+                let way = (end - before).normalize();
+                tube(points, 9, paint).and(tube(&[(end - way * 0.10, r * 1.16), (end + way * 0.04, r * 1.16)], 9, shade(pale, 1.1)))
+            };
+            // The great vessels on top; two lead back into the Titan.
+            let vessels = pipe(&[(vec3(0.15, 1.2, -0.1), 0.52), (vec3(0.18, 2.05, -0.15), 0.46), (vec3(0.02, 2.55, -0.62), 0.42), (vec3(-0.35, 2.35, -1.30), 0.38)], pale)
+                .and(pipe(&[(vec3(-0.75, 1.0, 0.1), 0.36), (vec3(-0.92, 1.9, 0.05), 0.32), (vec3(-1.25, 2.35, -0.05), 0.30)], rgb(0x9a5ac0)))
+                .and(pipe(&[(vec3(0.85, 1.2, -0.2), 0.32), (vec3(1.05, 1.95, -0.25), 0.28), (vec3(1.45, 2.25, -0.40), 0.26)], rgb(0x9a5ac0)))
+                .and(pipe(&[(vec3(0.32, 1.9, 0.0), 0.20), (vec3(0.46, 2.65, 0.10), 0.18)], pale));
+            // An artery runs down to the ground.
+            let artery = tube(&ARTERY, 7, rgb(0x9a3a8a)).and(lathe(&[(0.0, 0.62), (0.10, 0.50), (0.34, 0.30)], 8, rgb(0x642660)).at(0.0, 0.0, ARTERY[4].0.z)).and((-1..=1).fold(
+                Clay::default(),
+                |c, n| {
+                    let d = ry(n as f32 * 0.8) * vec3(0.0, 0.0, 0.62);
+                    c.and(needle(vec3(0.0, 0.08, ARTERY[4].0.z), d, 0.16, rgb(0x642660), rgb(0x642660)))
+                },
+            ));
+            let rib = tube(
+                &[(vec3(1.35, 0.0, 0.0), 0.20), (vec3(2.10, 0.75, 0.0), 0.22), (vec3(2.28, 1.80, 0.0), 0.19), (vec3(1.85, 2.85, 0.0), 0.14), (vec3(1.20, 3.35, 0.05), 0.03)],
+                6,
+                IVORY,
+            );
+            let core = ball(vec3(1.0, 1.15, 0.80), 1, WINE)
+                .and(ball(vec3(0.42, 0.62, 0.42), 1, glow(0xffd890, 2.2)).at(0.0, 0.36, 0.72))
+                .and(spread(26).filter(|d| d.z > 0.35).fold(Clay::default(), |c, d| {
+                    c.and(needle(d * vec3(0.32, 0.48, 0.30) + vec3(0.0, 0.36, 0.72), d * 0.42, 0.10, HOT, glow(0xffe8b0, 2.4)))
+                }));
+            vec![body, right, left, veins, vessels, artery, rib, core, ball(Vec3::splat(0.38), 1, INSIDE)]
+        }
+    }
+}
+
+/// The way of an artery from the heart to the ground, in the plane that it is turned in.
+const ARTERY: [(Vec3, f32); 5] = [
+    (vec3(0.0, 2.55, 0.95), 0.26),
+    (vec3(0.0, 2.95, 1.75), 0.27),
+    (vec3(0.0, 2.10, 2.42), 0.25),
+    (vec3(0.0, 0.95, 2.58), 0.25),
+    (vec3(0.0, 0.0, 2.75), 0.30),
+];
 
 // ---- movement ----
 
@@ -569,7 +968,7 @@ fn squash(k: f32) -> Affine3A {
 
 impl Beasts {
     pub fn draw(&self, s: &mut Stage, kind: Foe, root: Affine3A, p: BeastPose, flash: Paint) {
-        let r = &mut Rig { s, parts: &self.parts[kind as usize], tint: heat(flash, p.warn) };
+        let r = &mut Rig { s, parts: &self.parts[kind as usize], tint: heat(flash, p.warn * if kind.boss() { 0.45 } else { 1.0 }) };
         let t = p.time;
         let breath = (t * 2.4).sin();
         let (w, hit) = (ease(p.warn), p.strike);
@@ -834,4 +1233,271 @@ impl Beasts {
     }
 }
 
-fn boss(_: &mut Rig, _: Foe, _: Affine3A, _: &BeastPose) {}
+fn boss(r: &mut Rig, kind: Foe, root: Affine3A, p: &BeastPose) {
+    let t = p.time;
+    let breath = (t * 1.6).sin();
+    let (w, hit) = (ease(p.warn), p.strike);
+    let shake = (t * 41.0).sin() * 0.04 * w;
+    let rush = if p.rush { 1.0 } else { 0.0 };
+    match kind {
+        Foe::Hermit => {
+            let bob = (p.steps * 3.4).sin().abs() * 0.06 * p.speed + 0.025 * breath;
+            let low = -0.18 * rush;
+            let body = root * bone(vec3(shake, 0.72 + bob + low, 0.0), rx(-0.16 * w + 0.12 * hit) * rz((p.steps * 1.7).sin() * 0.04 * p.speed));
+            r.put(0, body);
+            let shell = body * bone(vec3(0.0, 0.10, -0.38), rx(-0.20) * rz(0.02 * breath));
+            r.put(1, shell);
+            r.put(2, shell);
+            for n in p.phase as usize..2 {
+                r.put(3 + n, shell);
+            }
+            r.legs(8, root * at(0.0, 0.62 + low, 0.15), p, &[1.05, 1.65, 2.25], 0.62, 3.4);
+            for side in [-1.0f32, 1.0] {
+                // One claw is bigger.
+                let big = if side > 0.0 { 1.30 } else { 0.92 };
+                let idle = (t * 1.3 + side).sin() * 0.05;
+                let hand = vec3(side * (1.05 - 0.25 * rush), 0.02 + idle + 1.05 * w - 0.45 * hit, 1.18 - 0.35 * w + 0.45 * hit + 0.3 * rush);
+                let elbow = vec3(side * 1.18, 0.12 + 0.55 * w, 0.62);
+                r.span(7, body, vec3(side * 0.66, 0.0, 0.55), elbow, 0.17);
+                r.span(7, body, elbow, hand, 0.16 * big);
+                let flip = if side > 0.0 { rz(0.0) } else { rz(PI) };
+                let palm = body * bone(hand, ry(-side * 0.30) * rx(-0.55 * w + 0.35 * hit) * flip) * even(big);
+                r.put(5, palm);
+                r.put(6, palm * bone(vec3(-0.10, 0.0, 0.26), ry(-0.15 - 0.75 * w + 0.15 * breath * (1.0 - w))));
+                let look = (t * 0.9 + side * 0.7).sin() * 0.14;
+                r.put(9, body * bone(vec3(side * 0.30, 0.34, 0.95), rz(-side * 0.22 + look) * rx(0.10 + 0.3 * hit - 0.3 * w)));
+            }
+        }
+        Foe::RootMother => {
+            let sway = (t * 0.9).sin() * 0.04;
+            let body = root * bone(vec3(shake, 0.0, 0.0), rz(sway) * rx(-0.10 * w + 0.16 * hit));
+            r.put(0, body);
+            r.put(1, body * bone(vec3(0.0, 1.62, 0.60), rx(-0.38 - 0.15 * w + 0.25 * hit) * rz(-sway * 1.5)));
+            if p.phase > 0 {
+                r.put(2, body);
+            }
+            if p.phase > 1 {
+                r.put(3, body * at(0.0, 0.0, 0.03 * breath));
+            }
+            for n in 0..9 {
+                let k = n as f32;
+                let a = (k + 0.5) / 9.0 * TAU;
+                let wave = (t * 1.3 + k * 1.9).sin();
+                let lift = 0.05 * wave.max(0.0) + 0.42 * w * (0.7 + 0.3 * (k * 2.3).sin()) - 0.05 * hit;
+                r.put(4, root * bone(Vec3::ZERO, ry(a + 0.05 * wave) * rx(-lift)) * size(vec3(1.0, 1.0, 0.94 + 0.06 * wave + 0.12 * hit)));
+            }
+            for n in 0..7 {
+                // The crown thins out.
+                if p.phase == 0 || (p.phase == 1 && n % 3 != 1) || n % 2 == 0 {
+                    let k = n as f32;
+                    let wave = (t * 1.1 + k * 1.3).sin() * 0.06;
+                    r.put(5, body * bone(vec3(0.0, 2.05, -0.12), ry(0.85 + k * (TAU - 1.7) / 6.0) * rx(wave + 0.18 * hit - 0.20 * w)));
+                }
+            }
+            for side in [0, 1] {
+                let s = if side == 0 { 1.0 } else { -1.0 };
+                let turn = rz(s * (0.95 * w - 0.35 * hit + 0.06 * breath)) * rx(-0.75 * w + 0.45 * hit);
+                r.put(6 + side, body * bone(vec3(s * 0.44, 1.32, 0.10), turn));
+            }
+        }
+        Foe::Choir => {
+            let lung = 0.05 * breath + 0.16 * w - 0.16 * hit;
+            r.put(0, root * size(vec3(1.0 + 0.4 * lung, 1.0 + lung, 1.0 + 0.4 * lung)));
+            if p.phase > 0 {
+                r.put(8, root * size(vec3(1.0 + 0.4 * lung, 1.0 + lung, 1.0 + 0.4 * lung)));
+            }
+            for (n, (x, z, turn, big)) in [(0.0, 0.52, 0.0, 1.08), (0.66, -0.30, 0.32, 1.42), (-0.66, -0.30, -0.32, 1.32)].into_iter().enumerate() {
+                let k = n as f32;
+                // They sing in turns, and all at once before a blow.
+                let song = (t * 1.5 + k * TAU / 3.0).sin().max(0.0) * (1.0 - w);
+                let open = song.max(w).max(hit);
+                let lean = rx(-0.20 * open + 0.16 * p.speed + 0.25 * hit) * rz((t * 1.1 + k * 2.0).sin() * 0.06);
+                let body = root * bone(vec3(x + shake, 0.50 * (1.0 + lung), z), ry(turn) * lean) * even(big);
+                r.put(1, body);
+                let head = body * bone(vec3(0.0, 1.40, 0.24), rx(-0.42 - 0.22 * open));
+                r.put(2, head);
+                r.put(3, head * at(0.0, -0.13, 0.125) * even(0.45 + 1.0 * open));
+                if n >= p.phase as usize {
+                    r.put(4, body * bone(vec3(0.0, 1.44, -0.16), rx(-0.30)) * even(1.0 + 0.10 * open));
+                }
+                for side in [0, 1] {
+                    let s = if side == 0 { 1.0 } else { -1.0 };
+                    let up = 0.75 * w + 0.35 * song - 0.35;
+                    r.put(5 + side, body * bone(vec3(s * 0.24, 0.95, 0.04), rz(s * up) * ry(s * (0.55 - 0.3 * w))) * even(0.80 + 0.22 * w));
+                }
+            }
+            if hit > 0.05 {
+                r.put(7, root * at(0.0, 0.9, 0.0) * even(2.4 - 1.2 * hit));
+            }
+        }
+        Foe::Eel => {
+            // Only the head's place is known: the body follows behind in a wave.
+            let wild = (1.0 + 0.7 * w) * (1.0 - 0.6 * rush);
+            let spine = |n: usize| {
+                let d = n as f32 * 0.46;
+                let wave = d * 1.25 - t * 2.6 - p.steps * 0.9;
+                let near = (d / 1.4).min(1.0);
+                vec3(
+                    wave.sin() * (0.10 + 0.17 * d) * near * wild,
+                    1.10 + 0.20 * (d * 0.9 - t * 1.7).sin() * near + 0.55 * w * (1.0 - d * 0.35).max(0.0) - 0.07 * d,
+                    -d * (1.0 - 0.10 * w) - 0.45 * w + 0.50 * hit,
+                )
+            };
+            const LINKS: usize = 12;
+            for n in 0..LINKS {
+                let k = n as f32 / LINKS as f32;
+                let wide = 0.40 * (1.0 - k * k * 0.85) + 0.04 * (n as f32 * 1.1 - t * 4.0).sin() * (1.0 - k);
+                let (a, b) = (spine(n), spine(n + 1));
+                let broken = match p.phase {
+                    0 => false,
+                    1 => n % 4 == 2,
+                    _ => n % 2 == 0,
+                };
+                r.span(if broken { 5 } else { 3 + n % 2 }, root, a, b, wide);
+                let way = Quat::from_rotation_arc(Vec3::NEG_Z, (b - a).normalize());
+                if n % 2 == 1 {
+                    // Fins on the back lie along the body.
+                    r.put(6, root * bone(a.lerp(b, 0.3) + Vec3::Y * wide * 0.75, way * ry(PI)) * even(1.05 - 0.6 * k));
+                }
+                if n == 1 || n == 5 {
+                    let row = (t * 2.6 - n as f32).sin() * 0.3;
+                    for side in [-1.0f32, 1.0] {
+                        r.put(6, root * bone(a + way * vec3(side * wide * 0.8, 0.0, 0.0), way * rz(side * row) * ry(PI - side * 0.95) * rx(0.7)) * even(if n == 1 { 1.7 } else { 1.1 }));
+                    }
+                }
+            }
+            r.put(7, root * bone(spine(LINKS), Quat::from_rotation_arc(Vec3::Z, (spine(LINKS) - spine(LINKS - 1)).normalize())));
+            let open = 0.10 + 0.04 * breath + 0.72 * w - 0.1 * hit;
+            let head = root * bone(spine(0) + vec3(shake, 0.04, 0.30), rx(-0.20 * w + 0.15 * hit));
+            r.put(0, head * bone(Vec3::ZERO, rx(-open * 0.45)));
+            r.put(1, head * bone(vec3(0.0, -0.16, -0.10), rx(open * 0.75)));
+            r.put(2, head * at(0.0, -0.10, 0.16) * even(0.7 + 0.6 * w));
+        }
+        Foe::Gullet => {
+            let up = 0.10 * w - 0.12 * hit + 0.02 * breath;
+            let lips = root * size(vec3(1.0 + 0.5 * up, 1.0 + 1.6 * up, 1.0 + 0.5 * up));
+            r.put(1, root * size(vec3(1.0 + 0.6 * up, 1.0, 1.0 + 0.6 * up)));
+            r.put(0, lips);
+            r.put(3, root * at(0.0, 0.10 + 0.05 * breath, 0.0) * even(1.0 + 0.12 * w));
+            if p.phase > 0 {
+                r.put(6, lips);
+            }
+            // Two rows of teeth fold out before a bite and snap shut in it.
+            let bite = 0.30 + 0.07 * breath - 0.95 * w + 0.55 * hit;
+            for n in 0..11 {
+                if p.phase > 1 && n % 4 == 2 {
+                    continue;
+                }
+                let a = ry(n as f32 / 11.0 * TAU + 0.28);
+                r.put(2, lips * bone(a * vec3(0.0, 0.66, 1.16), a * rx(-bite)));
+            }
+            for n in 0..8 {
+                let a = ry(n as f32 / 8.0 * TAU);
+                r.put(2, root * bone(a * vec3(0.0, 0.34, 0.84), a * rx(-bite - 0.30)) * even(0.62));
+            }
+            // The tongue tastes the air.
+            let curl = |k: f32| {
+                let wave = (t * 1.9 - k * 0.9).sin() * 0.16 * k * 0.4;
+                vec3(wave, 0.12 + 0.36 * k - 0.045 * k * k + 0.20 * w * k - 0.15 * hit * k, -0.20 + 0.10 * k + 0.075 * k * k * (1.0 - 0.6 * w))
+            };
+            for n in 0..4 {
+                r.span(4, root, curl(n as f32), curl(n as f32 + 1.0), 0.24 - 0.025 * n as f32);
+            }
+            r.put(5, root * bone(curl(4.0), rx(0.5 - 0.7 * w)));
+        }
+        Foe::Glutton => {
+            let stride = (p.steps * 1.9).sin();
+            let bob = stride.abs() * 0.08 * p.speed;
+            for side in [-1.0f32, 1.0] {
+                let a = p.steps * 1.9 + if side > 0.0 { PI } else { 0.0 };
+                r.put(9, root * at(side * 0.92, a.cos().max(0.0) * 0.18 * p.speed, 0.55 + a.sin() * 0.28 * p.speed));
+            }
+            let fat = 0.025 * breath + 0.08 * w - 0.14 * p.air - 0.10 * hit;
+            let lean = rx(-0.16 * w + 0.16 * hit - 0.10 * p.air) * rz(stride * 0.05 * p.speed);
+            let body = root * bone(vec3(shake, 1.14 + bob, 0.0), lean) * size(vec3(1.0 + 0.5 * fat, 1.0 - 0.6 * fat, 1.0 + 0.5 * fat));
+            r.put(0, body);
+            let open = 0.04 * breath + 0.34 * w + 0.22 * p.air;
+            r.put(2, body * at(0.0, 0.16 - 0.5 * open, 1.52 - 0.12 * open) * size(vec3(0.85 + 0.3 * w, 0.75 + 2.2 * open, 1.0)));
+            r.put(1, body * bone(vec3(0.0, -0.12 - open, 1.22), rx(0.4 * open)));
+            let arm = -0.6 * w - 0.8 * p.air + 0.3 * hit;
+            r.put(3, body * bone(vec3(1.22, 0.12, 0.62), rx(arm + 0.12 * stride * p.speed)));
+            r.put(4, body * bone(vec3(-1.22, 0.12, 0.62), rx(arm - 0.12 * stride * p.speed)));
+            // Its meal rattles.
+            let rattle = 0.03 * (t * 2.1).sin() + stride * 0.05 * p.speed + shake;
+            r.put(5, body * bone(vec3(-0.52, 0.86, -0.30), ry(0.55) * rz(0.30 + rattle) * rx(-0.12)) * even(1.15));
+            r.put(6, body * bone(vec3(0.38, 0.95, -0.45), rz(-0.24 - rattle * 1.4 - 0.16 * p.phase as f32) * rx(-0.16)));
+            r.put(7, body * bone(vec3(1.02, 0.52, -0.62), ry(0.9) * rx(-0.75 + rattle)));
+            if p.phase > 0 {
+                r.put(8, body * even(if p.phase > 1 { 1.02 + 0.015 * breath } else { 1.0 }));
+            }
+        }
+        Foe::Warden => {
+            let stride = p.steps * 2.3;
+            let bob = stride.sin().abs() * 0.07 * p.speed + 0.02 * breath;
+            for side in [-1.0f32, 1.0] {
+                let a = stride + if side > 0.0 { PI } else { 0.0 };
+                r.put(3, root * bone(vec3(side * 0.30, a.cos().max(0.0) * 0.20 * p.speed, a.sin() * 0.36 * p.speed - 0.25 * side * w), rx(-0.25 * a.cos().max(0.0) * p.speed)));
+            }
+            let lean = rx(0.10 * p.speed + 0.28 * rush - 0.14 * w + 0.28 * hit) * ry(0.45 * w - 0.40 * hit);
+            let body = root * bone(vec3(shake, 1.55 + bob - 0.12 * w, 0.0), lean);
+            r.put(0, body);
+            r.put(1, body * bone(vec3(0.0, 0.90, 0.10), rx(-0.22 - 0.2 * rush) * ry(-0.4 * w + 0.35 * hit)));
+            r.put(7, body * bone(vec3(0.0, 0.52, -0.52), rx(0.10 + 0.05 * breath + 0.35 * p.speed + 0.4 * rush)));
+            if p.phase > 0 {
+                r.put(8, body);
+            }
+            r.put(2, body * at(0.70, 0.42, 0.0));
+            r.put(2, body * bone(vec3(-0.70, 0.42, 0.0), ry(PI)));
+            // The key: carried upright, drawn back and levelled, then thrust.
+            let level = w.max(hit).max(rush);
+            let hand = vec3(-0.98, -0.02 + 0.05 * breath + 0.22 * level, 0.34 - 0.85 * w + 0.85 * hit + 0.35 * rush);
+            r.span(9, body, vec3(-0.74, 0.36, 0.0), hand, 0.15);
+            r.put(6, body * bone(hand, ry(0.35 * w * (1.0 - hit)) * rx(0.12 + 1.38 * level) * rz(0.16 * (1.0 - level))));
+            // The door: whole, then half, then gone.
+            let guard = vec3(0.72, -0.10 + 0.10 * rush, 0.72 + 0.12 * rush - 0.15 * w);
+            r.span(9, body, vec3(0.74, 0.36, 0.0), guard - Vec3::Z * 0.06, 0.15);
+            let door = body * bone(guard, ry(0.35 - 0.3 * rush) * rx(-0.16)) * even(0.95);
+            if p.phase < 2 {
+                r.put(4, door);
+            }
+            if p.phase < 1 {
+                r.put(5, door);
+            }
+        }
+        _ => {
+            // Two chambers squeeze one after the other.
+            let beat = p.beat * p.beat;
+            let calm = 0.012 * breath;
+            let pump = 0.10 * beat + calm + 0.08 * w - 0.10 * hit;
+            let middle = root * at(shake, 1.78, 0.0);
+            let body = middle * size(vec3(1.0 + pump, 1.0 - 0.35 * pump, 1.0 + pump));
+            r.put(0, body);
+            r.put(3, body);
+            r.put(4, body * size(vec3(1.0, 1.0 + 0.25 * pump, 1.0)));
+            // The crack in front opens as it loses health, and before every blow.
+            let open = [0.02, 0.24, 0.50][p.phase.min(2) as usize] + 0.12 * w + 0.03 * beat;
+            r.put(7, body * even(1.0 + 0.05 * beat));
+            r.put(1, body * bone(vec3(0.0, 0.0, 0.02 + 0.10 * open), ry(open)));
+            r.put(2, body * bone(vec3(0.0, 0.0, 0.02 + 0.10 * open), ry(-open)));
+            for (n, a) in [0.95f32, -0.95, 1.95, -1.95, 2.85].into_iter().enumerate() {
+                let turn = root * bone(Vec3::ZERO, ry(a));
+                r.put(5, turn);
+                // Each beat sends light down to the ground.
+                let k = ((1.0 - p.beat) * 1.25 - 0.04 * n as f32).clamp(0.0, 1.0);
+                if p.beat > 0.02 && k > 0.0 {
+                    let f = k * 3.999;
+                    let (i, f) = (f as usize, f.fract());
+                    r.put(8, turn * bone(ARTERY[i].0.lerp(ARTERY[i + 1].0, f), Quat::IDENTITY) * even(0.95));
+                }
+            }
+            // Ribs hold it. They break off one pair after the other.
+            for (n, z) in [0.62f32, -0.25, -1.10].into_iter().enumerate() {
+                let bend = 1.0 - 0.10 * z.abs();
+                let broken = if n < p.phase as usize { 0.42 } else { 1.0 };
+                for side in [0.0, PI] {
+                    r.put(6, root * bone(vec3(0.0, 0.0, z * 1.15), ry(side)) * size(vec3(bend, broken * bend, 1.0)));
+                }
+            }
+        }
+    }
+}
