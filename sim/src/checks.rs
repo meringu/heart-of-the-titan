@@ -761,8 +761,8 @@ fn every_event_outcome_applies() {
             let old = s.clone();
             s.heroes[0].pos = s.run.stations[0].at;
             let cards = info.choices.iter().enumerate().map(|(n, c)| (Card::Event(e as u8, n as u8), c.price)).collect();
-            s.run.stations[0].offers[0] = Some(Offer { kind: OfferKind::Event(e as u8), cards });
-            s.choose(0, n as u8 + 1);
+            s.run.stations[0].offers[0] = Some(Offer { n: 9, kind: OfferKind::Event(e as u8), cards });
+            s.choose(0, n as u8 + 1, 0);
             let (h, o) = (&s.heroes[0], &old.heroes[0]);
             let what = format!("{} / {}", info.name, choice.name);
             let sum = |f: fn(&Outcome) -> i32| choice.does.iter().map(f).sum::<i32>();
@@ -888,4 +888,52 @@ fn bots_only_hold_what_fits() {
             assert!(s.heroes[0].gifts.iter().filter(|o| o.gift.info().place == p).count() <= 1);
         }
     }
+}
+
+/// Two quick taps take one card, not one of each of two offers.
+#[test]
+fn a_late_tap_takes_nothing() {
+    let mut s = sim(Kind::Ember, 0, 4, 0);
+    s.run.phase = Phase::Clear;
+    s.give(0, OfferKind::Relics, vec![(Card::Marrow(10), 0)]);
+    s.give(0, OfferKind::Relics, vec![(Card::Marrow(100), 0)]);
+    let n = s.offer(0).unwrap().n;
+    s.choose(0, 1, n);
+    s.choose(0, 1, n);
+    assert_eq!((s.heroes[0].marrow, s.heroes[0].offers.len()), (10, 1));
+    let m = s.offer(0).unwrap().n;
+    assert_ne!(n, m);
+    s.choose(0, 1, m);
+    assert_eq!(s.heroes[0].marrow, 110);
+    // The merchant's cards move up after each one that is bought.
+    next_room(&mut s, RoomKind::Shop);
+    s.heroes[0].marrow = 1_000;
+    s.heroes[0].pos = s.run.stations[0].at;
+    let shop = s.offer(0).unwrap().clone();
+    s.choose(0, 1, shop.n);
+    s.choose(0, 1, shop.n);
+    assert_eq!(s.offer(0).unwrap().cards.len(), shop.cards.len() - 1);
+    assert_ne!(s.offer(0).unwrap().n, shop.n);
+}
+
+/// The end is offered to those who were down too, so somebody can always choose it.
+#[test]
+fn the_song_waits_for_nobody_who_is_down() {
+    let hero = |kind| Some(Pick { kind, form: 0, skin: 0, talents: [0; TALENTS], skill: 2 });
+    let mut s = Sim::new(Setup { seed: 1, picks: [hero(Kind::Ember), hero(Kind::Cairn), None], depth: 0, song: true, omen: None });
+    s.heroes.iter_mut().for_each(|h| h.offers.clear());
+    (s.run.world, s.run.step) = (3, ROOMS);
+    next_room(&mut s, RoomKind::Boss);
+    s.hurt(0, 100_000, None);
+    assert!(s.heroes[0].down);
+    s.foes.clear();
+    let bots = 0b110;
+    s.step(&Frame { bots, ..Default::default() });
+    assert_eq!(s.run.phase, Phase::Song);
+    let mut frame = Frame { bots, ..Default::default() };
+    frame.inputs[0].pick = 2;
+    for _ in 0..5 {
+        s.step(&frame);
+    }
+    assert_eq!((s.run.phase, s.run.ending), (Phase::Won, 2));
 }

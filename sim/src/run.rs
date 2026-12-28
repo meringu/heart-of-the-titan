@@ -99,6 +99,8 @@ pub enum OfferKind {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Offer {
+    /// No two offers of a hero have the same number.
+    pub n: u16,
     pub kind: OfferKind,
     /// Cards and their price in marrow.
     pub cards: Vec<(Card, i32)>,
@@ -240,7 +242,7 @@ impl Sim {
                 self.take_relic(i, r);
             }
             let cards = self.first_gifts(i);
-            self.heroes[i].offers.push(Offer { kind: OfferKind::First, cards });
+            self.give(i, OfferKind::First, cards);
         }
     }
 
@@ -554,10 +556,18 @@ impl Sim {
         let last = boss && self.run.world == 3 && self.run.step >= ROOMS;
         if last {
             self.run.phase = Phase::Song;
+            // Everyone decides, also those who were down.
+            for i in 0..SEATS {
+                if self.heroes[i].down {
+                    self.get_up(i, 30);
+                }
+            }
             if self.setup.song {
-                for h in self.heroes.iter_mut().filter(|h| h.alive()) {
-                    let cards = vec![(Card::Stop, 0), (Card::Sing, 0)];
-                    h.offers = vec![Offer { kind: OfferKind::Song, cards }];
+                for i in 0..SEATS {
+                    if !self.heroes[i].empty {
+                        self.heroes[i].offers.clear();
+                        self.give(i, OfferKind::Song, vec![(Card::Stop, 0), (Card::Sing, 0)]);
+                    }
                 }
             } else {
                 self.run.ending = 1;
@@ -600,7 +610,7 @@ impl Sim {
                     continue;
                 }
                 let cards = self.relic_cards(i, 3);
-                self.heroes[i].offers.push(Offer { kind: if boss { OfferKind::Boss } else { OfferKind::Relics }, cards });
+                self.give(i, if boss { OfferKind::Boss } else { OfferKind::Relics }, cards);
             }
         }
         self.run.ambush = false;
@@ -613,11 +623,11 @@ impl Sim {
             Reward::None => {}
             Reward::Gift(s) => {
                 let cards = self.gift_cards(i, s, 0);
-                self.heroes[i].offers.push(Offer { kind: OfferKind::Spirit(s), cards });
+                self.give(i, OfferKind::Spirit(s), cards);
             }
             Reward::Relic => {
                 let cards = self.relic_cards(i, 3);
-                self.heroes[i].offers.push(Offer { kind: OfferKind::Relics, cards });
+                self.give(i, OfferKind::Relics, cards);
             }
             Reward::Marrow => self.earn(i, 55 + 10 * self.run.world as i32),
             Reward::Life => {
@@ -629,6 +639,20 @@ impl Sim {
         }
     }
 
+    /// The number of hero `i`'s next offer.
+    fn number(&mut self, i: usize) -> u16 {
+        let h = &mut self.heroes[i];
+        // 0 means any offer.
+        h.offered = h.offered.wrapping_add(1).max(1);
+        h.offered
+    }
+
+    /// Something for hero `i` to choose from, after what is still waiting.
+    pub(crate) fn give(&mut self, i: usize, kind: OfferKind, cards: Vec<(Card, i32)>) {
+        let n = self.number(i);
+        self.heroes[i].offers.push(Offer { n, kind, cards });
+    }
+
     fn offer_improve(&mut self, i: usize) {
         let mut all: Vec<Gift> = self.heroes[i].gifts.iter().map(|o| o.gift).collect();
         let mut cards = vec![];
@@ -637,7 +661,7 @@ impl Sim {
             cards.push((Card::Improve(g), 0));
         }
         if !cards.is_empty() {
-            self.heroes[i].offers.push(Offer { kind: OfferKind::Improve, cards });
+            self.give(i, OfferKind::Improve, cards);
         }
     }
 
@@ -772,6 +796,11 @@ impl Sim {
     }
 
     fn station_offer(&mut self, i: usize, place: Place) -> Offer {
+        let (kind, cards) = self.station_cards(i, place);
+        Offer { n: self.number(i), kind, cards }
+    }
+
+    fn station_cards(&mut self, i: usize, place: Place) -> (OfferKind, Vec<(Card, i32)>) {
         match place {
             Place::Fire => {
                 let heal = if self.setup.depth >= 14 { 30 } else { 45 };
@@ -782,7 +811,7 @@ impl Sim {
                     let g = self.heroes[i].gifts[self.rng.below(n) as usize].gift;
                     cards.push((Card::Improve(g), 0));
                 }
-                Offer { kind: OfferKind::Rest, cards }
+                (OfferKind::Rest, cards)
             }
             Place::Merchant => {
                 let mut cards = vec![];
@@ -802,14 +831,14 @@ impl Sim {
                 for c in &mut cards {
                     c.1 = (c.1 + self.rng.range(-5, 10)) * k / 100;
                 }
-                Offer { kind: OfferKind::Shop, cards }
+                (OfferKind::Shop, cards)
             }
             Place::Shrine(e) => {
                 let choices = EVENTS[e as usize].choices;
                 let cards = (0..choices.len()).map(|n| (Card::Event(e, n as u8), choices[n].price)).collect();
-                Offer { kind: OfferKind::Event(e), cards }
+                (OfferKind::Event(e), cards)
             }
-            Place::Nerve => Offer { kind: OfferKind::Nerve, cards: vec![(Card::Nerve, 0)] },
+            Place::Nerve => (OfferKind::Nerve, vec![(Card::Nerve, 0)]),
         }
     }
 
@@ -826,17 +855,22 @@ impl Sim {
         self.run.stations.iter().filter(|s| h.pos.within(s.at, 2_000)).find_map(|s| s.offers[i].as_ref())
     }
 
-    pub(crate) fn choose(&mut self, i: usize, pick: u8) {
+    pub(crate) fn choose(&mut self, i: usize, pick: u8, meant: u16) {
         if pick == 0 {
             return;
         }
         let from_reward = !self.heroes[i].offers.is_empty();
         let Some(offer) = self.offer(i).cloned() else { return };
+        // A late second tap doesn't take a card of the next offer.
+        if meant != 0 && meant != offer.n {
+            return;
+        }
         if pick == Input::REROLL {
             let OfferKind::Spirit(s) = offer.kind else { return };
             if self.heroes[i].rerolls > 0 && from_reward {
                 self.heroes[i].rerolls -= 1;
                 self.heroes[i].offers[0].cards = self.gift_cards(i, s, 0);
+                self.heroes[i].offers[0].n = self.number(i);
             }
             return;
         }
@@ -858,9 +892,13 @@ impl Sim {
             self.heroes[i].offers.remove(0);
         } else {
             let at = self.heroes[i].pos;
+            let n = self.number(i);
             let station = self.run.stations.iter_mut().find(|s| at.within(s.at, 2_000) && s.offers[i].is_some()).unwrap();
             if offer.kind == OfferKind::Shop {
-                station.offers[i].as_mut().unwrap().cards.remove(pick as usize - 1);
+                // The cards that are left move up, so they are a new offer.
+                let left = station.offers[i].as_mut().unwrap();
+                left.cards.remove(pick as usize - 1);
+                left.n = n;
             } else if offer.kind == OfferKind::Nerve {
                 // One nerve for everyone.
                 station.offers = [const { None }; SEATS];
@@ -969,7 +1007,7 @@ impl Sim {
             Outcome::Gifts | Outcome::RareGifts => {
                 let s = self.random_spirit();
                 let cards = self.gift_cards(i, s, (o == Outcome::RareGifts) as u8);
-                self.heroes[i].offers.push(Offer { kind: OfferKind::Spirit(s), cards });
+                self.give(i, OfferKind::Spirit(s), cards);
             }
             Outcome::Improve => {
                 let n = self.heroes[i].gifts.len() as u32;

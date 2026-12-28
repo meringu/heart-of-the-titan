@@ -22,6 +22,8 @@ pub struct Input {
     pub aim: (i8, i8),
     /// 1 to 8 takes a card of the offer that is open. `LEAVE` closes it and `REROLL` asks for others.
     pub pick: u8,
+    /// The number of the offer that `pick` means. 0 is whichever is open.
+    pub offer: u16,
 }
 
 impl Input {
@@ -41,7 +43,7 @@ impl Input {
         }
         self.act |= newer.act;
         if newer.pick != 0 {
-            self.pick = newer.pick;
+            (self.pick, self.offer) = (newer.pick, newer.offer);
         }
     }
 
@@ -137,6 +139,8 @@ pub struct Hero {
     pub marrow: i32,
     /// Choices still to be made, first one first.
     pub offers: Vec<Offer>,
+    /// How many offers there have been, which numbers them.
+    pub offered: u16,
     pub rerolls: u8,
     pub lives: u8,
     pub since_hurt: u16,
@@ -204,6 +208,7 @@ impl Hero {
             arts: vec![],
             marrow: 0,
             offers: vec![],
+            offered: 0,
             rerolls: 0,
             lives: 0,
             since_hurt: 1000,
@@ -688,7 +693,7 @@ impl Sim {
                 continue;
             }
             let input = if frame.bots & (1 << i) != 0 { bot::think(self, i) } else { frame.inputs[i] };
-            self.choose(i, input.pick);
+            self.choose(i, input.pick, input.offer);
             self.step_hero(i, input);
         }
         self.hush = self.hush.saturating_sub(1);

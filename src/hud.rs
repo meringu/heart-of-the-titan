@@ -109,6 +109,8 @@ pub struct GiftHud {
 
 #[derive(Serialize, Clone)]
 pub struct OfferHud {
+    /// Goes back with the pick as `offer`, so a late tap can't take a card of the next offer.
+    pub n: u16,
     /// omen, first, spirit, art, relics, improve, rest, shop, event, nerve, boss or song.
     pub kind: &'static str,
     pub spirit: Option<Spirit>,
@@ -183,6 +185,8 @@ pub struct Tally {
     pub memories: u8,
     /// 1 stopped the heart, 2 sang.
     pub ending: u8,
+    /// What brought the hero down last.
+    pub felled: Option<Foe>,
     pub echoes: i32,
     pub score: i32,
     pub feats: Vec<u8>,
@@ -304,6 +308,7 @@ fn offer(s: &Sim, me: usize) -> Option<OfferHud> {
         OfferKind::Omen => "omen",
     };
     Some(OfferHud {
+        n: o.n,
         kind,
         spirit,
         event,
@@ -498,6 +503,7 @@ impl Game {
                 flawless: r.flawless,
                 memories: r.memories,
                 ending: r.ending,
+                felled: h.hurt_by,
                 echoes: feats::echoes(s),
                 score: feats::score(s),
                 feats: feats::feats(s, me),

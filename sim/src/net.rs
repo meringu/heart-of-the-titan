@@ -63,7 +63,7 @@ pub fn pack(frames: &[Frame]) -> Log {
         for (new, old) in f.inputs.iter().zip(&last.inputs).filter(|(new, old)| new != old) {
             let flag = |yes: bool, bit: u8| if yes { bit } else { 0 };
             out.push(
-                flag(new.mv != old.mv, MV) | flag(new.act != old.act, ACT) | flag(new.aim != old.aim, AIM) | flag(new.pick != old.pick, PICK),
+                flag(new.mv != old.mv, MV) | flag(new.act != old.act, ACT) | flag(new.aim != old.aim, AIM) | flag((new.pick, new.offer) != (old.pick, old.offer), PICK),
             );
             if new.mv != old.mv {
                 out.extend([new.mv.0 as u8, new.mv.1 as u8]);
@@ -74,8 +74,9 @@ pub fn pack(frames: &[Frame]) -> Log {
             if new.aim != old.aim {
                 out.extend([new.aim.0 as u8, new.aim.1 as u8]);
             }
-            if new.pick != old.pick {
+            if (new.pick, new.offer) != (old.pick, old.offer) {
                 out.push(new.pick);
+                out.extend(new.offer.to_le_bytes());
             }
         }
         last = *f;
@@ -118,6 +119,7 @@ pub fn unpack(log: &[u8]) -> Vec<Frame> {
             }
             if changed & PICK != 0 {
                 input.pick = bytes.next()?;
+                input.offer = u16::from_le_bytes([bytes.next()?, bytes.next()?]);
             }
         }
         if out.len() < MOST {

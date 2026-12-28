@@ -21,6 +21,8 @@ use std::{
 
 const DANGER: Paint = rgb(0xff4a30);
 const GOLD: Paint = rgb(0xffc060);
+/// The edge of everything heroes put on the ground: thin and pale, and never filled like a warning.
+const OURS: Paint = rgb(0xc4ecff);
 const BONE: Paint = rgb(0xf4e6d0);
 const INK: Paint = rgb(0x160d1c);
 /// Rings under each seat's hero.
@@ -56,6 +58,9 @@ pub enum Order {
         ax: f32,
         ay: f32,
         pick: u8,
+        /// The number of the offer that `pick` means.
+        #[serde(default)]
+        offer: u16,
     },
     Hide,
     Show,
@@ -68,6 +73,10 @@ pub enum Order {
     Look {
         quality: u8,
         ratio: f32,
+        #[serde(default)]
+        calm: bool,
+        #[serde(default)]
+        side: bool,
     },
     Pause {
         on: bool,
@@ -157,6 +166,13 @@ pub struct Game {
     time: f32,
     focus: Vec3,
     shake: f32,
+    /// How freshly the climber with the light was hit.
+    bearer_hurt: f32,
+    /// No camera shake, for people who asked their device for less motion.
+    calm: bool,
+    /// A panel covers the right side of a wide screen. `beside` follows it from 0 to 1.
+    side: bool,
+    beside: f32,
     snap: bool,
     /// Which room the ground was made for.
     built: Option<(u64, u16)>,
@@ -206,6 +222,10 @@ impl Default for Game {
             time: 0.0,
             focus: Vec3::ZERO,
             shake: 0.0,
+            bearer_hurt: 0.0,
+            calm: false,
+            side: false,
+            beside: 0.0,
             snap: true,
             built: None,
             place: None,
@@ -331,12 +351,13 @@ impl Game {
                     Session::new(setup, me, people, leader, now)
                 });
             }
-            Order::Input { mx, my, act, ax, ay, pick } => {
+            Order::Input { mx, my, act, ax, ay, pick, offer } => {
                 let Some(s) = &mut self.session else { return };
                 let part = |v: f32| (v.clamp(-1.0, 1.0) * 100.0).round() as i8;
-                s.input(Input { mv: (part(mx), part(my)), act, aim: (part(ax), part(ay)), pick });
+                s.input(Input { mv: (part(mx), part(my)), act, aim: (part(ax), part(ay)), pick, offer });
             }
-            Order::Look { quality, ratio } => {
+            Order::Look { quality, ratio, calm, side } => {
+                (self.calm, self.side) = (calm, side);
                 self.quality = quality.min(2);
                 self.ratio = ratio;
             }
@@ -568,12 +589,14 @@ impl Game {
         let zoom = (wide / aspect).max(high) / (2.0 * (FOV / 2.0).tan());
         let pitch = 1.0f32;
         let mut eye = self.focus + vec3(0.0, pitch.sin(), pitch.cos()) * zoom;
-        if self.shake > 0.0 {
+        if self.shake > 0.0 && !self.calm {
             let k = self.shake * self.shake * 0.4;
             eye += vec3((self.time * 61.0).sin(), (self.time * 53.0).cos(), 0.0) * k;
         }
-        let to = self.focus;
-        self.look(eye, to);
+        self.beside = follow(self.beside, if self.side && aspect > 1.0 { 1.0 } else { 0.0 }, 8.0, dt);
+        let aside = Vec3::X * high * aspect * 0.2 * self.beside;
+        let to = self.focus + aside;
+        self.look(eye + aside, to);
     }
 
     fn number(&mut self, at: Vec3, n: i32, t: &'static str) {
@@ -896,6 +919,7 @@ impl Game {
             let p = place(spot.at).with_y(0.13);
             let r = len(spot.radius);
             let odd = (n as f32 * 0.37).fract();
+            let root = stand(p.with_y(0.03), odd * 6.0, 1.0);
             if h.kind == HazardKind::Tides {
                 // The line shows how far the acid comes, the puddle where it is.
                 let (old, new) = (len(h.reach_at(spot, h.clock.saturating_sub(1))), len(h.reach(spot)));
@@ -910,13 +934,11 @@ impl Game {
                 continue;
             }
             match spot.plate {
-                Plate::Whole => {
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), cover(INK, 0.55));
-                    self.sparks.lying(p, r * 0.94, Vec3::NEG_Z, Shape::Ring(0.03), light(BONE, 0.30));
-                }
+                Plate::Whole => self.props.plate(&mut self.stage, root, r, 0.0, n as u32),
                 Plate::Cracked(left) => {
                     let k = 1.0 - (left as f32 - t).max(0.0) / PLATE_CRACKS as f32;
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Warning(k), light(DANGER, 0.75 + 0.5 * k));
+                    self.props.plate(&mut self.stage, root, r, k, n as u32);
+                    self.sparks.lying(p.with_y(0.18), r, Vec3::NEG_Z, Shape::Warning(k), light(DANGER, 0.75 + 0.5 * k));
                 }
                 Plate::Gone(left) => {
                     let back = 1.0 - (left as f32 / 14.0).min(1.0);
@@ -961,7 +983,7 @@ impl Game {
     }
 
     /// What the room asks for beside the fight.
-    fn goal_scene(&mut self, s: &Sim, before: &Sim, t: f32) {
+    fn goal_scene(&mut self, s: &Sim, before: &Sim, t: f32, dt: f32) {
         let k = &s.run.task;
         if k.fate != Fate::Open || s.run.phase != Phase::Fight {
             return;
@@ -986,7 +1008,9 @@ impl Game {
                 let old = &before.run.task;
                 let at = if old.goal == Goal::Light { between(old.at, k.at, t) } else { place(k.at) };
                 let face = turn_to(k.face);
-                self.props.lantern(&mut self.stage, stand(at, face, 1.0), time);
+                let hurt = (old.hp - k.hp).max(0) as f32 / k.max.max(1) as f32;
+                self.bearer_hurt = (self.bearer_hurt - dt * 4.0).max(if hurt > 0.0 { 1.0 } else { 0.0 });
+                self.props.bearer(&mut self.stage, stand(at, face, 1.0), time, k.progress as f32 / 1000.0, self.bearer_hurt);
                 let hp = k.hp as f32 / k.max.max(1) as f32;
                 self.sparks.facing(at + Vec3::Y * 1.3, 2.4, Shape::Glow, light(rgb(0xffe0a0), 0.9));
                 self.sparks.lying(at.with_y(0.14), 0.8, Vec3::NEG_Z, Shape::Dashes(0.10), light(rgb(0xffe0a0), 1.2));
@@ -1018,7 +1042,7 @@ impl Game {
         self.hero_scene(session, dt);
         self.room_scene(s, session.me as usize, dt);
         self.hazard_scene(s, t);
-        self.goal_scene(s, before, t);
+        self.goal_scene(s, before, t, dt);
         self.zone_scene(s, t);
         self.foe_scene(s, before, t, dt);
         self.helper_scene(s, before, t, dt);
@@ -1510,14 +1534,14 @@ impl Game {
                     }
                     self.lamp(p + Vec3::Y * 0.4, r + 1.2, light(rgb(0xb8d020), 0.5 * end));
                 }
-                ZoneKind::Flame => self.fire(p, r, end, DANGER),
-                ZoneKind::Fire => self.fire(p, r, end * 0.8, rgb(0xffb050)),
+                ZoneKind::Flame => self.fire(p, r, end, DANGER, true),
+                ZoneKind::Fire => self.fire(p, r, end * 0.8, rgb(0xffb050), false),
                 ZoneKind::Burn => {
-                    self.fire(p, r, end, rgb(0xff8a3a));
-                    self.fire(p, r, end, rgb(0xffb050));
+                    self.fire(p, r, end, rgb(0xff8a3a), false);
+                    self.fire(p, r * 0.7, end, rgb(0xffb050), false);
                 }
                 ZoneKind::Meteor => {
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), light(GOLD, 1.4));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 1.3));
                     let at = p + vec3(-2.5, 11.0, -2.5) * (1.0 - k);
                     self.stage.draw(&self.models.meteor, stand(at, time * 6.0, 1.5), [0.0; 4]);
                     self.sparks.facing(at, 3.0, Shape::Glow, light(rgb(0xff8a3a), 1.2));
@@ -1525,7 +1549,7 @@ impl Game {
                     self.lamp(at.with_y(1.5), 6.0, light(rgb(0xff8a3a), 2.0 * k));
                 }
                 ZoneKind::Coal if z.radius > 0 => {
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), light(GOLD, 0.6 + 0.8 * k));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.6 + 0.8 * k));
                     let size = 0.4 + 0.25 * k + 0.04 * (time * 30.0).sin() * k;
                     self.stage.draw(&self.models.meteor, stand(p + Vec3::Y * 0.4, time, size), [1.0, 0.5, 0.15, k]);
                     self.sparks.facing(p + Vec3::Y * 0.4, 1.0 + k, Shape::Glow, light(rgb(0xff8a3a), 0.6 + k));
@@ -1577,24 +1601,23 @@ impl Game {
                 }
                 ZoneKind::Wall => {
                     let to = place(z.to).with_y(0.14);
-                    let n = ((to - p).length() / 0.75).round().max(1.0) as usize;
+                    let n = ((to - p).length() / 0.62).round().max(1.0) as usize;
+                    let along = turn_to(z.to - z.pos);
                     for i in 0..=n {
                         let at = p.lerp(to, i as f32 / n as f32).with_y(0.0);
-                        let size = 0.62 * end * (0.9 + 0.2 * ((i * 7 + z.id as usize) % 5) as f32 / 4.0);
-                        self.stage.draw(&self.models.meteor, stand(at + Vec3::Y * 0.35 * end, i as f32 * 1.7, size), [0.45, 0.42, 0.5, 0.9]);
+                        let size = end * (1.0 + 0.3 * ((i * 7 + z.id as usize) % 5) as f32 / 4.0);
+                        self.props.wall_stone(&mut self.stage, stand(at, along + PI / 2.0, size.max(0.05)), i as u32 + z.id as u32);
                     }
                     self.sparks.quad((p + to) / 2.0, (to - p).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y) * 0.6, (to - p) / 2.0, Shape::Strip(0.0), light(rgb(0x54e0d0), 0.6 * end));
                 }
                 ZoneKind::Blast => {
                     let c = z.by.map_or(GOLD, |i| kind_glow(s.heroes[i as usize].kind));
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), light(c, 0.6 + 0.8 * k));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.6 + 0.8 * k));
                     self.sparks.lying(p, r * k, Vec3::NEG_Z, Shape::Glow, light(c, 0.8 * k));
                 }
                 ZoneKind::Bush => {
-                    for n in 0..3 {
-                        self.stage.draw(&self.models.sprout, stand(p, n as f32 * 2.1 + odd * 6.0, 1.3 * end), [0.5, 0.25, 0.3, 0.5]);
-                    }
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.10), light(rgb(0xa6f070), 0.7 * end));
+                    self.props.bush(&mut self.stage, stand(p.with_y(0.0), odd * 6.0, 1.0), time, (r * end).max(0.05));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.9 * end));
                 }
                 ZoneKind::Water => {
                     self.sparks.lying(p, r * 1.08, Vec3::NEG_Z, Shape::Puddle(odd), cover(rgb(0x3f8fe0), 0.55 * end));
@@ -1622,7 +1645,7 @@ impl Game {
                 ZoneKind::Bell => {
                     let iron = z.by.is_some_and(|i| s.heroes[i as usize].form == 2);
                     self.props.bell(&mut self.stage, stand(p.with_y(0.0), 0.0, 1.0), time, self.bell, iron);
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.03), light(rgb(0xf2c14e), 0.8));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.02), light(OURS, 0.9));
                     self.lamp(p + Vec3::Y, 3.5, light(rgb(0xf2c14e), 0.4 + self.bell));
                 }
                 ZoneKind::Rain => {
@@ -1635,8 +1658,13 @@ impl Game {
         }
     }
 
-    fn fire(&mut self, p: Vec3, r: f32, k: f32, paint: Paint) {
-        self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.06), light(paint, 0.7 * k));
+    fn fire(&mut self, p: Vec3, r: f32, k: f32, paint: Paint, hostile: bool) {
+        if hostile {
+            self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Disc, light(DANGER, 0.7 * k));
+            self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.08), light(DANGER, 0.9 * k));
+        } else {
+            self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(OURS, 0.8 * k));
+        }
         self.sparks.lying(p, r * 1.2, Vec3::NEG_Z, Shape::Glow, light(paint, 0.7 * k));
         if self.dice.unit() < 0.25 + r * 0.25 {
             let q = p + self.dice.flat() * r * self.dice.range(0.0, 0.9);
@@ -1662,11 +1690,11 @@ impl Game {
             let face = (centre - at).with_y(0.0).normalize_or(Vec3::Z);
             let turn = face.x.atan2(face.z) * 0.6;
             let (orb, paint) = match (d.kind, d.reward) {
-                _ if d.hidden => (Orb::Event, rgb(0x9a90a8)),
+                _ if d.hidden => (Orb::Hidden, rgb(0x9a90a8)),
                 (RoomKind::Fight, Reward::Gift(s)) => (Orb::Spirit(s as u8), rgb(SPIRIT_COLORS[s as usize])),
                 (RoomKind::Fight, Reward::Relic) => (Orb::Relic, GOLD),
                 (RoomKind::Fight, Reward::Life) => (Orb::Life, rgb(0x7fe88a)),
-                (RoomKind::Fight, Reward::Art) => (Orb::Improve, rgb(0xffe0a0)),
+                (RoomKind::Fight, Reward::Art) => (Orb::Art, rgb(0xffe0a0)),
                 (RoomKind::Fight, Reward::Improve) => (Orb::Improve, rgb(0xfff0c0)),
                 (RoomKind::Fight, _) => (Orb::Marrow, rgb(0xe8d8b0)),
                 (RoomKind::Elite, _) => (Orb::Elite, rgb(0xff6a4a)),
@@ -1679,6 +1707,19 @@ impl Game {
             let k = ease(self.doors_open);
             self.props.door(&mut self.stage, stand(back, turn, 1.0), time, k, paint, r.world.min(3));
             self.props.orb(&mut self.stage, stand(back + Vec3::Y * (1.35 + 0.08 * (time * 2.0 + n as f32).sin()), turn + (time * 0.8).sin() * 0.3, k.max(0.05)), time, orb);
+            // What the fight asks for hangs above what it pays.
+            let goal = match d.goal {
+                _ if d.hidden => None,
+                Goal::None => None,
+                Goal::Hold => Some(Orb::Hold),
+                Goal::Nests => Some(Orb::Nests),
+                Goal::Light => Some(Orb::Light),
+                Goal::Hunt => Some(Orb::Hunt),
+                Goal::Quiet => Some(Orb::Quiet),
+            };
+            if let Some(goal) = goal {
+                self.props.orb(&mut self.stage, stand(back + Vec3::Y * 2.75, turn, (0.7 * k).max(0.05)), time, goal);
+            }
             self.sparks.facing(back + Vec3::Y * 1.3, 1.5, Shape::Glow, light(paint, 0.35 * k));
             let p = at.with_y(0.14);
             self.sparks.lying(p, 1.0, Vec3::NEG_Z, Shape::Dashes(0.09), light(paint, 1.0 * k));

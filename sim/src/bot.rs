@@ -26,6 +26,7 @@ pub fn think(sim: &mut Sim, i: usize) -> Input {
         if mem.think > 24 {
             mem.think = 0;
             input.pick = pick(sim, i);
+            input.offer = sim.offer(i).map_or(0, |o| o.n);
         }
     } else {
         mem.think = 0;

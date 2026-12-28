@@ -300,7 +300,7 @@ fn a_long_run_is_saved_small_and_loaded_in_parts() {
             if rng.below(3) != 0 {
                 mv = ((mv.0 as i32 + rng.range(-9, 9)).clamp(-14, 14) as i8, (mv.1 as i32 + rng.range(-9, 9)).clamp(-4, 4) as i8);
             }
-            f.inputs[0] = Input { mv, act: if rng.below(30) == 0 { Input::AUTO | Input::ULT } else { 0 }, aim: (0, 0), pick: (rng.below(20) == 0) as u8 };
+            f.inputs[0] = Input { mv, act: if rng.below(30) == 0 { Input::AUTO | Input::ULT } else { 0 }, aim: (0, 0), pick: (rng.below(20) == 0) as u8, offer: 0 };
             s.step(&f);
             frames.push(f);
         }
@@ -367,7 +367,7 @@ fn frames_survive_packing() {
         match rng.below(6) {
             0 => f.bots = rng.below(8) as u8,
             1 => f.inputs[rng.below(3) as usize].mv = (rng.range(-128, 127) as i8, rng.range(-128, 127) as i8),
-            2 => f.inputs[rng.below(3) as usize] = Input { act: rng.below(8) as u8, aim: (1, -1), pick: rng.below(16) as u8, mv: (0, 0) },
+            2 => f.inputs[rng.below(3) as usize] = Input { act: rng.below(8) as u8, aim: (1, -1), pick: rng.below(16) as u8, offer: rng.below(700) as u16, mv: (0, 0) },
             _ => {}
         }
         frames.extend(std::iter::repeat_n(f, if rng.below(50) == 0 { 300 } else { 1 }));
