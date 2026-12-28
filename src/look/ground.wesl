@@ -15,6 +15,14 @@ fn veins(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(max(wide, fine), a);
 }
 
+/// Puddles: layers of noise turned against each other, so no squares show.
+fn pools(p: vec2<f32>) -> f32 {
+    let q = vec2<f32>(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+    let r = vec2<f32>(p.x * 0.28 + p.y * 0.96, p.y * 0.28 - p.x * 0.96);
+    let h = noise(p * 0.40 + 4.0) * 0.55 + noise(q * 0.90 + 11.0) * 0.30 + noise(r * 2.1 + 23.0) * 0.15;
+    return smoothstep(0.42, 0.66, h);
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.world_position.xz;
@@ -25,8 +33,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = lit(base, in.world_position, in.world_normal, in.position.xy);
     let n = normalize(in.world_normal);
     let half_way = normalize(lights.directional_lights[0].direction_to_light + normalize(view.world_position - in.world_position.xyz));
-    let wet = pow(max(dot(n, half_way), 0.0), 40.0) * mood.haze.a * noise(p * 1.7 + 4.0);
-    color += mood.sun.rgb * wet * 0.55;
+    let wet = pow(max(dot(n, half_way), 0.0), 40.0) * mood.haze.a * pools(p) * smoothstep(0.75, 0.97, n.y);
+    color += mood.sun.rgb * wet * 0.34;
     for (var i = 0u; i < 12u; i++) {
         let r = lamps.at[i].w;
         let away = lamps.at[i].xyz - in.world_position.xyz;

@@ -145,7 +145,6 @@ pub struct Models {
     wisp: [[Clay; 7]; 3],
     thorn: [[Clay; 5]; 3],
     star: Clay,
-    pub shard: Clay,
     pub meteor: Clay,
     pub sprout: Clay,
 }
@@ -162,7 +161,6 @@ impl Default for Models {
             wisp: [0, 1, 2].map(wisp),
             thorn: [0, 1, 2].map(thorn),
             star: lathe(&[(-0.09, 0.0), (0.0, 0.07), (0.09, 0.0)], 4, glow(0xffe27a, 1.8)),
-            shard: lathe(&[(-0.25, 0.0), (0.0, 0.10), (0.35, 0.0)], 5, glow(0xffffff, 0.9)),
             meteor: ball(Vec3::splat(0.75), 1, rgb(0x5a3040)).rough(0.12, 3).top(glow(0xff7a30, 2.0), -2.0).rough(0.05, 5),
             sprout: leaf(0.5, 0.26, 0.1, glow(0x9df07a, 0.5)).turn(rx(-1.1)),
         }
