@@ -1,7 +1,7 @@
 //! Every text and number the page shows about the rules, from the one place where they are written.
 
 use serde_json::{Value, json};
-use sim::{events::*, feats::*, foes::*, gifts::*, heroes::*, run::*, *};
+use sim::{arts::*, events::*, goals::*, hazards::*, omens::*, feats::*, foes::*, gifts::*, heroes::*, run::*, *};
 
 /// The colour of each spirit, for cards and light.
 pub const SPIRIT_COLORS: [u32; 8] =
@@ -37,6 +37,14 @@ pub fn all() -> Value {
             json!({ "id": g, "spirit": i.spirit, "other": i.other, "place": i.place, "name": i.name, "text": i.text, "base": i.base })
         }).collect::<Vec<_>>(),
         "relics": RELICS.iter().map(|r| json!({ "id": r, "name": r.info().name, "text": r.info().text })).collect::<Vec<_>>(),
+        "arts": ARTS.iter().map(|a| {
+            let i = a.info();
+            json!({ "id": a, "hero": i.hero, "forms": i.forms, "name": i.name, "text": i.text, "value": i.value })
+        }).collect::<Vec<_>>(),
+        "omens": OMENS.iter().map(|o| json!({ "id": o, "name": o.info().name, "text": o.info().text })).collect::<Vec<_>>(),
+        "goals": GOALS.map(|g| json!({ "id": format!("{g:?}"), "name": g.info().0, "text": g.info().1 })),
+        "hazards": HAZARDS.map(|h| json!({ "name": h.info().0, "text": h.info().1 })),
+        "skins": ["Climber", "Moss", "Gilded"],
         "foes": FOES.iter().map(|f| {
             let i = f.info();
             // Those that others call belong to the world of their callers.

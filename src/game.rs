@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy::{math::Affine3A, prelude::*};
 use serde::Deserialize;
-use sim::{Creature, Event, foes::*, gifts::Relic, net::Session, rooms, run::*, *};
+use sim::{Creature, Event, foes::*, gifts::Relic, goals::*, hazards::*, net::Session, rooms, run::*, *};
 use std::{
     collections::{BTreeMap, BTreeSet},
     f32::consts::{PI, TAU},
@@ -242,6 +242,11 @@ fn kind_glow(kind: Kind) -> Paint {
 
 fn kind_name(kind: Kind) -> &'static str {
     ["ember", "cairn", "fern", "gale", "rill", "knell", "wisp", "thorn"][kind as usize]
+}
+
+/// A goal as the page knows it.
+pub fn goal_name(g: Goal) -> Option<String> {
+    (g != Goal::None).then(|| format!("{g:?}"))
 }
 
 fn trait_glow(t: Trait) -> Paint {
@@ -798,21 +803,204 @@ impl Game {
                 self.news.push(News::Memory);
                 self.sound("memory", self.focus, 0.8);
             }
-            Event::Omen { .. }
-            | Event::FoeHurt { .. }
-            | Event::FoeGone { .. }
-            | Event::Crack { .. }
-            | Event::PlateFalls { .. }
-            | Event::WindBlows { .. }
-            | Event::Beat { .. }
-            | Event::Goal { .. }
-            | Event::LightHurt { .. }
-            | Event::Stolen { .. }
-            | Event::ShotStopped { .. } => {}
+            Event::Omen { omen } => {
+                self.news.push(News::Omen { omen });
+                self.sound("memory", self.focus, 0.8);
+            }
+            Event::FoeHurt { at, foe, amount } => {
+                let p = place(at) + Vec3::Y * 0.7;
+                self.sparks.burst(&mut self.dice, p, 3, 2.6, 0.13, light(DANGER, 1.2));
+                self.foes.entry(foe).or_default().flash = 1.0;
+                self.number(p + Vec3::Y * 0.5, amount, "slow");
+            }
+            Event::FoeGone { at, kind } => {
+                let p = place(at) + Vec3::Y * 0.5;
+                for _ in 0..8 {
+                    let v = self.dice.flat() * 1.2 + Vec3::Y * self.dice.range(0.5, 1.8);
+                    self.sparks.mote(p, v, 0.7, 0.4, cover(mix(beasts::color(kind), INK, 0.6), 0.35), -0.5, Shape::Glow);
+                }
+                self.sound("veil", p, 0.3);
+            }
+            Event::Crack { at, radius } => {
+                let p = place(at);
+                self.dust(p, len(radius), 5);
+                self.sound("crack", p, 0.5);
+            }
+            Event::PlateFalls { at, radius } => {
+                let p = place(at);
+                self.dust(p, len(radius), 14);
+                self.sound("fall", p, 0.6);
+            }
+            Event::WindBlows { .. } => self.sound("wind", self.focus, 0.8),
+            Event::Beat { at } => {
+                let p = place(at);
+                self.wave(p, 0.5, 3.0, light(DANGER, 1.4));
+                self.shake = self.shake.max(0.3);
+                self.sound("drum", p, 0.9);
+            }
+            Event::Goal { goal, reached } => {
+                self.news.push(News::Goal { goal: goal_name(goal), reached });
+                self.sound(if reached { "goal" } else { "missed" }, self.focus, 0.9);
+                if reached {
+                    let p = place(s.run.task.at);
+                    self.wave(p, 0.8, 5.0, light(GOLD, 1.4));
+                }
+            }
+            Event::LightHurt { at, amount } => {
+                let p = place(at) + Vec3::Y;
+                self.sparks.burst(&mut self.dice, p, 6, 3.0, 0.16, light(rgb(0xffe8b0), 1.5));
+                self.number(p + Vec3::Y, amount, "hurt");
+                self.sound("hurt", p, 0.6);
+            }
+            Event::Stolen { hero, amount } => {
+                let p = at_hero(hero) + Vec3::Y;
+                self.sparks.burst(&mut self.dice, p, 6, 3.0, 0.14, light(BONE, 1.4));
+                if hero == me {
+                    self.news.push(News::Stolen { amount });
+                }
+                self.sound("stolen", p, 0.7);
+            }
+            Event::ShotStopped { at } => {
+                let p = place(at) + Vec3::Y * 0.8;
+                self.sparks.burst(&mut self.dice, p, 4, 2.4, 0.12, light(BONE, 1.3));
+                self.sound("stone", p, 0.3);
+            }
             Event::Over { won } => {
                 self.news.push(News::Over { won });
                 self.sound(if won { "win" } else { "lose" }, self.focus, 1.0);
             }
+        }
+    }
+
+    fn dust(&mut self, p: Vec3, r: f32, n: usize) {
+        for _ in 0..n {
+            let q = p + self.dice.flat() * r * self.dice.unit().sqrt() + Vec3::Y * 0.1;
+            let v = self.dice.flat() * 0.5 + Vec3::Y * self.dice.range(0.6, 1.8);
+            self.sparks.mote(q, v, 0.6, 0.35, cover(rgb(0xb09a86), 0.35), 1.0, Shape::Glow);
+        }
+    }
+
+    /// What the ground does by itself.
+    fn hazard_scene(&mut self, s: &Sim, t: f32) {
+        let Some(h) = &s.hazard else { return };
+        let time = self.time;
+        for (n, spot) in h.spots.iter().enumerate() {
+            let p = place(spot.at).with_y(0.13);
+            let r = len(spot.radius);
+            let odd = (n as f32 * 0.37).fract();
+            if h.kind == HazardKind::Tides {
+                // The line shows how far the acid comes, the puddle where it is.
+                let (old, new) = (len(h.reach_at(spot, h.clock.saturating_sub(1))), len(h.reach(spot)));
+                let now = old + (new - old) * t;
+                self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.05), light(rgb(0xd8f040), 0.9));
+                self.sparks.lying(p, now * 1.08, Vec3::NEG_Z, Shape::Puddle(odd), cover(rgb(0xb8d020), 0.8));
+                if self.dice.unit() < 0.2 {
+                    let q = p + self.dice.flat() * now * 0.8 * self.dice.unit();
+                    self.sparks.mote(q, Vec3::Y * 0.9, 0.6, 0.14, light(rgb(0xd8f040), 1.0), 0.0, Shape::Disc);
+                }
+                self.lamp(p + Vec3::Y * 0.4, now + 1.4, light(rgb(0xb8d020), 0.6));
+                continue;
+            }
+            match spot.plate {
+                Plate::Whole => {
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), cover(INK, 0.55));
+                    self.sparks.lying(p, r * 0.94, Vec3::NEG_Z, Shape::Ring(0.03), light(BONE, 0.30));
+                }
+                Plate::Cracked(left) => {
+                    let k = 1.0 - (left as f32 - t).max(0.0) / PLATE_CRACKS as f32;
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Warning(k), light(DANGER, 0.75 + 0.5 * k));
+                }
+                Plate::Gone(left) => {
+                    let back = 1.0 - (left as f32 / 14.0).min(1.0);
+                    self.sparks.lying(p, r * (1.0 - back), Vec3::NEG_Z, Shape::Glow, cover(rgb(0x04030a), 1.0));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Disc, cover(rgb(0x05040a), 0.96 * (1.0 - back)));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), light(rgb(0xb09a86), 0.6));
+                }
+            }
+        }
+        match h.wind() {
+            Wind::Calm => {}
+            Wind::Soon(dir, left) => {
+                // Arrows run over the ground in the direction it will blow.
+                let d = flat(dir);
+                let side = d.cross(Vec3::Y);
+                let k = 1.0 - left as f32 / WIND[1] as f32;
+                for n in 0..15 {
+                    let (a, b) = ((n % 5) as f32 - 2.0, (n / 5) as f32 - 1.0);
+                    let run = (time * 1.6 + a * 0.13).fract();
+                    let p = (self.focus + side * a * 2.6 + d * (b * 4.0 + run * 2.0 - 1.0)).with_y(0.15);
+                    if s.room.inside(math::v((p.x * 1000.0) as i32, (p.z * -1000.0) as i32), 300) {
+                        let fade = (run * PI).sin() * (0.4 + 0.6 * k);
+                        self.sparks.lying(p, 0.42, d, Shape::Arrow, light(rgb(0xcfe0ff), 1.2 * fade));
+                    }
+                }
+            }
+            Wind::Blows(dir, _) => {
+                let d = flat(dir);
+                for _ in 0..3 {
+                    let p = self.focus - d * 3.0 + self.dice.flat() * 8.0 * self.dice.unit().sqrt() + Vec3::Y * self.dice.range(0.3, 1.8);
+                    self.sparks.mote(p, d * self.dice.range(11.0, 15.0), 0.45, 0.10, light(rgb(0xe6eeff), 1.2), 0.0, Shape::Glow);
+                }
+                let side = d.cross(Vec3::Y);
+                for n in 0..7 {
+                    let a = n as f32 - 3.0;
+                    let run = (time * 1.9 + a * 0.37).rem_euclid(1.0);
+                    let p = self.focus + side * a * 1.9 + d * (run * 14.0 - 7.0) + Vec3::Y * 0.9;
+                    self.sparks.quad(p, side * 0.05, d * 1.5, Shape::Petal, light(rgb(0xdfe8ff), 0.9 * (run * PI).sin()));
+                }
+            }
+        }
+    }
+
+    /// What the room asks for beside the fight.
+    fn goal_scene(&mut self, s: &Sim, before: &Sim, t: f32) {
+        let k = &s.run.task;
+        if k.fate != Fate::Open || s.run.phase != Phase::Fight {
+            return;
+        }
+        let time = self.time;
+        match k.goal {
+            Goal::Hold => {
+                let p = place(k.at).with_y(0.14);
+                let r = len(k.radius);
+                let part = k.progress as f32 / k.full.max(1) as f32;
+                let inside = s.heroes.iter().any(|h| h.alive() && !h.empty && place(h.pos).distance(place(k.at)) < r);
+                let glow = if inside { 1.4 } else { 0.7 + 0.3 * (time * 4.0).sin() };
+                self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Warning(part), light(GOLD, 0.8 * glow));
+                self.sparks.lying(p, r * 1.05, Vec3::NEG_Z, Shape::Dashes(0.03), light(GOLD, glow));
+                if inside && self.dice.unit() < 0.5 {
+                    let d = self.dice.flat() * r;
+                    self.sparks.mote(p + d, Vec3::Y * 2.0, 0.8, 0.14, light(GOLD, 1.4), 0.0, Shape::Glow);
+                }
+                self.lamp(p + Vec3::Y, r + 2.0, light(GOLD, 0.6 + 0.6 * part));
+            }
+            Goal::Light => {
+                let old = &before.run.task;
+                let at = if old.goal == Goal::Light { between(old.at, k.at, t) } else { place(k.at) };
+                let face = turn_to(k.face);
+                self.props.lantern(&mut self.stage, stand(at, face, 1.0), time);
+                let hp = k.hp as f32 / k.max.max(1) as f32;
+                self.sparks.facing(at + Vec3::Y * 1.3, 2.4, Shape::Glow, light(rgb(0xffe0a0), 0.9));
+                self.sparks.lying(at.with_y(0.14), 0.8, Vec3::NEG_Z, Shape::Dashes(0.10), light(rgb(0xffe0a0), 1.2));
+                let up = self.sparks.up;
+                let p = at + Vec3::Y * 1.9 + up * 0.2;
+                self.sparks.bar(p, 0.62, 0.17, (0.0, 1.0), cover(INK, 0.82));
+                self.sparks.bar(p, 0.55, 0.10, (0.0, hp.clamp(0.03, 1.0)), cover(rgb(0xffd77a), 1.0));
+                self.lamp(at + Vec3::Y * 1.3, 6.5, light(rgb(0xffd890), 1.6));
+            }
+            Goal::Hunt => {
+                if let Some(f) = s.foes.iter().find(|f| Some(f.id) == k.foe) {
+                    let p = place(f.pos);
+                    let pulse = 0.8 + 0.4 * (time * 6.0).sin();
+                    self.sparks.lying(p.with_y(0.15), len(f.radius()) + 0.6, Vec3::NEG_Z, Shape::Dashes(0.12), light(GOLD, 1.3 * pulse));
+                    let over = p + Vec3::Y * (beasts::height(f.kind) + 1.0 + 0.12 * (time * 5.0).sin());
+                    self.sparks.facing(over, 0.8, Shape::Glow, light(GOLD, 0.9));
+                    let (right, up) = (self.sparks.right, self.sparks.up);
+                    self.sparks.quad(over, right * 0.26, up * -0.30, Shape::Arrow, light(GOLD, 1.8));
+                    self.lamp(p + Vec3::Y, 3.0, light(GOLD, 0.8));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -821,6 +1009,8 @@ impl Game {
         let (before, t) = session.before();
         self.hero_scene(session, dt);
         self.room_scene(s, session.me as usize, dt);
+        self.hazard_scene(s, t);
+        self.goal_scene(s, before, t);
         self.zone_scene(s, t);
         self.foe_scene(s, before, t, dt);
         self.helper_scene(s, before, t, dt);
@@ -1372,8 +1562,49 @@ impl Game {
                     self.sparks.lying(p, 1.0, Vec3::NEG_Z, Shape::Glow, cover(rgb(0x0a1a3a), 0.8 * end));
                     self.lamp(p + Vec3::Y, r, light(rgb(0x5aa8ff), 0.8 * end));
                 }
-                ZoneKind::Wall | ZoneKind::Blast | ZoneKind::Bush | ZoneKind::Water | ZoneKind::Needles | ZoneKind::Web => {
-                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.05), light(BONE, 0.8 * end));
+                ZoneKind::Wall => {
+                    let to = place(z.to).with_y(0.14);
+                    let n = ((to - p).length() / 0.75).round().max(1.0) as usize;
+                    for i in 0..=n {
+                        let at = p.lerp(to, i as f32 / n as f32).with_y(0.0);
+                        let size = 0.62 * end * (0.9 + 0.2 * ((i * 7 + z.id as usize) % 5) as f32 / 4.0);
+                        self.stage.draw(&self.models.meteor, stand(at + Vec3::Y * 0.35 * end, i as f32 * 1.7, size), [0.45, 0.42, 0.5, 0.9]);
+                    }
+                    self.sparks.quad((p + to) / 2.0, (to - p).with_y(0.0).normalize_or(Vec3::X).cross(Vec3::Y) * 0.6, (to - p) / 2.0, Shape::Strip(0.0), light(rgb(0x54e0d0), 0.6 * end));
+                }
+                ZoneKind::Blast => {
+                    let c = z.by.map_or(GOLD, |i| kind_glow(s.heroes[i as usize].kind));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.05), light(c, 0.6 + 0.8 * k));
+                    self.sparks.lying(p, r * k, Vec3::NEG_Z, Shape::Glow, light(c, 0.8 * k));
+                }
+                ZoneKind::Bush => {
+                    for n in 0..3 {
+                        self.stage.draw(&self.models.sprout, stand(p, n as f32 * 2.1 + odd * 6.0, 1.3 * end), [0.5, 0.25, 0.3, 0.5]);
+                    }
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.10), light(rgb(0xa6f070), 0.7 * end));
+                }
+                ZoneKind::Water => {
+                    self.sparks.lying(p, r * 1.08, Vec3::NEG_Z, Shape::Puddle(odd), cover(rgb(0x3f8fe0), 0.55 * end));
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Ring(0.03), light(rgb(0xbfe0ff), 0.6 * end));
+                }
+                ZoneKind::Needles => {
+                    for n in 0..9 {
+                        let a = n as f32 * 2.4 + odd * 6.0;
+                        let q = p + vec3(a.sin(), 0.0, a.cos()) * r * ((n as f32 + 0.5) / 9.0).sqrt();
+                        self.sparks.quad(q + Vec3::Y * 0.16, Vec3::X * 0.05, vec3(a.cos() * 0.1, 0.2, 0.0), Shape::Petal, light(rgb(0xff9ab8), 1.5 * end));
+                    }
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.05), light(rgb(0xff7aa0), 0.7 * end));
+                }
+                ZoneKind::Web => {
+                    for n in 0..4 {
+                        let a = n as f32 * 0.785 + odd;
+                        let d = vec3(a.sin(), 0.0, a.cos()) * r;
+                        self.sparks.quad(p, d.cross(Vec3::Y).normalize() * 0.035, d, Shape::Petal, cover(rgb(0xf0ecff), 0.8 * end));
+                    }
+                    for n in 1..4 {
+                        self.sparks.lying(p, r * n as f32 / 3.0, Vec3::NEG_Z, Shape::Ring(0.10 / n as f32), cover(rgb(0xf0ecff), 0.6 * end));
+                    }
+                    self.sparks.lying(p, r, Vec3::NEG_Z, Shape::Dashes(0.04), light(DANGER, 0.6 * end));
                 }
                 ZoneKind::Bell => {
                     let iron = z.by.is_some_and(|i| s.heroes[i as usize].form == 2);
@@ -1418,9 +1649,11 @@ impl Game {
             let face = (centre - at).with_y(0.0).normalize_or(Vec3::Z);
             let turn = face.x.atan2(face.z) * 0.6;
             let (orb, paint) = match (d.kind, d.reward) {
+                _ if d.hidden => (Orb::Event, rgb(0x9a90a8)),
                 (RoomKind::Fight, Reward::Gift(s)) => (Orb::Spirit(s as u8), rgb(SPIRIT_COLORS[s as usize])),
                 (RoomKind::Fight, Reward::Relic) => (Orb::Relic, GOLD),
                 (RoomKind::Fight, Reward::Life) => (Orb::Life, rgb(0x7fe88a)),
+                (RoomKind::Fight, Reward::Art) => (Orb::Improve, rgb(0xffe0a0)),
                 (RoomKind::Fight, Reward::Improve) => (Orb::Improve, rgb(0xfff0c0)),
                 (RoomKind::Fight, _) => (Orb::Marrow, rgb(0xe8d8b0)),
                 (RoomKind::Elite, _) => (Orb::Elite, rgb(0xff6a4a)),

@@ -1,9 +1,9 @@
 //! What the page is told about the run, many times a second.
 
-use crate::game::Game;
+use crate::game::{Game, goal_name};
 use bevy::math::{Vec2, Vec3};
 use serde::Serialize;
-use sim::{events::EVENTS, feats, foes::*, gifts::*, run::{Place, *}, *};
+use sim::{arts::Art, events::EVENTS, goals::*, omens::Omen, feats, foes::*, gifts::*, run::{Place, *}, *};
 
 #[derive(Serialize, Default, Clone)]
 pub struct Hud {
@@ -38,6 +38,10 @@ pub struct Hud {
     pub rerolls: u8,
     pub gifts: Vec<GiftHud>,
     pub relics: Vec<Relic>,
+    pub arts: Vec<Art>,
+    pub omen: Option<Omen>,
+    /// What this room asks for beside the fight.
+    pub task: Option<TaskHud>,
     pub offer: Option<OfferHud>,
     pub boss: Option<BossHud>,
     pub marks: Vec<Mark>,
@@ -84,6 +88,18 @@ pub struct HeroHud {
 }
 
 #[derive(Serialize, Clone)]
+pub struct TaskHud {
+    pub goal: Option<String>,
+    /// open, reached or missed.
+    pub fate: &'static str,
+    /// How far it has got, 0 to 1.
+    pub part: f32,
+    /// The health of whoever carries the light.
+    pub hp: Option<f32>,
+    pub seconds: Option<u32>,
+}
+
+#[derive(Serialize, Clone)]
 pub struct GiftHud {
     pub id: Gift,
     pub rarity: u8,
@@ -93,7 +109,7 @@ pub struct GiftHud {
 
 #[derive(Serialize, Clone)]
 pub struct OfferHud {
-    /// spirit, first, relics, improve, rest, shop, event, nerve, boss or song.
+    /// omen, first, spirit, art, relics, improve, rest, shop, event, nerve, boss or song.
     pub kind: &'static str,
     pub spirit: Option<Spirit>,
     pub event: Option<u8>,
@@ -107,7 +123,7 @@ pub struct OfferHud {
 
 #[derive(Serialize, Clone, Default)]
 pub struct CardHud {
-    /// gift, improve, relic, heal, life, marrow, calm, nerve, choice, stop or sing.
+    /// gift, improve, relic, art, omen, heal, life, marrow, calm, nerve, choice, stop or sing.
     pub t: &'static str,
     pub gift: Option<Gift>,
     pub rarity: u8,
@@ -117,6 +133,8 @@ pub struct CardHud {
     pub now: i32,
     pub replaces: Option<Gift>,
     pub relic: Option<Relic>,
+    pub art: Option<Art>,
+    pub omen: Option<Omen>,
     /// Percent of health, health, marrow, or points of 1000 for calm.
     pub amount: i32,
     pub choice: Option<u8>,
@@ -137,15 +155,18 @@ pub struct BossHud {
 pub struct Mark {
     pub x: f32,
     pub y: f32,
-    /// door, fire, merchant, shrine, nerve or friend.
+    /// door, fire, merchant, shrine, nerve, goal or friend.
     pub t: &'static str,
     /// For doors: fight, elite, rest, shop, event or boss.
     pub room: Option<&'static str>,
-    /// For doors: gift, relic, marrow, life or improve.
+    /// For doors: gift, relic, marrow, life, improve or art.
     pub reward: Option<&'static str>,
     pub spirit: Option<Spirit>,
     pub foe: Option<Foe>,
     pub hero: Option<usize>,
+    pub goal: Option<String>,
+    /// A door that doesn't show what is behind it.
+    pub hidden: bool,
     /// 0 to 1: someone stands in it.
     pub held: f32,
 }
@@ -181,6 +202,10 @@ pub enum News {
     Took { hero: u8, gift: Option<Gift>, relic: Option<Relic>, improved: bool },
     Marrow { amount: i32 },
     Memory,
+    Goal { goal: Option<String>, reached: bool },
+    Omen { omen: Omen },
+    /// A creature took marrow.
+    Stolen { amount: i32 },
     Down { hero: u8 },
     Up { hero: u8 },
     Over { won: bool },
@@ -237,8 +262,8 @@ fn card(h: &Hero, card: Card, price: i32) -> CardHud {
             CardHud { t: "improve", gift: Some(g), rarity: o.rarity, level: next.level, value: next.value(), now: o.value(), ..base }
         }
         Card::Relic(r) => CardHud { t: "relic", relic: Some(r), ..base },
-        Card::Art(_) => CardHud { t: "art", ..base },
-        Card::Omen(_) => CardHud { t: "omen", ..base },
+        Card::Art(a) => CardHud { t: "art", art: Some(a), ..base },
+        Card::Omen(o) => CardHud { t: "omen", omen: Some(o), ..base },
         Card::Heal(n) => CardHud { t: "heal", amount: n, ..base },
         Card::Life(n) => CardHud { t: "life", amount: n, ..base },
         Card::Marrow(n) => CardHud { t: "marrow", amount: n, ..base },
@@ -283,7 +308,7 @@ fn offer(s: &Sim, me: usize) -> Option<OfferHud> {
         spirit,
         event,
         station,
-        leave: !station && matches!(kind, "spirit" | "relics" | "improve" | "boss"),
+        leave: !station && matches!(kind, "spirit" | "relics" | "improve" | "boss" | "art"),
         reroll: !station && kind == "spirit" && h.rerolls > 0,
         cards: o.cards.iter().map(|(c, price)| card(h, *c, *price)).collect(),
     })
@@ -292,7 +317,7 @@ fn offer(s: &Sim, me: usize) -> Option<OfferHud> {
 impl Game {
     fn mark(&self, at: V, high: f32, t: &'static str) -> Option<Mark> {
         let p = self.on_screen(crate::world::place(at) + Vec3::Y * high)?;
-        Some(Mark { x: p.x, y: p.y, t, room: None, reward: None, spirit: None, foe: None, hero: None, held: 0.0 })
+        Some(Mark { x: p.x, y: p.y, t, room: None, reward: None, spirit: None, foe: None, hero: None, goal: None, hidden: false, held: 0.0 })
     }
 
     /// Where a point is on the screen, from (0, 0) at the top left to (1, 1), or nothing behind the camera.
@@ -326,6 +351,13 @@ impl Game {
         let mut marks = vec![];
         for (n, d) in r.doors.iter().enumerate() {
             let Some(mut m) = self.mark(d.at, 2.9, "door") else { continue };
+            if d.hidden {
+                m.hidden = true;
+                m.held = if r.leaving.0 == n as u8 { (r.leaving.1 as f32 / 16.0).min(1.0) } else { 0.0 };
+                marks.push(m);
+                continue;
+            }
+            m.goal = goal_name(d.goal);
             m.room = Some(room(d.kind));
             m.reward = match d.reward {
                 Reward::None => None,
@@ -359,6 +391,23 @@ impl Game {
                 Place::Nerve => ("nerve", 1.9),
             };
             marks.extend(self.mark(t.at, high, name));
+        }
+        let task = &r.task;
+        if task.goal != Goal::None && task.fate == Fate::Open && r.phase == Phase::Fight {
+            let mut places = vec![];
+            match task.goal {
+                Goal::Hold => places.push((task.at, 0.4)),
+                Goal::Light => places.push((task.at, 2.3)),
+                Goal::Nests => places.extend(s.foes.iter().filter(|f| f.kind == Foe::Nest).map(|f| (f.pos, 1.6))),
+                Goal::Hunt => places.extend(s.foes.iter().filter(|f| Some(f.id) == task.foe).map(|f| (f.pos, 1.8))),
+                Goal::Quiet | Goal::None => {}
+            }
+            for (at, high) in places {
+                if let Some(mut m) = self.mark(at, high, "goal") {
+                    m.goal = goal_name(task.goal);
+                    marks.push(m);
+                }
+            }
         }
         for (i, o) in s.heroes.iter().enumerate() {
             if i != me && !o.empty && let Some(mut m) = self.mark(o.pos, 1.0, "friend") {
@@ -424,6 +473,19 @@ impl Game {
                 .map(|o| GiftHud { id: o.gift, rarity: o.rarity, level: o.level, value: o.value() })
                 .collect(),
             relics: h.relics.clone(),
+            arts: h.arts.clone(),
+            omen: r.omen,
+            task: (task.goal != Goal::None).then(|| TaskHud {
+                goal: goal_name(task.goal),
+                fate: match task.fate {
+                    Fate::Open => "open",
+                    Fate::Reached => "reached",
+                    Fate::Missed => "missed",
+                },
+                part: (task.progress as f32 / task.full.max(1) as f32).clamp(0.0, 1.0),
+                hp: (task.goal == Goal::Light).then(|| task.hp as f32 / task.max.max(1) as f32),
+                seconds: (task.goal == Goal::Hunt).then(|| task.left.div_ceil(TICKS_PER_SECOND)),
+            }),
             offer: offer(s, me),
             boss,
             marks,
