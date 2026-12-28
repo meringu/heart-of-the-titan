@@ -1,17 +1,57 @@
 # Heart of the Titan: design
 
 A Titan has fallen across the land. It is not dead. One to three small heroes climb in through its cracked shell and go down
-through its body to stop the heart before it wakes. A run takes about 15 to 20 minutes, on a phone, with one thumb.
+through its body to stop the heart before it wakes. A run takes about 13 to 19 minutes, on a phone, with one thumb.
 
 ## The loop
 
 1. A room fills with creatures in waves. Drag to walk, let go to attack, flick or tap for the skill, gold button for the
    ultimate. Walking gives up an attack, so every moment is a choice between dodging and hitting.
-2. When the room is clear, each hero chooses one of three things: usually a gift from a spirit.
-3. Two or three doors show what is behind them. Whoever stands in one decides for everybody.
+2. When the room is clear, each hero chooses one of three things: usually a gift from a spirit. Whoever wants none of them
+   turns them down for 15 marrow.
+3. Two or three doors show what is behind them, and the goal of the fight if it has one. Whoever stands in one decides for
+   everybody.
 4. After five rooms a world ends with its boss. Four worlds: Shell, Lungs, Gut, Heart.
 
 Everything dangerous is drawn on the ground before it lands. No damage comes without a warning.
+
+Before the first room the leader takes one of two omens for everyone, then each hero takes a first gift. When a person has
+waited 45 seconds for somebody else's choice, the first card is taken for whoever is still choosing; the count begins again
+once the omen is known. A player's very first run has no omen.
+
+## Omens
+
+One rule for the whole run. Each gives something and takes something: Glass Bones is 30% more damage for 30% less health,
+Closed Doors hides what is behind the doors and makes every gift one rarity better, Two Voices lets only two spirits in.
+There are 20. The omen is on screen for the whole run, and its two halves are listed apart. `sim/src/omens.rs`.
+
+## Goals
+
+From the first door on, a third of the fights ask for something else than taking down every wave. The door shows which.
+
+| Goal | What to do | What it pays |
+| --- | --- | --- |
+| Hold the circle | Stand in the circle for 24 seconds in all. It empties while nobody is in it | The creatures leave at once |
+| Break the nests | Break three nests that hatch creatures | No more waves |
+| Walk with the light | Keep creatures away from a climber who crosses the room | 20 marrow, or 60 if nothing hit the light |
+| Catch it | Catch the creature that runs away within 35 seconds | 40 marrow and a better gift |
+| Keep it quiet | Clear the room with few hits. Being hit counts as 5 | The Titan sleeps 13% deeper |
+
+Missing a goal costs nothing but the prize. `sim/src/goals.rs`.
+
+## Hazards
+
+From the second room on, half the fights without a boss have ground that does something by itself. It hurts creatures as well,
+so it is a weapon for whoever leads them there.
+
+| World | Hazard |
+| --- | --- |
+| Shell | Loose plates crack underfoot, fall a second later and come back after 4 seconds |
+| Lungs | Wind pushes everyone and every shot one way, then the other |
+| Gut | Pools of acid grow and shrink. A line shows how far they come |
+| Heart | A ring with two gaps runs out from the middle every 13 seconds |
+
+`sim/src/hazards.rs`.
 
 ## Waking
 
@@ -26,7 +66,7 @@ something calms it:
 | Waking | Creatures hit 20% harder; elites come more often |
 | Awake | Antibodies hunt the heroes in every fight: new ones keep coming, at most two more than there are heroes at a time |
 
-Striking a nerve (a glowing knot in some rooms) pays marrow and raises it. Resting rooms offer to heal, to improve a gift or
+Striking a nerve (a glowing knot in some rooms) pays each hero 45 marrow and wakes the Titan by 6%. Resting rooms offer to heal, to improve a gift or
 to calm the Titan, one of the three.
 
 After three minutes in one room creatures hit 2% harder every second, and after six minutes nobody can be
@@ -35,6 +75,19 @@ helped up, so no fight lasts for ever.
 ## Heroes
 
 Eight heroes, three forms each. A form changes how the attack or the skill works. `sim/src/heroes.rs`.
+
+## Arts
+
+An art changes what a hero does, not how much: a fireball that throws sparks, a second dash, a bell that pulls creatures to
+it. Each hero has six and holds at most four. Some work with certain forms only. Everyone learns the first in the third room,
+and each later world has one door to another. A hero who can't learn more gets 60 marrow instead. `sim/src/arts.rs`.
+
+## Creatures
+
+Eight kinds in each world. The first three worlds have two bosses each, of which a run meets one; the last has the Warden
+half way and the Heart at the end.
+Each kind asks for something of its own: a Clam can only be hurt well while it is open, a Pilferer takes marrow and runs, a
+Moulter leaves an egg, a Drummer makes the others attack together. `sim/src/foes.rs`.
 
 ## Gifts
 
@@ -55,13 +108,14 @@ spirit. Each pair of spirits has a bond, 28 in all, which asks for two gifts of 
 
 ## Relics, events, memories
 
-40 relics with one effect each, from elites, bosses, events and the merchant. Events ask a question with a price. Memories are short
-pieces of what happened to the Titan; all of them together open the second ending.
+60 relics with one effect each, from elites, bosses, events and the merchant. 32 events ask a question with
+a price, and some come back later in the run to what was answered. Memories are short pieces of what
+happened to the Titan; all of them together open the second ending.
 
 ## Between runs
 
 Echoes are earned by going deep. They buy heroes, forms and talents. A win opens the next depth, up to 20, each with one more
-rule against you. Feats are single things to do once. The daily run gives everyone the same Titan, heroes and depth.
+rule against you. Feats are single things to do once. The daily run gives everyone the same Titan, heroes, depth and omen.
 
 ## Rules for the rules
 
