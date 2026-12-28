@@ -28,10 +28,11 @@ with bots or with friends.
 | `sim/src/bot.rs` | Bots. They are part of the rules, so every phone works out the same moves |
 | `sim/src/net.rs` | Keeps phones in step. One leads and numbers everyone's inputs; all play the same frames |
 | `src/world.rs`, `creatures.rs`, `beasts.rs`, `props.rs`, `shapes.rs` | Every model, made in code from flat triangles. There are no art files |
+| `src/story.rs` | The scenes: the opening before a first run, and the two endings |
 | `src/look/` | Shaders: light for each world, veins that pulse with the heartbeat, warnings on the ground |
 | `src/game.rs`, `sparks.rs` | Turns the state of a run into animation, particles and sounds |
 | `src/hud.rs`, `catalog.rs` | What the page is told: the state of the run, and all texts |
-| `web/` | The page: menus, touch controls, cards, rooms, saving, and sound made from tones and noise |
+| `web/` | The page: menus, captions, touch controls, cards, rooms, saving, and sound made from tones and noise |
 
 When a phone leaves or locks, a bot plays its hero. When it comes back it gets the list of all inputs so far and plays
 them at full speed until it has caught up. If the leader leaves, the next phone carries on from the longest list. A saved
