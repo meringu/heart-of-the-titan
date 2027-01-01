@@ -1,6 +1,6 @@
 //! The inside of the Titan: ground, walls, pillars and everything that grows on them, made for each room from its discs.
 
-use crate::{Mood, shapes::*};
+use crate::{Mood, library::Grain, shapes::*};
 use bevy::{math::Affine3A, prelude::*};
 use sim::{V, rooms::Room};
 use std::f32::consts::TAU;
@@ -70,7 +70,21 @@ pub fn mood(world: usize, wake: f32) -> Mood {
     };
     // Awake, everything turns towards red.
     let red = vec4(1.0 + 0.12 * wake, 1.0 - 0.12 * wake, 1.0 - 0.12 * wake, 1.0);
-    Mood { sun: sun * red, sky: sky * red, low, haze, vein, beat: Vec4::ZERO, focus: Vec4::ZERO }
+    let (mist, grade) = [
+        (0.38, vec4(1.04, 1.01, 0.93, 1.14)),
+        (0.80, vec4(0.94, 0.99, 1.10, 1.12)),
+        (0.45, vec4(1.02, 1.05, 0.88, 1.12)),
+        (0.32, vec4(1.08, 0.95, 0.97, 1.16)),
+    ][world.min(3)];
+    Mood {
+        sun: (sun * red).with_w(mist),
+        sky: (sky * red).with_w(0.0),
+        low: low.with_w(Grain::of(world) as u8 as f32),
+        haze,
+        vein,
+        grade: grade * vec4(1.0 + 0.07 * wake, 1.0 - 0.05 * wake, 1.0 - 0.05 * wake, 1.0 + 0.10 * wake),
+        ..default()
+    }
 }
 
 struct Shape {
@@ -215,7 +229,7 @@ fn dress(shape: &Shape, world: usize, look: &Look, dice: &mut Dice, doors: &[Vec
     let mut lamps: Vec<Lamp> = vec![];
     let on = |p: Vec2| vec3(p.x, shape.height(p), p.y);
     for (n, (c, r)) in shape.pillars.iter().enumerate() {
-        let model = pillar(world, *r, look, dice);
+        let model = pillar(world, *r, look, dice).dimmed();
         out.add(&model, at(vec3(c.x, bumps(c.x, c.y), c.y), dice.range(0.0, TAU), 1.0));
         // Something grows and glows at the foot of every other one.
         for _ in 0..3 {
@@ -251,7 +265,7 @@ fn dress(shape: &Shape, world: usize, look: &Look, dice: &mut Dice, doors: &[Vec
                 2..=5 if !near => {
                     let p = edge + d * dice.range(0.3, 0.7);
                     let size = dice.range(0.8, 1.35);
-                    out.add(&wall_piece(world, look, dice), at(on(p) - Vec3::Y * 0.25, turn, size));
+                    out.add(&wall_piece(world, look, dice).dimmed(), at(on(p) - Vec3::Y * 0.25, turn, size));
                 }
                 6 | 7 => {
                     let p = edge - d * dice.range(0.0, 0.35);

@@ -1,6 +1,9 @@
 //! The heroes: models made of a few parts, and how the parts move.
 
-use crate::shapes::*;
+use crate::{
+    library::{Grain, Stage},
+    shapes::*,
+};
 use bevy::{math::Affine3A, prelude::*};
 use sim::Kind;
 use std::f32::consts::{PI, TAU};
@@ -25,29 +28,6 @@ pub struct Pose {
     pub curl: bool,
 }
 
-/// The clay for one frame.
-#[derive(Default)]
-pub struct Stage {
-    pub corners: Vec<Corner>,
-}
-
-impl Stage {
-    /// `tint` colours the part by its alpha.
-    pub fn draw(&mut self, clay: &Clay, at: Affine3A, tint: Paint) {
-        let normals = at.matrix3.inverse().transpose();
-        self.corners.extend(clay.corners.iter().map(|c| Corner {
-            at: at.transform_point3(c.at),
-            normal: (normals * c.normal).normalize_or_zero(),
-            paint: tinted(c.paint, tint),
-            sway: 0.0,
-        }));
-    }
-}
-
-fn tinted(paint: Paint, tint: Paint) -> Paint {
-    if tint[3] > 0.0 { mix(paint, [tint[0], tint[1], tint[2], paint[3].max(tint[3] * GLOW)], tint[3]) } else { paint }
-}
-
 /// Colours of a skin from dark to light: for the coloured parts, and for the grey and pale ones.
 struct Skin {
     strong: [Paint; 3],
@@ -64,7 +44,8 @@ const SKINS: [Skin; 2] = [
 ];
 
 /// A paint in the colours of a skin. Eyes and glowing parts keep theirs, which tell the forms apart.
-fn dressed(paint: Paint, normal: Vec3, skin: &Skin) -> Paint {
+pub fn dressed(paint: Paint, normal: Vec3, skin: u8) -> Paint {
+    let skin = &SKINS[(skin as usize - 1).min(1)];
     let [r, g, b, glow] = paint;
     let (high, low) = (r.max(g).max(b), r.min(g).min(b));
     if glow > 0.3 || high < 0.02 {
@@ -78,9 +59,6 @@ fn dressed(paint: Paint, normal: Vec3, skin: &Skin) -> Paint {
     let new = mix(mix(ramp(&skin.pale), ramp(&skin.strong), colour), skin.top, top);
     [new[0], new[1], new[2], glow]
 }
-
-/// How much a full tint glows by itself.
-const GLOW: f32 = 0.35;
 
 pub fn bone(at: Vec3, turn: Quat) -> Affine3A {
     Affine3A::from_rotation_translation(turn, at)
@@ -526,17 +504,26 @@ fn thorn(form: usize) -> [Clay; 5] {
 }
 
 impl Models {
+    pub fn all(&self) -> impl Iterator<Item = &Clay> {
+        let Models { ember, cairn, fern, gale, rill, knell, wisp, thorn, star, meteor, sprout } = self;
+        (ember.iter().flatten())
+            .chain(cairn.iter().flatten())
+            .chain(fern.iter().flatten())
+            .chain(gale.iter().flatten())
+            .chain(rill.iter().flatten())
+            .chain(knell.iter().flatten())
+            .chain(wisp.iter().flatten())
+            .chain(thorn.iter().flatten())
+            .chain([star, meteor, sprout])
+    }
+
     /// `skin` 0 is the hero's own look, 1 moss and stone, 2 gold and bone.
     #[allow(clippy::too_many_arguments)]
     pub fn hero_in(&self, s: &mut Stage, kind: Kind, form: u8, skin: u8, root: Affine3A, p: Pose, flash: Paint) {
-        let Some(skin) = (skin as usize).checked_sub(1).map(|n| &SKINS[n.min(1)]) else {
-            return self.stand(s, kind, form, root, p, flash);
-        };
-        let from = s.corners.len();
-        self.stand(s, kind, form, root, p, [0.0; 4]);
-        for c in &mut s.corners[from..] {
-            c.paint = tinted(dressed(c.paint, c.normal, skin), flash);
-        }
+        let grain = std::mem::replace(&mut s.grain, Grain::Fur);
+        s.skin = skin;
+        self.stand(s, kind, form, root, p, flash);
+        (s.skin, s.grain) = (0, grain);
     }
 
     fn stand(&self, s: &mut Stage, kind: Kind, form: u8, root: Affine3A, p: Pose, flash: Paint) {

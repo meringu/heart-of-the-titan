@@ -4,8 +4,9 @@ use crate::{
     Mood, beasts,
     beasts::{BeastPose, Beasts},
     catalog::SPIRIT_COLORS,
-    creatures::{Models, Pose, Stage},
+    creatures::{Models, Pose},
     hud::{News, Number},
+    library::{self, Grain, Ills, Stage},
     props::{Orb, Props},
     shapes::{Paint, *},
     sparks::*,
@@ -107,6 +108,8 @@ struct Act {
     /// A clam's lid, or a pilferer's pouch, 0 to 1.
     lid: f32,
     at: Vec3,
+    kind: Option<Foe>,
+    ills: Ills,
 }
 
 impl Default for Act {
@@ -124,6 +127,8 @@ impl Default for Act {
             grow: 1.0,
             lid: 0.0,
             at: Vec3::ZERO,
+            kind: None,
+            ills: Ills::default(),
         }
     }
 }
@@ -142,13 +147,52 @@ struct Zap {
     age: f32,
 }
 
-/// Someone who has just fallen, sinking into the ground.
+/// Someone who has just fallen, and falls to pieces.
 struct Gone {
     kind: Foe,
     at: Vec3,
     turn: f32,
     size: f32,
     age: f32,
+    /// The moment in which its pose stays.
+    time: f32,
+    ills: Ills,
+}
+
+impl Gone {
+    fn life(&self) -> f32 {
+        if self.kind.boss() { 2.2 } else { 0.75 }
+    }
+}
+
+/// What a blow or a fire leaves on the ground.
+struct Mark {
+    at: Vec3,
+    size: f32,
+    odd: f32,
+    paint: Paint,
+    /// How it glows at first. Without an alpha it doesn't.
+    hot: Paint,
+    age: f32,
+}
+const MARK_LIFE: f32 = 9.0;
+
+/// A wave that bends the picture.
+struct Ripple {
+    at: Vec3,
+    age: f32,
+    life: f32,
+    /// How strongly, and how far in units of the ground.
+    k: f32,
+    far: f32,
+}
+
+/// Where something fast has been, the newest place first.
+struct Trail {
+    points: Vec<Vec3>,
+    width: f32,
+    paint: Paint,
+    seen: bool,
 }
 
 pub struct Game {
@@ -167,6 +211,10 @@ pub struct Game {
     gone: Vec<Gone>,
     waves: Vec<Wave>,
     zaps: Vec<Zap>,
+    marks: Vec<Mark>,
+    ripples: Vec<Ripple>,
+    /// By what it is, and its number.
+    trails: BTreeMap<(u8, u32), Trail>,
     slashes: Vec<(usize, f32)>,
     bell: f32,
     pub sounds: Vec<(String, f32)>,
@@ -196,6 +244,8 @@ pub struct Game {
     models: Models,
     beasts: Beasts,
     props: Props,
+    /// All of their models are in the library.
+    prepared: bool,
     pub stage: Stage,
     pub sparks: Sparks,
     dice: Dice,
@@ -225,6 +275,9 @@ impl Default for Game {
             gone: vec![],
             waves: vec![],
             zaps: vec![],
+            marks: vec![],
+            ripples: vec![],
+            trails: BTreeMap::new(),
             slashes: vec![],
             bell: 0.0,
             sounds: vec![],
@@ -249,6 +302,7 @@ impl Default for Game {
             models: Models::default(),
             beasts: Beasts::default(),
             props: Props::default(),
+            prepared: false,
             stage: Stage::default(),
             sparks: Sparks::default(),
             dice: Dice(31337),
@@ -388,7 +442,7 @@ impl Game {
             }
             Order::Look { quality, ratio, calm, side } => {
                 (self.calm, self.side) = (calm, side);
-                self.quality = quality.min(2);
+                self.quality = quality.min(3);
                 self.ratio = ratio;
             }
             other => {
@@ -436,7 +490,7 @@ impl Game {
         let run = self.session.as_ref().and_then(|s| s.sim().setup.picks[s.me as usize]);
         let hero = run.map_or(self.menu_hero, |p| (p.kind, p.form, p.skin));
         self.time += dt;
-        self.sparks.step(dt);
+        self.sparks.step(dt, self.quality);
         // The sparks face where the camera was a frame ago, or on the first frame where it is about to be.
         let story = self.story.get_or_insert_with(|| Box::new(Story::new()));
         let t = self.time - since;
@@ -444,7 +498,8 @@ impl Game {
             if first && t > dt {
                 continue;
             }
-            self.stage.corners.clear();
+            self.stage.clear();
+            self.stage.grain = Grain::Stone;
             let view = story.draw(&mut self.stage, &mut self.sparks, &mut self.dice, &self.models, &self.props, hero, tale, shot, t, self.aspect);
             let shake = if self.calm { 0.0 } else { view.shake * 0.1 };
             let jolt = vec3((self.time * 61.0).sin(), (self.time * 53.0).cos(), 0.0) * shake;
@@ -463,7 +518,6 @@ impl Game {
                 self.sparks.forget();
             }
         }
-        self.sparks.draw_motes();
         self.snap = true;
     }
 
@@ -474,6 +528,7 @@ impl Game {
         self.gone.clear();
         self.waves.clear();
         self.zaps.clear();
+        self.leave_room();
         self.slashes.clear();
         self.sounds.clear();
         self.news.clear();
@@ -482,6 +537,78 @@ impl Game {
         self.snap = true;
         self.shake = 0.0;
         self.built = None;
+    }
+
+    /// How far the colours part at the edges of the picture, more when the ground shakes.
+    pub fn parting(&self) -> f32 {
+        if self.calm { 0.0 } else { 0.0010 + 0.008 * self.shake }
+    }
+
+    fn leave_room(&mut self) {
+        self.marks.clear();
+        self.ripples.clear();
+        self.trails.clear();
+    }
+
+    fn stain(&mut self, at: Vec3, size: f32, paint: Paint, hot: Paint) {
+        if self.marks.len() >= [0, 8, 16, 30][self.quality.min(3) as usize] {
+            if self.marks.is_empty() {
+                return;
+            }
+            self.marks.remove(0);
+        }
+        let odd = self.dice.unit();
+        self.marks.push(Mark { at: at.with_y(0.115), size, odd, paint, hot, age: 0.0 });
+    }
+
+    fn ripple(&mut self, at: Vec3, life: f32, far: f32, k: f32) {
+        if self.ripples.len() == 4 {
+            self.ripples.remove(0);
+        }
+        self.ripples.push(Ripple { at, age: 0.0, life, k, far });
+    }
+
+    /// The waves that bend the picture now: their middle on the screen, how far they have come, and their strength.
+    pub fn bends(&self) -> [Vec4; 4] {
+        let mut out = [Vec4::ZERO; 4];
+        if self.calm {
+            return out;
+        }
+        for (o, r) in out.iter_mut().zip(&self.ripples) {
+            let t = r.age / r.life;
+            let (Some(p), Some(q)) = (self.on_screen(r.at), self.on_screen(r.at + self.sparks.up)) else { continue };
+            let far = r.far * (1.0 - (1.0 - t).powi(2)) * (p.y - q.y).abs();
+            *o = vec4(p.x, p.y, far, 0.016 * r.k * (1.0 - t) * (1.0 - t));
+        }
+        out
+    }
+
+    /// Remembers that something fast is here now, and draws where it has been.
+    fn trail(&mut self, key: (u8, u32), at: Vec3, width: f32, paint: Paint) {
+        if self.quality == 0 {
+            return;
+        }
+        let t = self.trails.entry(key).or_insert(Trail { points: vec![], width, paint, seen: true });
+        (t.seen, t.width, t.paint) = (true, width, paint);
+        if t.points.first().is_none_or(|p| p.distance(at) > 0.10) {
+            t.points.insert(0, at);
+            t.points.truncate(14);
+        } else {
+            t.points[0] = at;
+        }
+    }
+
+    fn draw_trails(&mut self) {
+        self.trails.retain(|_, t| {
+            if !t.seen {
+                t.points.truncate(t.points.len().saturating_sub(2));
+            }
+            t.seen = false;
+            t.points.len() > 1
+        });
+        for t in self.trails.values() {
+            self.sparks.ribbon(&t.points, t.width, t.paint);
+        }
     }
 
     fn sound(&mut self, name: impl Into<String>, at: Vec3, volume: f32) {
@@ -503,10 +630,26 @@ impl Game {
         self.lit += 1;
     }
 
+    /// Brings in a few models with every frame, so that nothing has to wait when they first appear.
+    fn prepare(&mut self) {
+        if self.prepared {
+            return;
+        }
+        let mut left = 9_000;
+        for clay in self.models.all().chain(self.beasts.all()).chain(self.props.all()) {
+            left -= library::prepare(clay) as i32;
+            if left <= 0 {
+                return;
+            }
+        }
+        self.prepared = true;
+    }
+
     /// `aspect` is width divided by height.
     pub fn frame(&mut self, now: u64, dt: f32, aspect: f32) {
+        self.prepare();
         self.aspect = aspect;
-        self.stage.corners.clear();
+        self.stage.clear();
         self.lamps = [(Vec3::ZERO, 0.0, [0.0; 4]); 12];
         self.lit = 0;
         if let Some(tale) = self.tale {
@@ -514,11 +657,10 @@ impl Game {
         }
         let Some(mut session) = self.session.take() else {
             self.time += dt;
-            self.sparks.step(dt);
+            self.sparks.step(dt, self.quality);
             self.menu(dt, aspect);
             self.air(0, dt);
-            self.sparks.draw_motes();
-            return;
+                return;
         };
         let jumps = session.jumps;
         session.update(now);
@@ -527,7 +669,7 @@ impl Game {
         // Paused, the picture stands still too.
         let dt = if session.paused { 0.0 } else { dt };
         self.time += dt;
-        self.sparks.step(dt);
+        self.sparks.step(dt, self.quality);
         self.shake = (self.shake - dt * 2.2).max(0.0);
         self.bell = (self.bell - dt * 1.4).max(0.0);
         for w in &mut self.waves {
@@ -541,7 +683,15 @@ impl Game {
         for g in &mut self.gone {
             g.age += dt;
         }
-        self.gone.retain(|g| g.age < 0.5);
+        self.gone.retain(|g| g.age < g.life());
+        for m in &mut self.marks {
+            m.age += dt;
+        }
+        self.marks.retain(|m| m.age < MARK_LIFE);
+        for r in &mut self.ripples {
+            r.age += dt;
+        }
+        self.ripples.retain(|r| r.age < r.life);
         if session.behind() < 100 {
             self.ground(session.sim());
         }
@@ -552,7 +702,12 @@ impl Game {
         }
         self.scene(&session, dt);
         self.air(session.sim().run.world as usize, dt);
-        self.sparks.draw_motes();
+        let mut near: Vec<(Vec3, f32)> = session.sim().heroes.iter().zip(&self.acts).filter(|(h, _)| !h.empty).map(|(_, a)| (a.at, 1.1)).collect();
+        near.extend(self.foes.values().filter(|a| a.kind.is_some()).map(|a| (a.at, 1.0)));
+        near.sort_by(|a, b| a.0.distance_squared(self.focus).total_cmp(&b.0.distance_squared(self.focus)));
+        for (to, (at, r)) in self.mood.push.iter_mut().zip(near) {
+            *to = at.extend(r);
+        }
         self.session = Some(session);
         self.snap = false;
     }
@@ -570,6 +725,7 @@ impl Game {
         self.foes.clear();
         self.gone.clear();
         self.waves.clear();
+        self.leave_room();
         self.snap = true;
         self.doors_open = 0.0;
     }
@@ -601,9 +757,13 @@ impl Game {
             low: m(now.low, want.low),
             haze: m(now.haze, want.haze),
             vein: m(now.vein, want.vein),
+            grade: m(now.grade, want.grade),
             beat: vec4(beat, wake, t, 0.0),
             focus: self.focus.extend(1.0),
+            ..want
         };
+        // A surface can't be half of one and half of another.
+        self.mood.low.w = want.low.w;
     }
 
     fn look(&mut self, eye: Vec3, at: Vec3) {
@@ -765,6 +925,7 @@ impl Game {
                 let at = at_hero(hero);
                 self.acts[hero as usize].cast = 1.0;
                 self.wave(at, 0.7, 5.0, light(glow_of(hero), 1.3));
+                self.ripple(at + Vec3::Y, 0.8, 8.0, 1.2);
                 self.sparks.burst(&mut self.dice, at + Vec3::Y, 24, 6.0, 0.2, light(glow_of(hero), 1.6));
                 self.sound(format!("ult-{}", name_of(hero)), at, 1.0);
             }
@@ -783,6 +944,15 @@ impl Game {
                 self.wave(p, if small { 0.3 } else { 0.45 }, r * 1.05, light(c, if small { 1.1 } else { 1.6 }));
                 self.sparks.mote(p + Vec3::Y * 0.4, Vec3::ZERO, 0.24, r * 1.3, light(c, if small { 0.5 } else { 0.9 }), 0.0, Shape::Glow);
                 self.sparks.burst(&mut self.dice, p + Vec3::Y * 0.2, 4 + (r * 4.0) as u32, 1.6 + r * 1.4, 0.18, light(c, 1.4));
+                match paint {
+                    sim::Paint::Ice => self.stain(p, r, rgb(0x9fc8e8), light(rgb(0x6ab8ff), 0.4)),
+                    sim::Paint::Spore | sim::Paint::Quiet => {}
+                    _ if r > 0.9 => self.stain(p, r, INK, [c[0], c[1] * 0.6, c[2] * 0.4, 1.0]),
+                    _ => {}
+                }
+                if r > 1.8 {
+                    self.ripple(p, 0.5, r * 1.6, (r / 4.0).min(1.0));
+                }
                 if self.focus.distance(p) < 11.0 && r > 1.3 {
                     self.shake = self.shake.max((r / 6.0).min(0.7));
                 }
@@ -815,8 +985,13 @@ impl Game {
                 let c = beasts::color(kind);
                 let boss = kind.boss();
                 self.sparks.burst(&mut self.dice, p + Vec3::Y * 0.5, if boss { 60 } else { 9 }, if boss { 8.0 } else { 3.2 }, 0.14 + r * 0.12, light(c, 1.2));
-                self.gone.push(Gone { kind, at: p, turn: self.dice.range(0.0, 0.6), size: if elite { 1.3 } else { 1.0 }, age: 0.0 });
+                // It falls as it stood.
+                let was = self.foes.values().filter(|a| a.kind == Some(kind)).min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p)));
+                let (turn, ills) = was.filter(|a| a.at.distance(p) < 1.5).map_or((0.3, Ills::default()), |a| (a.turn, a.ills));
+                self.gone.push(Gone { kind, at: p, turn, size: if elite { 1.3 } else { 1.0 }, age: 0.0, time: self.time, ills });
+                self.stain(p, r * 1.5, mix(c, INK, 0.75), [0.0; 4]);
                 if boss {
+                    self.ripple(p + Vec3::Y, 1.3, 11.0, 1.6);
                     self.shake = 1.0;
                     self.wave(p, 1.2, 9.0, light(BONE, 1.6));
                 }
@@ -867,6 +1042,7 @@ impl Game {
                 if let Some(f) = s.foe(foe) {
                     let p = place(f.pos);
                     self.wave(p, 0.9, 7.0, light(DANGER, 1.6));
+                    self.ripple(p + Vec3::Y, 1.0, 10.0, 1.5);
                     self.sparks.burst(&mut self.dice, p + Vec3::Y, 40, 7.0, 0.24, light(DANGER, 1.4));
                 }
                 self.shake = 0.9;
@@ -1125,22 +1301,38 @@ impl Game {
         let s = session.sim();
         let (before, t) = session.before();
         self.hero_scene(session, dt);
+        self.stage.grain = Grain::Stone;
         self.room_scene(s, session.me as usize, dt);
         self.hazard_scene(s, t);
         self.goal_scene(s, before, t, dt);
         self.zone_scene(s, t);
         self.foe_scene(s, before, t, dt);
+        self.stage.grain = Grain::Stone;
         self.helper_scene(s, before, t, dt);
         self.shot_scene(s, before, t);
+        self.draw_trails();
+        self.stage.grain = Grain::of(s.run.world as usize);
         for g in std::mem::take(&mut self.gone) {
-            let k = 1.0 - g.age / 0.5;
-            let root = Affine3A::from_scale_rotation_translation(
-                vec3(1.1 - 0.1 * k, k.max(0.05), 1.1 - 0.1 * k) * g.size,
-                Quat::from_rotation_y(g.turn),
-                g.at,
-            );
-            self.beasts.draw(&mut self.stage, g.kind, root, BeastPose { time: self.time, ..default() }, [1.0, 0.9, 0.8, 0.7 * k]);
+            let t = g.age / g.life();
+            // It swells for a moment, then falls to pieces.
+            let k = 1.0 + 0.10 * (t * 6.0).min(1.0) * (1.0 - t);
+            let root = Affine3A::from_scale_rotation_translation(Vec3::splat(k * g.size), Quat::from_rotation_y(g.turn), g.at);
+            self.stage.ills = Ills { crumble: t, ..g.ills };
+            self.beasts.draw(&mut self.stage, g.kind, root, BeastPose { time: g.time, ..default() }, [1.0, 0.9, 0.8, 0.6 * (1.0 - t * 4.0).max(0.0)]);
+            if g.kind.boss() {
+                self.lamp(g.at + Vec3::Y * 1.5, 9.0, light(rgb(0xff8a40), 2.0 * (1.0 - t)));
+            }
             self.gone.push(g);
+        }
+        self.stage.ills = Ills::default();
+        self.stage.grain = Grain::Stone;
+        for m in &self.marks {
+            let k = (1.0 - m.age / MARK_LIFE).min(0.35) / 0.35;
+            self.sparks.lying(m.at, m.size, Vec3::NEG_Z, Shape::Mark(m.odd), cover(m.paint, 0.55 * k));
+            if m.age < 1.6 && m.hot[3] > 0.0 {
+                let heat = (1.0 - m.age / 1.6).powi(2);
+                self.sparks.lying(m.at, m.size * 0.8, Vec3::NEG_Z, Shape::Mark(m.odd), light(m.hot, 0.9 * heat));
+            }
         }
         for w in std::mem::take(&mut self.waves) {
             let k = w.age / w.life;
@@ -1212,6 +1404,7 @@ impl Game {
             let wobble = if h.stun > 0 { (time * 22.0).sin() * 0.12 } else { 0.0 };
             let skin = s.setup.picks[i].as_ref().map_or(0, |p| p.skin);
             self.models.hero_in(&mut self.stage, h.kind, h.form, skin, stand(at, a.turn + wobble, 1.22), pose, flash);
+            self.sparks.lying(at.with_y(0.12), 0.95, Vec3::NEG_Z, Shape::Shade, cover(INK, 0.55));
 
             let mine = i == session.me as usize;
             let paint = SEAT[i];
@@ -1250,6 +1443,8 @@ impl Game {
                 self.sparks.facing(at + Vec3::Y * 0.9, 1.0, Shape::Glow, light(rgb(0xf4e04d), 0.3 + 0.2 * (time * 20.0).sin()));
             }
             if h.dash.is_some() {
+                self.trail((0, i as u32 * 2), at + Vec3::Y * 0.45, 0.75, light(g, 0.9));
+                self.trail((0, i as u32 * 2 + 1), at + Vec3::Y * 1.15, 0.45, light(mix(g, BONE, 0.5), 0.9));
                 self.sparks.mote(at + Vec3::Y * 0.7, Vec3::ZERO, 0.35, 0.9, light(g, 0.6), 0.0, Shape::Glow);
             }
             if h.stun > 0 {
@@ -1324,7 +1519,7 @@ impl Game {
             a.trail = if a.trail < hp { hp } else { (a.trail - dt * 0.6).max(hp) };
             let here = !matches!(f.act, sim::Act::Appear(_));
             if here {
-                a.grow = (a.grow + dt * 4.0).min(1.0);
+                a.grow = (a.grow + dt * 2.2).min(1.0);
             }
             let mut warn = 0.0;
             let mut air = 0.0;
@@ -1347,7 +1542,7 @@ impl Game {
                         let q = p + self.dice.flat() * r * 0.8;
                         self.sparks.mote(q, Vec3::Y * 2.2, 0.5, 0.2, cover(rgb(0x6a5a50), 0.8), 5.0, Shape::Disc);
                     }
-                    a.grow = 0.2;
+                    a.grow = 0.0;
                     continue;
                 }
                 sim::Act::Warn { ticks, aim } => {
@@ -1372,11 +1567,21 @@ impl Game {
                 sim::Act::Walk => {}
             }
             let a = self.foes.get_mut(&f.id).unwrap();
+            let ill = |now: f32, on: f32| follow(now, on, 7.0, dt);
+            a.ills = Ills {
+                // It comes together out of pieces.
+                crumble: if self.quality > 0 { 1.0 - ease(a.grow) } else { 0.0 },
+                frost: ill(a.ills.frost, if f.frozen > 0 { 1.0 } else { (f.chill as f32 / 100.0).min(1.0) * 0.55 }),
+                burn: ill(a.ills.burn, if f.burn > 0 { 1.0 } else { 0.0 }),
+                venom: ill(a.ills.venom, if f.venom > 0 { 0.55 + 0.03 * f.venom.min(15) as f32 } else { 0.0 }),
+            };
+            (a.at, a.kind) = (at, Some(f.kind));
             a.lid = follow(a.lid, if f.open() || f.pouch() > 0 { 1.0 } else { 0.0 }, 9.0, dt);
             let a = *a;
             let mut flash = if a.flash > 0.35 { [1.0, 0.95, 0.9, a.flash * 0.7] } else { [0.0; 4] };
             if f.frozen > 0 {
-                flash = [0.55, 0.85, 1.0, 0.75];
+                // The better pictures show the ice itself.
+                flash = [0.55, 0.85, 1.0, if self.quality > 0 { 0.12 } else { 0.75 }];
             } else if f.chill > 0 && flash[3] == 0.0 {
                 flash = [0.45, 0.75, 1.0, 0.12 + 0.25 * (f.chill as f32 / 100.0)];
             } else if s.hush > 0 {
@@ -1397,8 +1602,15 @@ impl Game {
                 phase: f.boss.phase,
             };
             let wobble = if f.stun > 0 { (time * 24.0).sin() * 0.1 } else { 0.0 };
-            let size = (if f.elite.is_some() { 1.3 } else { 1.0 }) * (0.25 + 0.75 * ease(a.grow));
+            let size = (if f.elite.is_some() { 1.3 } else { 1.0 }) * if self.quality > 0 { 1.0 } else { 0.25 + 0.75 * ease(a.grow) };
+            self.stage.grain = Grain::of(s.run.world as usize);
+            self.stage.ills = a.ills;
             self.beasts.draw(&mut self.stage, f.kind, stand(at, a.turn + wobble, size), pose, flash);
+            self.stage.ills = Ills::default();
+            self.sparks.lying(at.with_y(0.12), r * 1.45, Vec3::NEG_Z, Shape::Shade, cover(INK, 0.6 * ease(a.grow)));
+            if matches!(f.act, sim::Act::Rush { .. }) {
+                self.trail((1, f.id as u32), at + Vec3::Y * 0.5, r * 1.3, light(DANGER, 0.7));
+            }
             self.ills(f, at, r);
 
             let high = beasts::height(f.kind) * size;
@@ -1523,11 +1735,23 @@ impl Game {
                 self.sparks.facing(at, r * 2.6, Shape::Glow, light(DANGER, 0.9));
                 self.sparks.facing(at, r * 1.15, Shape::Disc, cover(rgb(0xff6a48), 1.0));
                 self.sparks.facing(at, r * 0.75, Shape::Glow, light(rgb(0xfff0d0), 2.2));
+                self.trail((2, p.id), at, r * 1.5, light(DANGER, 0.8));
                 continue;
             };
             let kind = s.heroes[by as usize].kind;
             let paint = kind_glow(kind);
             let ahead = flat(p.vel);
+            let wide = match p.shot {
+                Shot::Bolt(_) => 0.34,
+                Shot::Dart => 0.22,
+                Shot::Beam => 0.6,
+                Shot::Fireball => 0.9,
+                Shot::Seed => 0.5,
+                _ => 0.0,
+            };
+            if wide > 0.0 {
+                self.trail((2, p.id), at, wide, light(paint, 1.1));
+            }
             match p.shot {
                 Shot::Bolt(_) if kind == Kind::Rill => {
                     self.sparks.facing(at, 0.34 + 0.03 * (time * 14.0).sin(), Shape::Disc, light(rgb(0x9fd4ff), 1.5));
@@ -1539,6 +1763,7 @@ impl Game {
                     self.sparks.mote(at, Vec3::ZERO, 0.20, 0.26, light(paint, 0.7), 0.0, Shape::Glow);
                 }
                 Shot::Dart => {
+                    self.lamp(at, 2.0, light(paint, 0.5));
                     let right = ahead.cross(Vec3::Y);
                     self.sparks.quad(at, right * 0.10, ahead * 0.5, Shape::Petal, light(mix(paint, BONE, 0.4), 1.8));
                     self.sparks.facing(at, 0.35, Shape::Glow, light(paint, 0.8));
@@ -1631,6 +1856,7 @@ impl Game {
                     let at = p + vec3(-2.5, 11.0, -2.5) * (1.0 - k);
                     self.stage.draw(&self.models.meteor, stand(at, time * 6.0, 1.5), [0.0; 4]);
                     self.sparks.facing(at, 3.0, Shape::Glow, light(rgb(0xff8a3a), 1.2));
+                    self.trail((3, z.id), at, 1.5, light(rgb(0xff7a30), 1.3));
                     self.sparks.mote(at, Vec3::ZERO, 0.5, 1.0, light(rgb(0xff8a3a), 0.8), 0.0, Shape::Glow);
                     self.lamp(at.with_y(1.5), 6.0, light(rgb(0xff8a3a), 2.0 * k));
                 }
@@ -1907,6 +2133,7 @@ impl Game {
             _ => (rgb(0xff7060), 26, 0.13),
         };
         let beat = self.mood.beat.x;
+        let (count, size) = [(count, size), (count, size), (count * 2, size * 0.85), (count * 4, size * 0.7)][self.quality.min(3) as usize];
         for n in 0..count {
             let k = n as f32;
             let (sx, sz) = ((k * 12.9898).sin() * 43758.547 % 1.0, (k * 78.233).sin() * 12543.123 % 1.0);
@@ -1921,16 +2148,16 @@ impl Game {
             let blink = (self.time * 1.4 + k * 2.7).sin().max(0.0) + if world == 3 { beat * 0.6 } else { 0.0 };
             self.sparks.facing(vec3(x, y, z), size, Shape::Glow, light(paint, 1.2 * blink));
         }
-        // Daylight falls through the cracks of the shell.
-        if world == 0 && self.quality > 0 {
-            for n in 0..4 {
+        // Daylight falls through the cracks of the shell. Further in it is light from the veins above.
+        if self.quality > 0 {
+            let (paint, strong) = [(rgb(0xffe8b8), 0.30), (rgb(0xb8c8ff), 0.24), (rgb(0xd8e070), 0.16), (rgb(0xff7a68), 0.20)][world.min(3)];
+            for n in 0..[0, 3, 4, 6][self.quality.min(3) as usize] {
                 let k = n as f32;
-                let x = (self.focus.x / 9.0).round() * 9.0 + (k - 1.5) * 5.5;
+                let x = (self.focus.x / 9.0).round() * 9.0 + (k - 1.5) * 5.5 - if n > 3 { 19.0 } else { 0.0 };
                 let z = (self.focus.z / 11.0).round() * 11.0 + ((k * 2.7).sin()) * 5.0 - 3.0;
-                let p = vec3(x, 3.4, z);
                 let lean = vec3(0.35, 1.0, -0.25) * 4.2;
-                let c = light(rgb(0xffe8b8), 0.10 + 0.02 * (self.time * 0.5 + k).sin());
-                self.sparks.quad(p, self.sparks.right * 1.5, lean, Shape::Glow, c);
+                let c = light(paint, strong * (0.85 + 0.15 * (self.time * 0.5 + k).sin() + if world == 3 { 0.5 * beat } else { 0.0 }));
+                self.sparks.quad(vec3(x, 3.4, z), self.sparks.right * (1.2 + 0.5 * (k * 1.9).sin()), lean, Shape::Shaft((k * 0.37).fract()), c);
             }
         }
         let _ = dt;

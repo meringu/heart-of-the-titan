@@ -1,6 +1,6 @@
 //! The creatures and bosses: a few parts each, and how the parts move.
 
-use crate::{creatures::*, shapes::*};
+use crate::{creatures::*, library::Stage, shapes::*};
 use bevy::{math::Affine3A, prelude::*};
 use sim::foes::{FOES, Foe};
 use std::f32::consts::{PI, TAU};
@@ -1182,6 +1182,10 @@ fn squash(k: f32) -> Affine3A {
 }
 
 impl Beasts {
+    pub fn all(&self) -> impl Iterator<Item = &Clay> {
+        self.parts.iter().flatten()
+    }
+
     pub fn draw(&self, s: &mut Stage, kind: Foe, root: Affine3A, p: BeastPose, flash: Paint) {
         let r = &mut Rig { s, parts: &self.parts[kind as usize], tint: heat(flash, p.warn * if kind.boss() { 0.45 } else { 1.0 }) };
         let t = p.time;

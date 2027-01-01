@@ -285,11 +285,24 @@ $("reload").addEventListener("click", () => location.reload());
 
 // ---- picture quality ----
 
-const RATIOS = [1, 1.5, 2];
+const RATIOS = [1, 1.5, 2, 2.5];
+const BEST = 3;
+/** The quality this phone could keep up with, and the day that was found out. */
+const FOUND = "heart-of-the-titan/quality-found";
+const TRY_AGAIN = 14;
+const today = () => Math.floor(Date.now() / 864e5);
+/** The first visit tries the best. Later ones begin with what worked, and now and then try one better. */
+function firstQuality() {
+  const [found, day] = (box.get(FOUND) ?? "").split(" ").map(Number);
+  if (!(found >= 0 && found < BEST && day > 0)) return BEST;
+  return today() - day < TRY_AGAIN ? found : found + 1;
+}
 const asked = url.get("quality") ?? box.get(QUALITY);
-let quality = Number(asked ?? 2);
 let fixed = asked !== null;
+let quality = fixed ? Math.min(Math.max(Number(asked) || 0, 0), BEST) : firstQuality();
 let slow = 0;
+/** Seconds of good frames. Until there are a few, a quality that is too much goes at once. */
+let good = 0;
 /** Fewer dots, which nobody sees at once and which costs no pause. `before` is what a frame took without. */
 let coarse = false;
 let before = 0;
@@ -301,21 +314,29 @@ still.addEventListener("change", () => app.game && sendLook());
 function setQuality(q) {
   quality = q;
   coarse = false;
-  slow = before = 0;
+  slow = good = before = 0;
   sendLook();
+  // Says which one it is now.
+  const auto = $("picture").options[0];
+  auto.text = fixed ? "Automatic" : `Automatic (now ${[...$("picture").options].find((o) => o.value === String(q)).text.split(" (")[0].toLowerCase()})`;
 }
 function lookBeside() {
   const now = app.view === "hud" && placeOpen() && innerWidth >= innerHeight;
   if (now !== side) (side = now), sendLook();
 }
 /**
- * Steps down when frames take too long for a few seconds: fewer dots first, then less light. Lasts until the page is
- * loaded again. When fewer dots don't help, the picture isn't what takes the time, and it stays as it is.
+ * Steps down when frames take too long: fewer dots first, then less light. When fewer dots don't help, the picture isn't
+ * what takes the time, and it stays as it is. Called ten times a second.
  */
 function watchSpeed(ms) {
   if (fixed || quality === 0 || before < 0 || document.hidden) return;
-  slow = ms > 18.5 ? slow + 1 : 0;
-  if (slow < 40) return;
+  if (ms <= 18.5) {
+    slow = 0;
+    good += 0.1;
+    return;
+  }
+  // A new phone is measured in the menu, where a short pause bothers nobody.
+  if (++slow < (good < 5 && app.view === "menu" ? 15 : 40)) return;
   slow = 0;
   if (!coarse) {
     before = ms;
@@ -325,14 +346,17 @@ function watchSpeed(ms) {
     coarse = false;
     before = -1;
     sendLook();
-  } else setQuality(quality - 1);
+  } else {
+    setQuality(quality - 1);
+    box.set(FOUND, `${quality} ${today()}`);
+  }
 }
 $("picture").value = fixed ? String(quality) : "auto";
 $("picture").addEventListener("change", (e) => {
   fixed = e.target.value !== "auto";
   if (fixed) box.set(QUALITY, e.target.value);
   else box.remove(QUALITY);
-  setQuality(fixed ? +e.target.value : 2);
+  setQuality(fixed ? +e.target.value : firstQuality());
 });
 
 // ---- the loop ----
@@ -350,7 +374,7 @@ function tick(now) {
   }
   lookBeside();
   sound.playMusic(...music());
-  if (++frames % 6 === 0) watchSpeed(h.ms);
+  if (++frames % 6 === 0 && frames > 90) watchSpeed(h.ms);
   window.titan = h;
   if (frames === 12) {
     // Nothing in the picture can be used with a keyboard or read aloud. The page has it all.

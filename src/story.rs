@@ -8,6 +8,7 @@ use crate::{
     beasts::{BeastPose, Beasts},
     catalog::SPIRIT_COLORS,
     creatures::*,
+    library::Stage,
     props::Props,
     shapes::*,
     sparks::{Shape, Sparks, cover, light},
@@ -632,7 +633,7 @@ fn mood(sun: (u32, f32), sky: (u32, f32), low: (u32, f32), haze: (u32, f32), edg
         let c = rgb(hex);
         vec4(c[0] * k, c[1] * k, c[2] * k, 0.0)
     };
-    Mood { sun: v(sun), sky: v(sky), low: v(low), haze: v(haze), vein: v((edge, 1.0)), beat: Vec4::ZERO, focus: Vec4::W }
+    Mood { sun: v(sun), sky: v(sky), low: v(low), haze: v(haze), vein: v((edge, 1.0)), focus: Vec4::W, grade: vec4(1.0, 1.0, 1.0, 1.06), ..default() }
 }
 
 /// One shot while it is drawn.
@@ -690,21 +691,9 @@ impl Shot<'_> {
         (self.view.eye + ahead * FAR + self.sparks.right * half * self.aspect * x + self.sparks.up * half * y, half)
     }
 
-    /// Adds the light of a lamp to everything drawn since corner `from`.
-    fn lit(&mut self, from: usize, p: Vec3, reach: f32, paint: Paint, k: f32) {
-        for t in self.s.corners[from..].chunks_mut(3) {
-            let way = p - t[0].at;
-            let d = way.length();
-            let near = (1.0 - d / reach).max(0.0);
-            if near > 0.0 {
-                let g = near * near * k * (0.25 + 0.75 * (way / d.max(0.01)).dot(t[0].normal).max(0.0));
-                for c in t {
-                    for i in 0..3 {
-                        c.paint[i] *= 1.0 + g * paint[i];
-                    }
-                }
-            }
-        }
+    /// A lamp at `p` that lights everything within its reach.
+    fn lit(&mut self, p: Vec3, reach: f32, paint: Paint, k: f32) {
+        self.view.lamps.push((p, reach, light(paint, 0.42 * k)));
     }
 
     /// Smoke from a chimney, in units of the picture.
@@ -1075,7 +1064,6 @@ impl Story {
         c.view.mood = mood((0xffe8d0, 0.75), (0x7a7ca8, 0.40), (0x5a3048, 0.45), (0x2a1420, 0.9), 0xffa070);
         c.look(vec3(0.0, -2.75, 0.0), 0.10 * (c.t * 0.12).sin(), 0.14, 4.9, 7.6);
         let beat = thump(c.t + 0.1, 1.5);
-        let from = c.s.corners.len();
         let u = &self.under;
         c.daylight();
         c.put(&u.earth, Affine3A::IDENTITY);
@@ -1084,9 +1072,8 @@ impl Story {
         let red = rgb(0xff3a28);
         // It beats under the shell.
         let low = vec3(0.1, -DEEP - 2.3, -0.9);
-        c.lit(from, low, 4.6, red, 9.0 + 16.0 * beat);
+        c.lit(low, 4.6, red, 9.0 + 16.0 * beat);
         // He holds his lamp over the hole and looks down.
-        let man = c.s.corners.len();
         let sway = (c.t * 1.3).sin();
         let start = beat * 0.05;
         let root = bone(vec3(-0.70, -DEEP + 0.01, -0.45), ry(1.05)) * even(0.92);
@@ -1100,8 +1087,8 @@ impl Story {
         c.put(&u.lamp, lamp * even(0.75));
         c.put(&u.pick, bone(vec3(0.92, -DEEP + 0.02, -0.85), rz(-0.10) * ry(0.5)));
         let shine = c.to(lamp.transform_point3(vec3(0.0, -0.22, 0.0)));
-        c.lit(from, shine + Vec3::Z * 0.25, 3.0, rgb(0xffc070), 5.0);
-        c.lit(man, low + Vec3::Y * 1.6, 3.5, red, 5.0 * beat);
+        c.lit(shine + Vec3::Z * 0.25, 3.0, rgb(0xffc070), 5.0);
+        c.lit(low + Vec3::Y * 1.6, 3.5, red, 5.0 * beat);
         c.glow(shine, 0.95, rgb(0xffc060), 0.55 + 0.05 * sway);
         c.glow(low, 3.4, red, 0.35 + 0.75 * beat);
         // Light comes up through the hole.
@@ -1139,7 +1126,6 @@ impl Story {
         let open = 0.12 + 0.50 * ease((c.t - 0.6) / 2.2) - 0.18 * (c.t * 0.9).sin().max(0.0) * ease((c.t - 3.0) / 2.0);
         let j = jolt(c.t, 0.9, 3.4);
         let look = Look { season: Season::Winter, bare: true, fallen: [1.0; 2], open, ..Self::WHOLE };
-        let from = c.s.corners.len();
         let root = c.root;
         c.root = root * at(0.0, 0.012 * j * (c.t * 45.0).sin(), 0.0);
         self.lying(c, look, 0.5 + 0.5 * (c.t * 1.1).sin());
@@ -1148,7 +1134,7 @@ impl Story {
         self.wood(c, true);
         self.chimneys(c, &[3, 5, 8], rgb(0xe4e8f0), 0.8);
         let eye = c.to(HEAD + vec3(0.52, 0.20, 0.82));
-        c.lit(from, eye + vec3(0.15, 0.1, 0.35), 1.7, rgb(0xffb040), 3.0 * open);
+        c.lit(eye + vec3(0.15, 0.1, 0.35), 1.7, rgb(0xffb040), 3.0 * open);
         c.glow(eye, 1.0, rgb(0xffa830), 0.75 * open);
         // Snow slides off the edge of the shell.
         for n in 0..26 {
@@ -1171,7 +1157,6 @@ impl Story {
         c.look(vec3(0.0, y - 0.30 - ahead, 0.0), turn, 0.16, 4.7, 6.6);
         c.view.mood.focus = vec4(0.0, 0.0, 0.0, 1.0);
         let beat = thump(c.t, 1.4);
-        let from = c.s.corners.len();
         let u = &self.under;
         if y > -DEEP - 9.0 {
             c.daylight();
@@ -1181,8 +1166,7 @@ impl Story {
         self.depths(c, y + 7.0, y - 11.0);
         let red = rgb(0xff3a28);
         let low = vec3(0.0, y - 5.4, -0.6);
-        c.lit(from, low, 6.5, red, 8.0 + 14.0 * beat);
-        let body = c.s.corners.len();
+        c.lit(low, 6.5, red, 8.0 + 14.0 * beat);
         let swing = 0.07 * (c.t * 1.1).sin();
         let root = bone(vec3(swing, y, 0.0), rz(-swing * 0.6));
         let scale = 0.62;
@@ -1197,8 +1181,8 @@ impl Story {
         c.put(&u.rope, span(root.transform_point3(vec3(0.34, 0.30, 0.18)), lamp.translation.into(), 0.02));
         c.put(&u.lamp, lamp * even(0.62));
         let shine = lamp.transform_point3(vec3(0.0, -0.18, 0.0));
-        c.lit(from, shine + Vec3::Z * 0.2, 3.3, rgb(0xffc070), 4.0);
-        c.lit(body, vec3(0.5, y + 0.5, 1.6), 3.0, rgb(0xffd8a8), 2.0);
+        c.lit(shine + Vec3::Z * 0.2, 3.3, rgb(0xffc070), 4.0);
+        c.lit(vec3(0.5, y + 0.5, 1.6), 3.0, rgb(0xffd8a8), 2.0);
         c.glow(shine, 1.0, rgb(0xffc060), 0.55);
         c.glow(low, 4.6, red, 0.45 + 0.75 * beat);
         // Sparks of the heart's warmth rise past.
@@ -1349,11 +1333,10 @@ impl Story {
         let who = vec3(-1.35, 0.10, 2.15);
         let face = ry(2.35);
         let voice = 0.5 + 0.5 * (c.t * 1.9).sin();
-        let man = c.s.corners.len();
         let pose = Pose { time: c.t, cast: if sleeps { 0.0 } else { 0.30 + 0.12 * voice }, ..default() };
         models.hero_in(c.s, hero.0, hero.1, hero.2, bone(who, face) * even(0.92), pose, PLAIN);
         let warm = rgb(0xffe0a0);
-        c.lit(man, who + vec3(-0.6, 2.2, 1.8), 5.0, warm, 1.6);
+        c.lit(who + vec3(-0.6, 2.2, 1.8), 5.0, warm, 1.6);
         let mouth = who + vec3(0.35, 1.35, -0.4);
         // The song goes to the heart as rings.
         let way = (middle + Vec3::Y * 1.7 - mouth).normalize();
@@ -1439,7 +1422,6 @@ impl Story {
             c.s.draw(&self.moon, Affine3A::from_translation(p) * even(half * 0.075), PLAIN);
             c.glow(p, half * 0.35, rgb(0xb8c8ff), 0.45);
         }
-        let from = c.s.corners.len();
         c.put(if day { &self.old.wild } else { &self.lands[2] }, Affine3A::IDENTITY);
         self.walking(c, x, house.1 - 2.05, gait, STRIDE, Stroll { green: day, open: if day { 0.75 } else { 0.0 }, ..default() });
         if day {
@@ -1451,7 +1433,7 @@ impl Story {
         }
         self.village(c, Self::LATER, true);
         let glow = c.to(vec3(house.0 + 0.1, 0.3, house.1 + 0.5));
-        c.lit(from, glow, 1.6, rgb(0xffb050), 3.0);
+        c.lit(glow, 1.6, rgb(0xffb050), 3.0);
         self.windows(c, 0.7);
         // Its breath in the cold.
         let nose = c.to(vec3(x + 6.1, 2.1, house.1 - 2.05));
@@ -1503,13 +1485,12 @@ impl Story {
         Self::frame(c, vec3(x + 0.5, land(x, z, true), z - 0.9), K);
         c.look(vec3(0.2, 0.7, 0.0), -PI / 2.0 + 0.30 + 0.006 * c.t, 0.42, 6.0, 5.4);
         self.sunset(c, rgb(0xffd090), rgb(0x8890d0));
-        let from = c.s.corners.len();
         c.put(&self.lands[2], Affine3A::IDENTITY);
         self.prints(c, 13);
         // She floats over the print and sings after them.
         let p = c.to(vec3(x + 0.1, land(x, z, true), z)) + vec3(0.0, 0.85 + 0.12 * (c.t * 1.2).sin(), 0.0);
         let violet = rgb(SPIRIT_COLORS[7]);
-        c.lit(from, p, 3.2, violet, 4.0);
+        c.lit(p, 3.2, violet, 4.0);
         props.orb(c.s, bone(p + Vec3::Y * 0.2, ry(-PI / 2.0 + 0.30 + 0.25 * (c.t * 0.7).sin())) * even(0.85), c.t, crate::props::Orb::Spirit(7));
         c.glow(p + Vec3::Y * 0.2, 1.5, violet, 0.8);
         for n in 0..4 {

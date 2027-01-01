@@ -500,10 +500,9 @@ impl Story {
         c.put(&self.old.wild, Affine3A::IDENTITY);
         let open = ease((c.t - 0.8) / 2.0) * (1.0 - 0.8 * (-((c.t - 4.2) * 5.0).powi(2)).exp());
         // The head turns to the side where the footprints are.
-        let from = c.s.corners.len();
         self.other(c, 0.0, 0.0, 0.0, 0.30, Stroll { open, ..Self::FRESH });
         let eye = c.to(vec3(5.0, 2.55, 0.85));
-        c.lit(from, eye + vec3(0.2, 0.1, 0.5), 2.0, rgb(0xffb040), 2.6 * open);
+        c.lit(eye + vec3(0.2, 0.1, 0.5), 2.0, rgb(0xffb040), 2.6 * open);
         c.glow(eye, 1.0, rgb(0xffa830), 0.7 * open);
         self.trodden(c);
     }
@@ -654,7 +653,7 @@ impl Story {
         c.root = root * bone(vec3(0.35, -0.16, 0.95), rx(0.20 + 0.02 * (c.t * 1.1).sin()));
         self.keeper(c, 7, 0.0, 0.0, 0.35, 0.0, [(0.0, 0.45), (0.0, 0.45)]);
         c.root = root;
-        c.lit(0, vec3(0.6, 1.2, 1.9), 2.6, rgb(0xd0b8ff), 1.6);
+        c.lit(vec3(0.6, 1.2, 1.9), 2.6, rgb(0xd0b8ff), 1.6);
         for n in 0..7 {
             let k = n as f32;
             self.keeper(c, n, -1.9 + 0.55 * k, -2.0 - 0.35 * (k * 1.3).sin().abs(), 2.9 + 0.3 * (k * 2.1).sin(), 0.0, DOWN);
@@ -751,7 +750,6 @@ impl Story {
             c.put(&h.gables, root * at(0.0, SIZES[n % 3].1, 0.0));
             self.roofs(c, n % 3, 1, root);
         }
-        let from = c.s.corners.len();
         // The hero steps out of the crowd to the well.
         let k = ease((c.t - 0.8) / 2.0);
         let place = vec2(1.15, 0.75).lerp(vec2(0.35, 0.40), k);
@@ -769,7 +767,7 @@ impl Story {
         c.put(&self.under.lamp, lamp * even(0.75));
         let shine = lamp.transform_point3(vec3(0.0, -0.22, 0.0));
         c.glow(shine, 0.65, rgb(0xffc060), 0.6);
-        c.lit(from, shine + Vec3::Z * 0.2, 1.8, rgb(0xffc070), 2.0);
+        c.lit(shine + Vec3::Z * 0.2, 1.8, rgb(0xffc070), 2.0);
         for (n, (x, z)) in [(-1.75, 0.35), (-1.45, -0.65), (1.35, -0.60), (1.75, 0.15), (-1.05, 1.15), (1.95, 0.95)].into_iter().enumerate() {
             let to = place - vec2(x, z);
             let cheer = ease((c.t - 2.6 - 0.2 * n as f32) / 0.6) * if n % 2 == 0 { 0.8 } else { 0.25 };
@@ -793,7 +791,7 @@ impl Story {
         let shine = p - Vec3::Y * 0.3;
         c.glow(shine, 1.0, rgb(0xffc060), 0.6);
         c.view.lamps.push((shine + Vec3::Z * 0.4, 4.5, rgb(0xffb860)));
-        c.lit(0, shine + Vec3::Z * 0.7, 3.6, rgb(0xffc070), 2.2);
+        c.lit(shine + Vec3::Z * 0.7, 3.6, rgb(0xffc070), 2.2);
     }
 
     fn days(&self, c: &mut Shot, props: &Props) {
@@ -828,11 +826,10 @@ impl Story {
     fn whole(&self, c: &mut Shot, models: &Models, props: &Props, hero: (Kind, u8, u8)) {
         c.look(vec3(0.0, 1.20, 0.0), 0.12 * (c.t * 0.15).sin(), 0.24, 4.9, 5.2);
         self.cave(c);
-        let from = c.s.corners.len();
         let pose = Pose { time: c.t, cast: 0.25 + 0.10 * (c.t * 1.9).sin(), ..default() };
         models.hero_in(c.s, hero.0, hero.1, hero.2, bone(vec3(-0.35, 0.02, 0.45), ry(0.25)) * even(0.72), pose, PLAIN);
         props.climber(c.s, bone(vec3(0.75, 0.02, 0.30), ry(-0.35)) * even(1.05), c.t, 0.0);
-        c.lit(from, vec3(0.3, 1.8, 2.2), 3.6, rgb(0xffe0b0), 1.8);
+        c.lit(vec3(0.3, 1.8, 2.2), 3.6, rgb(0xffe0b0), 1.8);
         self.around(c, props, Vec3::Y * 0.2);
         self.rings(c, vec3(-0.1, 1.0, 0.4), 2.0, 1.0);
     }

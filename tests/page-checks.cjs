@@ -479,15 +479,24 @@ async function speed() {
   const looks = () => p.evaluate(() => mock.orders.filter((o) => o.t === "look").map((o) => [o.quality, +o.ratio.toFixed(2)]));
   const ms = (n) => p.evaluate((n) => (mock.hud.ms = n), n);
   const until = (n) => p.waitForFunction((n) => mock.orders.filter((o) => o.t === "look").length >= n, n, { timeout: 15_000 });
-  assert.deepEqual(await looks(), [[2, 1]]);
+  assert.deepEqual(await looks(), [[3, 1]], "a new phone tries the best");
   await ms(24), await until(2);
-  assert.deepEqual((await looks())[1], [2, 0.8], "fewer dots first");
+  assert.deepEqual((await looks())[1], [3, 0.8], "fewer dots first");
   await ms(20), await until(3);
-  assert.deepEqual((await looks())[2], [1, 1], "then no glow");
+  assert.deepEqual((await looks())[2], [2, 1], "then one lower");
+  assert.match(await p.evaluate(() => document.getElementById("picture").options[0].text), /now high/, "the settings say so");
   await until(4), await until(5);
-  assert.deepEqual((await looks()).slice(3), [[1, 0.8], [1, 1]], "fewer dots were no help");
+  assert.deepEqual((await looks()).slice(3), [[2, 0.8], [2, 1]], "fewer dots were no help");
   await p.waitForTimeout(5000);
   assert.equal((await looks()).length, 5, "and it stays like that");
+  const again = async (days) => {
+    await p.evaluate((d) => (localStorage["heart-of-the-titan/quality-found"] = `1 ${Math.floor(Date.now() / 864e5) - d}`), days);
+    await p.reload();
+    await until(1);
+    return (await looks())[0][0];
+  };
+  assert.equal(await again(3), 1, "the next visit begins with what worked");
+  assert.equal(await again(20), 2, "and weeks later tries one better");
   await p.context().close();
   console.log("the picture follows the speed");
 }

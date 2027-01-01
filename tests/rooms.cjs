@@ -39,10 +39,10 @@ async function choose(p) {
   const base = `http://localhost:${server.address().port}/?quality=0${real ? "" : "&net=local"}`;
   const first = await launch();
   const browsers = [first, real ? await launch() : first];
-  const shared = await first.newContext({ viewport: { width: 240, height: 420 } });
+  const shared = await first.newContext({ viewport: { width: 320, height: 568 } });
   const pages = [];
   for (const b of browsers) {
-    const c = real ? await b.newContext({ viewport: { width: 240, height: 420 } }) : shared;
+    const c = real ? await b.newContext({ viewport: { width: 320, height: 568 } }) : shared;
     const p = await c.newPage();
     p.on("pageerror", (e) => console.log("page error:", e.message));
     pages.push(p);

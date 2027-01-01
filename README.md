@@ -41,7 +41,7 @@ run is the same list.
 
 `sim` must stay deterministic: no floating-point numbers, no hash maps, no clock.
 
-The page lowers the picture quality by itself when frames take too long: fewer dots first, then no glow. `?quality=0`, `1` or `2` sets it by hand.
+The page starts with the best picture and lowers it by itself when frames take too long: fewer dots first, then one quality lower. It remembers what the phone could do, and tries one better after two weeks. `?quality=0` to `3` sets it by hand.
 
 ## Development
 

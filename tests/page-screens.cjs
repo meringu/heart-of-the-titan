@@ -29,6 +29,7 @@ const SCREENS = {
   first: { run: {} },
   omen: { omens: true, run: {} },
   "omen-long": { omens: true, run: {}, then: () => mock.set({ offer: { ...mock.hud.offer, n: 1, cards: [mock.card({ t: "omen", omen: "TwoVoices" }), mock.card({ t: "omen", omen: "UneasyGround" })] } }) },
+  "omen-hurry": { omens: true, party: 2, run: {}, then: () => ((mock.hud.heroes[1].person = true), mock.set({ offer: { ...mock.hud.offer, n: 1, cards: ["TwoVoices", "UneasyGround", "TwoVoices"].map((omen) => mock.card({ t: "omen", omen })) } })) },
   "omen-wait": { party: 2, run: { offer: null, omen: null }, then: () => (mock.hud.heroes[1].choosing = true) },
   "first-late": { party: 3, run: {}, then: () => ((mock.hud.heroes[1].person = true), (mock.hud.heroes[2].choosing = true)) },
   art: { run: CLEAR, then: () => mock.set({ offer: { kind: "art", spirit: null, event: null, station: false, leave: true, reroll: false, cards: mock.arts("Ember").slice(0, 3).map((art) => mock.card({ t: "art", art })) } }) },

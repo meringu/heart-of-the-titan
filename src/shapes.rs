@@ -1,5 +1,6 @@
 //! Low-detail models made in code: every triangle is flat and has one colour.
 
+use crate::library;
 use bevy::{
     asset::RenderAssetUsages,
     math::Affine3A,
@@ -8,6 +9,7 @@ use bevy::{
     render::render_resource::{PrimitiveTopology, VertexFormat},
 };
 use half::f16;
+use std::cell::Cell;
 
 /// Linear red, green and blue, and how much the surface glows.
 pub type Paint = [f32; 4];
@@ -61,18 +63,29 @@ pub struct Corner {
     pub normal: Vec3,
     pub paint: Paint,
     pub sway: f32,
+    /// How much of the light is hidden by other parts of the model.
+    pub dim: f32,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Clay {
     pub corners: Vec<Corner>,
+    /// Where library.rs has it.
+    pub slot: Cell<u32>,
+}
+
+impl Clone for Clay {
+    /// The copy may become something else, so it gets a place of its own.
+    fn clone(&self) -> Self {
+        Clay { corners: self.corners.clone(), slot: Cell::default() }
+    }
 }
 
 impl Clay {
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, paint: Paint) {
         let normal = (b - a).cross(c - a).normalize_or_zero();
         if normal != Vec3::ZERO {
-            self.corners.extend([a, b, c].map(|at| Corner { at, normal, paint, sway: 0.0 }));
+            self.corners.extend([a, b, c].map(|at| Corner { at, normal, paint, sway: 0.0, dim: 0.0 }));
         }
     }
 
@@ -174,6 +187,13 @@ impl Clay {
         self
     }
 
+    /// Works out how much light the parts of the model take from each other.
+    pub fn dimmed(mut self) -> Self {
+        let light = library::shading(&self.corners);
+        self.corners.iter_mut().zip(light).for_each(|(c, l)| c.dim = 1.0 - l.0);
+        self
+    }
+
     pub fn mesh(&self) -> Mesh {
         mesh_of(&self.corners, 3)
     }
@@ -207,7 +227,7 @@ pub fn mesh_of(corners: &[Corner], room: usize) -> Mesh {
         at.push(c.at.into());
         normal.push(small_normal);
         paint.push(small_paint);
-        uv.push([if c.sway == 0.0 { f16::ZERO } else { f16::from_f32(c.sway) }, f16::ZERO]);
+        uv.push([c.sway, c.dim].map(|v| if v == 0.0 { f16::ZERO } else { f16::from_f32(v) }));
     }
     at.resize(n, [0.0; 3]);
     normal.resize(n, [0; 4]);

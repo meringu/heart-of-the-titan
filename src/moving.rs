@@ -1,30 +1,72 @@
-//! The two meshes that change with every frame: everything that moves, and the sparks. The engine would make a new buffer
-//! for a mesh each time it changes, and phones stutter when buffers come and go. So both keep theirs for as long as the
-//! corners fit, and are written straight into it.
+//! What changes with every frame. The engine would make a new buffer for a mesh or a picture each time it changes, and
+//! phones stutter when buffers come and go. So these keep theirs for as long as everything fits, and are written straight
+//! into it.
 
-use crate::shapes::Corner;
 use bevy::{
     prelude::*,
-    render::{Render, RenderApp, RenderSystems, mesh::allocator::MeshAllocator, renderer::RenderQueue},
+    render::{
+        Render, RenderApp, RenderSystems,
+        mesh::allocator::MeshAllocator,
+        render_asset::RenderAssets,
+        render_resource::{Extent3d, Origin3d, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect},
+        renderer::RenderQueue,
+        texture::GpuImage,
+    },
 };
 use half::f16;
 use std::cell::RefCell;
 
-/// The size of a corner in the buffer: what a mesh with these attributes has, in the order of their numbers.
-const SIZE: usize = 28;
+/// The sizes of a corner in both buffers: a number for the stage, and for a spark what sparks::mesh_for has.
+const SIZES: [usize; 2] = [4, 28];
 
 #[derive(Default)]
-pub struct Pack {
-    pub bytes: Vec<u8>,
+struct Pack {
+    bytes: Vec<u8>,
     /// How many corners the buffer has.
     room: usize,
     /// How many corners were drawn last. Fewer now, and the rest has to be emptied.
     drawn: usize,
 }
 
+/// Textures of numbers, with 16 bytes to a dot.
+#[derive(Clone, Copy)]
+pub enum Sheet {
+    /// The corners of all models.
+    Models,
+    /// Where the parts of this frame stand.
+    Parts,
+    /// The particles.
+    Motes,
+}
+const DOT: usize = 16;
+
+/// Bytes on their way to a sheet, and the dot they begin at.
+#[derive(Default)]
+struct Mail {
+    letters: Vec<(u32, usize)>,
+    bytes: Vec<u8>,
+}
+
 thread_local! {
     /// The stage and the sparks. Filled by the game, and read when the frame is drawn, on the same thread.
     static PACKS: RefCell<[Pack; 2]> = RefCell::default();
+    static MAIL: RefCell<[Mail; 3]> = RefCell::default();
+}
+
+/// Writes `bytes` into a sheet from a dot on, when the next frame is drawn.
+pub fn send(sheet: Sheet, from: u32, bytes: &[u8]) {
+    MAIL.with_borrow_mut(|m| {
+        let m = &mut m[sheet as usize];
+        // Only the newest places of the parts matter.
+        if matches!(sheet, Sheet::Parts) {
+            m.letters.clear();
+            m.bytes.clear();
+        }
+        if !bytes.is_empty() {
+            m.letters.push((from, bytes.len()));
+            m.bytes.extend_from_slice(bytes);
+        }
+    });
 }
 
 type Fill<'a> = &'a mut dyn FnMut(&mut Vec<u8>);
@@ -37,38 +79,17 @@ pub fn fill(fill: [Fill; 2], steps: [usize; 2], fresh: bool) -> [Option<usize>; 
         for (i, (p, fill)) in packs.iter_mut().zip(fill).enumerate() {
             p.bytes.clear();
             fill(&mut p.bytes);
-            let n = p.bytes.len() / SIZE;
+            let n = p.bytes.len() / SIZES[i];
             if n > p.room || p.room == 0 || (fresh && p.room > steps[i].max(n * 2)) {
                 p.room = n.max(1).next_multiple_of(steps[i]);
                 p.drawn = 0;
                 out[i] = Some(p.room);
             }
-            p.bytes.resize(n.max(p.drawn) * SIZE, 0);
+            p.bytes.resize(n.max(p.drawn) * SIZES[i], 0);
             p.drawn = n;
         }
     });
     out
-}
-
-/// Adds a corner of a solid thing.
-pub fn pack(corners: &[Corner], out: &mut Vec<u8>) {
-    out.reserve(corners.len() * SIZE);
-    let (mut normal, mut small_normal) = (Vec3::ZERO, [0; 4]);
-    let (mut paint, mut small_paint) = ([0.0; 4], [0; 8]);
-    for c in corners {
-        // Flat triangles repeat themselves, so each is worked out once.
-        if c.normal != normal {
-            normal = c.normal;
-            let v = (normal * 127.0).round();
-            small_normal = [v.x as i8 as u8, v.y as i8 as u8, v.z as i8 as u8, 0];
-        }
-        if c.paint != paint {
-            paint = c.paint;
-            small_paint = halves(paint);
-        }
-        let sway = if c.sway == 0.0 { [0; 2] } else { f16::from_f32(c.sway).to_le_bytes() };
-        corner(out, c.at, small_normal, [sway[0], sway[1], 0, 0], small_paint);
-    }
 }
 
 pub fn halves(paint: [f32; 4]) -> [u8; 8] {
@@ -79,9 +100,9 @@ pub fn halves(paint: [f32; 4]) -> [u8; 8] {
     out
 }
 
-/// `a` and `b` are the normal and the first pair of a solid corner, or both pairs of a spark.
+/// A corner of a spark. `a` and `b` are its two pairs of numbers.
 pub fn corner(out: &mut Vec<u8>, at: Vec3, a: [u8; 4], b: [u8; 4], paint: [u8; 8]) {
-    let mut c = [0; SIZE];
+    let mut c = [0; SIZES[1]];
     c[0..4].copy_from_slice(&at.x.to_le_bytes());
     c[4..8].copy_from_slice(&at.y.to_le_bytes());
     c[8..12].copy_from_slice(&at.z.to_le_bytes());
@@ -91,25 +112,56 @@ pub fn corner(out: &mut Vec<u8>, at: Vec3, a: [u8; 4], b: [u8; 4], paint: [u8; 8
     out.extend_from_slice(&c);
 }
 
-/// The meshes of the stage and the sparks.
+/// The meshes of the stage and the sparks, and the sheets.
 #[derive(Resource)]
-struct Targets([AssetId<Mesh>; 2]);
+struct Targets([AssetId<Mesh>; 2], [AssetId<Image>; 3]);
 
-pub fn load(app: &mut App, meshes: [AssetId<Mesh>; 2]) {
+pub fn load(app: &mut App, meshes: [AssetId<Mesh>; 2], sheets: [AssetId<Image>; 3]) {
     let render = app.sub_app_mut(RenderApp);
-    render.insert_resource(Targets(meshes));
+    render.insert_resource(Targets(meshes, sheets));
     render.add_systems(Render, write.in_set(RenderSystems::PrepareResources));
 }
 
-fn write(targets: Res<Targets>, buffers: Res<MeshAllocator>, queue: Res<RenderQueue>) {
+fn write(targets: Res<Targets>, buffers: Res<MeshAllocator>, images: Res<RenderAssets<GpuImage>>, queue: Res<RenderQueue>) {
     PACKS.with_borrow(|packs| {
-        for (p, id) in packs.iter().zip(&targets.0) {
+        for (i, (p, id)) in packs.iter().zip(&targets.0).enumerate() {
             if let Some(s) = buffers.mesh_vertex_slice(id)
                 && s.range.len() == p.room
                 && !p.bytes.is_empty()
             {
-                queue.write_buffer(s.buffer, s.range.start as u64 * SIZE as u64, &p.bytes);
+                queue.write_buffer(s.buffer, s.range.start as u64 * SIZES[i] as u64, &p.bytes);
             }
+        }
+    });
+    MAIL.with_borrow_mut(|mail| {
+        for (m, id) in mail.iter_mut().zip(&targets.1) {
+            let Some(image) = images.get(*id) else { continue };
+            let wide = image.texture_descriptor.size.width;
+            let mut bytes = &m.bytes[..];
+            for (from, len) in &m.letters {
+                let (mut from, mut left) = (*from, (len / DOT) as u32);
+                while left > 0 {
+                    let x = from % wide;
+                    // The rest of this row, or as many whole rows as there are.
+                    let (w, h) = if x > 0 || left < wide { (left.min(wide - x), 1) } else { (wide, left / wide) };
+                    let (now, later) = bytes.split_at((w * h) as usize * DOT);
+                    queue.write_texture(
+                        TexelCopyTextureInfo {
+                            texture: &image.texture,
+                            mip_level: 0,
+                            origin: Origin3d { x, y: from / wide, z: 0 },
+                            aspect: TextureAspect::All,
+                        },
+                        now,
+                        TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * DOT as u32), rows_per_image: None },
+                        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                    );
+                    bytes = later;
+                    (from, left) = (from + w * h, left - w * h);
+                }
+            }
+            m.letters.clear();
+            m.bytes.clear();
         }
     });
 }

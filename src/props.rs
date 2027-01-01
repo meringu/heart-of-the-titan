@@ -1,6 +1,6 @@
 //! What stands in rooms, helps the heroes or marks a door.
 
-use crate::{catalog::SPIRIT_COLORS, creatures::*, shapes::*};
+use crate::{catalog::SPIRIT_COLORS, creatures::*, library::Stage, shapes::*};
 use bevy::{math::Affine3A, prelude::*};
 use std::f32::consts::{PI, TAU};
 
@@ -1282,6 +1282,19 @@ fn bush() -> [Clay; 2] {
 }
 
 impl Props {
+    pub fn all(&self) -> impl Iterator<Item = &Clay> {
+        let few: [&[Clay]; 20] = [
+            &self.grub, &self.queen, &self.lantern, &self.bell, &self.fire, &self.merchant, &self.nerve, &self.gate, &self.orbs,
+            &self.bearer, &self.walls, &self.bush, &self.doll, &self.climber, &self.rope, &self.omen, &self.spirits,
+            &self.doors[0], &self.doors[1], &self.doors[2],
+        ];
+        (few.into_iter().flatten())
+            .chain(&self.doors[3])
+            .chain(self.shrines.iter().flatten())
+            .chain(self.plates.iter().flatten().map(|p| &p.1))
+            .chain([&self.below])
+    }
+
     /// An old climber who carries a light through the room. `steps` is the distance walked, `hurt` is 1 at a hit and
     /// falls to 0.
     pub fn bearer(&self, s: &mut Stage, root: Affine3A, time: f32, steps: f32, hurt: f32) {

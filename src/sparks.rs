@@ -1,7 +1,7 @@
-//! Light, rings, bars and particles: flat shapes that are drawn over the scene in one go.
+//! Light, rings, bars and ribbons: flat shapes that are drawn over the scene in one go. And particles.
 
 use crate::{
-    moving,
+    moving::{self, Sheet},
     shapes::{self, Dice, Paint},
 };
 use bevy::{
@@ -32,6 +32,14 @@ pub enum Shape {
     /// With a number that makes each one different.
     Puddle(f32),
     Zap(f32),
+    /// Bright at its top, fading towards its bottom.
+    Ribbon,
+    /// Light that falls into the room, with a number that makes each one different.
+    Shaft(f32),
+    /// A torn mark on the ground, the same.
+    Mark(f32),
+    /// Soft shade under a thing.
+    Shade,
 }
 
 impl Shape {
@@ -50,29 +58,41 @@ impl Shape {
             Shape::Gaps(k) => [10.0, k],
             Shape::Puddle(k) => [11.0, k],
             Shape::Zap(k) => [12.0, k],
+            Shape::Ribbon => [13.0, 0.0],
+            Shape::Shaft(k) => [14.0, k],
+            Shape::Mark(k) => [15.0, k],
+            Shape::Shade => [16.0, 0.0],
         }
     }
 }
 
-struct Mote {
-    at: Vec3,
-    vel: Vec3,
-    age: f32,
-    life: f32,
-    size: f32,
-    paint: Paint,
-    fall: f32,
-    shape: Shape,
-}
+/// Most particles at once, for each quality of the picture.
+const MOST: [u32; 4] = [340, 680, 2040, 4080];
+/// Particles in a row of their texture, with three dots each, and rows.
+pub const MOTES_WIDE: u32 = 340;
+pub const MOTE_ROWS: u32 = 12;
 
-#[derive(Default)]
 pub struct Sparks {
     /// The corners as moving.rs has them.
     pub bytes: Vec<u8>,
-    motes: Vec<Mote>,
+    /// The particles that began in this frame, 48 bytes each, and the place of the next one.
+    born: Vec<u8>,
+    next: u32,
+    /// How many there can be. The mesh has to have as many.
+    pub most: u32,
+    /// Seconds, standing still when the game does.
+    pub clock: f32,
     pub right: Vec3,
     pub up: Vec3,
     pub eye: Vec3,
+}
+
+impl Default for Sparks {
+    /// Nothing flies any more.
+    fn default() -> Self {
+        moving::send(Sheet::Motes, 0, &vec![0; (MOTES_WIDE * MOTE_ROWS) as usize * 48]);
+        Sparks { bytes: vec![], born: vec![], next: 0, most: MOST[2], clock: 0.0, right: Vec3::X, up: Vec3::Y, eye: Vec3::Z }
+    }
 }
 
 /// Light of a colour, `k` times as strong. It adds to what is behind it.
@@ -88,10 +108,6 @@ pub fn cover(p: Paint, k: f32) -> Paint {
 impl Sparks {
     pub fn quad(&mut self, at: Vec3, right: Vec3, up: Vec3, shape: Shape, paint: Paint) {
         const UV: [[f32; 2]; 6] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-        let pair = |v: [f32; 2]| {
-            let [a, b] = v.map(|v| f16::from_f32(v).to_le_bytes());
-            [a[0], a[1], b[0], b[1]]
-        };
         let (paint, code) = (moving::halves(paint), pair(shape.code()));
         for uv in UV {
             moving::corner(&mut self.bytes, at + right * uv[0] + up * uv[1], pair(uv), code, paint);
@@ -121,58 +137,89 @@ impl Sparks {
         self.quad(at, self.right * w * 0.5 * k, self.up * height * 0.5 * k, Shape::Bar((w / height).max(0.8)), paint);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn mote(&mut self, at: Vec3, vel: Vec3, life: f32, size: f32, paint: Paint, fall: f32, shape: Shape) {
-        if self.motes.len() < 500 {
-            self.motes.push(Mote { at, vel, age: 0.0, life, size, paint, fall, shape });
+    /// A strip `width` wide through points, from where it is brightest to where it ends.
+    pub fn ribbon(&mut self, points: &[Vec3], width: f32, paint: Paint) {
+        let side = |n: usize| {
+            let along = points[(n + 1).min(points.len() - 1)] - points[n.saturating_sub(1)];
+            along.cross(self.eye - points[n]).normalize_or_zero() * width * 0.5
+        };
+        let (colour, code) = (moving::halves(paint), pair(Shape::Ribbon.code()));
+        let share = |n: usize| 1.0 - 2.0 * n as f32 / (points.len() - 1).max(1) as f32;
+        for n in 1..points.len() {
+            let (a, b) = (side(n - 1), side(n));
+            let (from, to) = (points[n - 1], points[n]);
+            let four = [(from - a, -1.0, share(n - 1)), (from + a, 1.0, share(n - 1)), (to + b, 1.0, share(n)), (to - b, -1.0, share(n))];
+            for i in [0, 1, 2, 0, 2, 3] {
+                let (at, x, y) = four[i];
+                moving::corner(&mut self.bytes, at, pair([x, y]), code, colour);
+            }
         }
     }
 
+    /// A particle: where it begins and how fast, seconds it lives, its size, and how it falls. It can be a glow, a disc or
+    /// a petal. mote.wesl moves it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mote(&mut self, at: Vec3, vel: Vec3, life: f32, size: f32, paint: Paint, fall: f32, shape: Shape) {
+        if self.born.len() / 48 >= self.most as usize {
+            return;
+        }
+        for v in [at.x, at.y, at.z, self.clock, vel.x, vel.y, vel.z, life] {
+            self.born.extend_from_slice(&v.to_le_bytes());
+        }
+        self.born.extend_from_slice(&moving::halves(paint));
+        self.born.extend_from_slice(&size.to_le_bytes());
+        self.born.extend_from_slice(&pair([fall, shape.code()[0]]));
+    }
+
+    /// Sparks that fly apart, more of them the better the picture is.
     pub fn burst(&mut self, dice: &mut Dice, at: Vec3, n: u32, speed: f32, size: f32, paint: Paint) {
-        for _ in 0..n {
+        let (n, size) = match self.most {
+            4080 => (n * 4, size * 0.66),
+            2040 => (n * 2, size * 0.82),
+            _ => (n, size),
+        };
+        for i in 0..n {
             let v = (dice.flat() + Vec3::Y * dice.range(0.1, 1.3)) * dice.range(0.4, 1.0) * speed;
-            let (life, size) = (dice.range(0.3, 0.8), size * dice.range(0.6, 1.3));
-            self.mote(at, v, life, size, paint, 5.0, Shape::Glow);
+            // A few stay behind as embers.
+            let ember = i % 5 == 4;
+            let (life, size) = (dice.range(0.3, 0.8) * if ember { 2.2 } else { 1.0 }, size * dice.range(0.5, 1.3) * if ember { 0.6 } else { 1.0 });
+            self.mote(at, v, life, size, paint, if ember { 1.0 } else { 5.0 }, Shape::Glow);
         }
     }
 
     /// Takes back what was drawn in this frame.
     pub fn forget(&mut self) {
         self.bytes.clear();
+        self.born.clear();
     }
 
-    pub fn step(&mut self, dt: f32) {
+    pub fn step(&mut self, dt: f32, quality: u8) {
         self.forget();
-        for m in &mut self.motes {
-            m.age += dt;
-            m.vel.y -= m.fall * dt;
-            m.vel *= 1.0 - (1.6 * dt).min(0.5);
-            m.at += m.vel * dt;
-            if m.at.y < 0.05 {
-                m.at.y = 0.05;
-                m.vel.y = 0.0;
-            }
+        self.clock += dt;
+        let most = MOST[quality.min(3) as usize];
+        if most != self.most {
+            self.most = most;
+            self.next = 0;
         }
-        self.motes.retain(|m| m.age < m.life);
     }
 
-    pub fn draw_motes(&mut self) {
-        let motes = std::mem::take(&mut self.motes);
-        for m in &motes {
-            let t = m.age / m.life;
-            let k = (1.0 - t) * (t * 12.0).min(1.0);
-            let paint = m.paint.map(|c| c * k);
-            if let Shape::Petal = m.shape {
-                let a = m.age * 3.0 + m.life * 20.0;
-                let (r, u) = (self.right * a.cos() + self.up * a.sin(), self.up * a.cos() - self.right * a.sin());
-                self.quad(m.at, r * m.size * (a * 0.7).sin(), u * m.size, m.shape, paint);
-            } else {
-                self.facing(m.at, m.size, m.shape, paint);
-            }
+    /// Hands the new particles over to be drawn. They take the places of the oldest.
+    pub fn send(&mut self) {
+        let mut left = &self.born[..];
+        while !left.is_empty() {
+            let n = (left.len() / 48).min((self.most - self.next) as usize);
+            let (now, later) = left.split_at(n * 48);
+            moving::send(Sheet::Motes, self.next * 3, now);
+            self.next = (self.next + n as u32) % self.most;
+            left = later;
         }
-        self.motes = motes;
+        self.born.clear();
     }
+}
 
+fn pair(v: [f32; 2]) -> [u8; 4] {
+    let [a, b] = v.map(|v| f16::from_f32(v).to_le_bytes());
+    [a[0], a[1], b[0], b[1]]
 }
 
 /// A mesh with room for this many corners.
