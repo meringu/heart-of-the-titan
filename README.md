@@ -55,6 +55,7 @@ node tests/page.cjs                  # the page alone, with a stand-in for the g
 trunk build && node tests/touch.cjs  # thumb controls
 node tests/loading.cjs               # starts however slowly each file arrives; try it on a release build too
 node tests/smooth.cjs                # nothing large is made anew while playing
+node tests/session.cjs               # every hero can be seen after all scenes and looks
 node tests/rooms.cjs local           # a run between two pages
 node tests/rooms.cjs real            # the same through the public relays
 ```

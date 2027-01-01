@@ -246,6 +246,8 @@ pub struct Game {
     props: Props,
     /// All of their models are in the library.
     prepared: bool,
+    /// Another run begins, or the last one is over.
+    calm_moment: bool,
     pub stage: Stage,
     pub sparks: Sparks,
     dice: Dice,
@@ -303,6 +305,7 @@ impl Default for Game {
             beasts: Beasts::default(),
             props: Props::default(),
             prepared: false,
+            calm_moment: false,
             stage: Stage::default(),
             sparks: Sparks::default(),
             dice: Dice(31337),
@@ -537,6 +540,7 @@ impl Game {
         self.snap = true;
         self.shake = 0.0;
         self.built = None;
+        self.calm_moment = true;
     }
 
     /// How far the colours part at the edges of the picture, more when the ground shakes.
@@ -647,9 +651,12 @@ impl Game {
 
     /// `aspect` is width divided by height.
     pub fn frame(&mut self, now: u64, dt: f32, aspect: f32) {
+        self.stage.clear();
+        if library::tidy(std::mem::take(&mut self.calm_moment)) {
+            self.prepared = false;
+        }
         self.prepare();
         self.aspect = aspect;
-        self.stage.clear();
         self.lamps = [(Vec3::ZERO, 0.0, [0.0; 4]); 12];
         self.lit = 0;
         if let Some(tale) = self.tale {

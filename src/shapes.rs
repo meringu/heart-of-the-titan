@@ -70,8 +70,8 @@ pub struct Corner {
 #[derive(Default)]
 pub struct Clay {
     pub corners: Vec<Corner>,
-    /// Where library.rs has it.
-    pub slot: Cell<u32>,
+    /// Where library.rs has it, after the number of the edition.
+    pub slot: Cell<(u32, u32)>,
 }
 
 impl Clone for Clay {

@@ -24,6 +24,8 @@ struct Library {
     used: u32,
     /// Models in other colours, by the place of the first and the number of the skin.
     dressed: HashMap<(u32, u8), (u32, u32)>,
+    /// Goes up when the library starts over. Places from before don't count any more.
+    edition: u32,
     full: bool,
 }
 
@@ -35,9 +37,6 @@ fn store(corners: &[Corner]) -> (u32, u32) {
     LIBRARY.with_borrow_mut(|l| {
         let n = corners.len() as u32;
         if l.used + n > WIDE * ROWS {
-            if !l.full {
-                warn!("there is no room for more models");
-            }
             l.full = true;
             return (0, 0);
         }
@@ -64,17 +63,37 @@ fn store(corners: &[Corner]) -> (u32, u32) {
     })
 }
 
+/// Empties the library when a model didn't fit, or when it is half full and `calm` says that nobody would notice.
+/// Models move in again when they are drawn. All scenes and all skins together are more than there is room for.
+/// Only for when nothing is on the stage. Says whether it did.
+pub fn tidy(calm: bool) -> bool {
+    LIBRARY.with_borrow_mut(|l| {
+        let now = l.full || (calm && l.used > WIDE * ROWS / 2);
+        if now {
+            *l = Library { used: 1, edition: l.edition + 1, ..Default::default() };
+        }
+        now
+    })
+}
+
+fn place_of(clay: &Clay) -> u32 {
+    let (edition, place) = clay.slot.get();
+    if LIBRARY.with_borrow(|l| l.edition == edition) { place } else { 0 }
+}
+
 /// Where a model is, as its first corner and how many it has. It moves in when it is first asked for.
 fn find(clay: &Clay) -> (u32, u32) {
-    if clay.slot.get() == 0 && !clay.corners.is_empty() {
-        clay.slot.set(store(&clay.corners).0);
+    let mut place = place_of(clay);
+    if place == 0 && !clay.corners.is_empty() {
+        place = store(&clay.corners).0;
+        clay.slot.set((LIBRARY.with_borrow(|l| l.edition), place));
     }
-    (clay.slot.get(), if clay.slot.get() == 0 { 0 } else { clay.corners.len() as u32 })
+    (place, if place == 0 { 0 } else { clay.corners.len() as u32 })
 }
 
 /// Brings a model in before anyone asks for it. Gives how many corners that was, or 0 when it was there already.
 pub fn prepare(clay: &Clay) -> usize {
-    if clay.slot.get() > 0 {
+    if place_of(clay) > 0 {
         return 0;
     }
     find(clay).1 as usize
@@ -88,6 +107,9 @@ fn find_dressed(clay: &Clay, skin: u8) -> (u32, u32) {
     }
     let corners: Vec<Corner> = clay.corners.iter().map(|c| Corner { paint: dressed(c.paint, c.normal, skin), ..*c }).collect();
     let found = store(&corners);
+    if found.1 == 0 {
+        return find(clay);
+    }
     LIBRARY.with_borrow_mut(|l| l.dressed.insert(key, found));
     found
 }
