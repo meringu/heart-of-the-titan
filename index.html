@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+  <meta name="theme-color" content="#170b13">
+  <meta name="description" content="The hill behind the village is a Titan, and it is waking up. Climb down the well with up to two friends and stop its heart. A run takes about 15 minutes, on a phone, with one thumb.">
+  <meta property="og:title" content="Heart of the Titan">
+  <meta property="og:description" content="The hill behind the village is a Titan, and it is waking up. Climb down the well with up to two friends and stop its heart. A run takes about 15 minutes.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://heart-of-the-titan.henare.dev/">
+  <meta property="og:image" content="https://heart-of-the-titan.henare.dev/web/share.jpg">
+  <meta property="og:image:alt" content="A small hero inside the Titan, in front of its glowing heart">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://heart-of-the-titan.henare.dev/">
+  <title>Heart of the Titan</title>
+  <link rel="manifest" href="web/manifest.webmanifest">
+  <link rel="icon" href="web/icon.svg">
+  <link rel="apple-touch-icon" href="web/icon-180.png">
+  <link rel="preload" href="web/fonts/grenze-gotisch-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="web/style.css">
+  
+<script type="module">
+async function __trunkInitializer(init, source, sourceSize, initializer, initWithObject, compressAlgorithm) {
+  if (initializer === undefined) {
+    return await init(initWithObject ? { module_or_path: source } : source);
+  }
+
+  const {
+    onStart, onProgress, onComplete, onSuccess, onFailure
+  } = initializer;
+
+  onStart?.();
+
+  const response = fetch(source)
+      .then((response) => {
+        const headers = response.headers;
+        const status = response.status;
+        const statusText = response.statusText;
+
+        const total = sourceSize;
+        let current = 0;
+
+        let reader = undefined;
+        if (compressAlgorithm) {
+          reader = response.body.pipeThrough(new DecompressionStream(compressAlgorithm)).getReader();
+        } else {
+          reader = response.body.getReader();
+        }
+
+        const stream = new ReadableStream({
+          start(controller) {
+            function push() {
+              reader.read().then(({done, value}) => {
+                if (done) {
+                  // With compression, `current` counts decompressed bytes and is not comparable to `total`.
+                  // Without it, a stream which ended early must not be reported as complete.
+                  if (compressAlgorithm || current >= total) {
+                    onProgress?.({current: total, total});
+                  }
+                  controller.close();
+                  return;
+                }
+
+                current += value.byteLength;
+                onProgress?.({current, total});
+                controller.enqueue(value);
+                push();
+              }, (error) => controller.error(error));
+            }
+
+            push();
+          },
+        });
+
+        return {
+          stream, init: {
+            headers, status, statusText
+          }
+        };
+      })
+      .then(({stream, init}) =>
+          new Response(stream, init),
+      );
+
+  return init(initWithObject ? { module_or_path: response } : response)
+      .then((value) => {
+        onComplete?.();
+        onSuccess?.(value);
+        return value;
+      }, (reason) => {
+        onComplete?.();
+        onFailure?.(reason);
+        return reason;
+      });
+}
+
+
+import init, * as bindings from './heart-of-the-titan-06cbc24f6429f54f.js';
+import initializer from './loading-25cc8d67f952ed93.js';
+
+window.wasmBindings = bindings;
+
+let wasm;
+try {
+    wasm = await __trunkInitializer(init, './heart-of-the-titan-8ee7036f29add533_bg.wasm', 46281026, initializer(), true);
+} catch (error) {
+    dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
+    throw error;
+}
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+  
+<link rel="modulepreload" href="./heart-of-the-titan-06cbc24f6429f54f.js" crossorigin="anonymous" integrity="sha384-GvtWJZgvD66s/vFAJXnON/w89h2Ql01tqLD7HTYOFHfWwBiJi00m14EBFLua3h0N"><link rel="modulepreload" href="./loading-25cc8d67f952ed93.js" crossorigin="anonymous" integrity="sha384-+xooSGIUbMfcHGWYEci0+MuDzgz5YTer0RdKhwmH80Qy/zABVlNuooAshOHxtEkS"><link rel="preload" href="./heart-of-the-titan-8ee7036f29add533_bg.wasm" crossorigin="anonymous" integrity="sha384-+YIFfGrZ1mITuRGxDMlegTmGiA1w98sVezv8iRhXXmkl72IHbPmtwAPoiPTSAYwL" as="fetch" type="application/wasm"></head>
+
+<body>
+  <div id="stage"><canvas id="game" tabindex="-1" aria-hidden="true"></canvas></div>
+  <canvas id="numbers" aria-hidden="true"></canvas>
+  <div id="fade" aria-hidden="true"></div>
+  <div id="touch"></div>
+  <div id="stick" aria-hidden="true"><i></i></div>
+
+  <section id="loading" class="screen">
+    <svg viewBox="0 0 100 92" aria-hidden="true">
+      <path d="M50 90C20 69 4 51 4 32A24 24 0 0 1 50 21 24 24 0 0 1 96 32C96 51 80 69 50 90Z" />
+      <path class="crack" d="M50 21l-7 14 12 9-9 14 8 9-4 23" />
+    </svg>
+    <h1>Heart of the Titan</h1>
+    <progress id="progress" max="1" value="0" aria-label="Loading"></progress>
+    <p id="trouble" role="alert"></p>
+  </section>
+
+  <main id="menu" class="screen" hidden>
+    <header>
+      <h1>Heart of<br>the Titan</h1>
+      <p class="purse" title="Echoes"><b class="echoes"></b><span class="off">echoes</span></p>
+      <button class="round" type="button" data-open="settings" data-icon="settings" aria-label="Settings"></button>
+    </header>
+    <div class="grow"></div>
+    <div class="panel">
+      <fieldset id="heroes" class="heroes">
+        <legend class="off">Hero</legend>
+      </fieldset>
+      <div class="who">
+        <div aria-live="polite">
+          <h2 id="hero-name"></h2>
+          <p id="hero-role"></p>
+          <p id="hero-best" class="soft"></p>
+        </div>
+        <button id="about" type="button">Details</button>
+      </div>
+      <div id="inline-details" class="details"></div>
+      <fieldset id="forms" class="forms">
+        <legend class="off">Form</legend>
+      </fieldset>
+      <div class="go">
+        <button id="resume" class="big" type="button" hidden><span>Go on</span><small></small></button>
+        <button id="play" class="big" type="button"><span></span><small></small></button>
+        <button id="setup" type="button" aria-label="Set up the run"></button>
+      </div>
+      <nav aria-label="More">
+        <button id="friends" type="button" data-icon="friends"><span>Friends</span></button>
+        <button id="daily" type="button" data-icon="daily"><span>Daily</span></button>
+        <button id="talents" type="button" data-icon="talents"><span>Talents</span></button>
+        <button id="book" type="button" data-icon="book"><span>Book</span></button>
+        <button type="button" data-open="how" data-icon="how"><span>Help</span></button>
+      </nav>
+    </div>
+  </main>
+
+  <section id="room" class="screen" aria-labelledby="room-title" hidden>
+    <header>
+      <button id="leave" class="round" type="button" data-icon="back" aria-label="Leave the room"></button>
+      <h2 id="room-title">Room <b id="code"></b></h2>
+      <button class="round" type="button" data-open="settings" data-icon="settings" aria-label="Settings"></button>
+    </header>
+    <div class="grow"></div>
+    <div class="panel">
+      <div class="invite">
+        <button id="share" type="button" data-icon="share"><span>Send the link</span></button>
+        <button type="button" data-open="invite" data-icon="code"><span>Show the code</span></button>
+      </div>
+      <p id="net-status" role="status"></p>
+      <ol id="seats" aria-label="Seats"></ol>
+      <fieldset id="room-heroes" class="heroes">
+        <legend class="off">Your hero</legend>
+      </fieldset>
+      <fieldset id="room-forms" class="forms">
+        <legend class="off">Your form</legend>
+      </fieldset>
+      <div class="go">
+        <button id="start" class="big" type="button"></button>
+        <button id="room-setup" type="button" aria-label="Set up the run"></button>
+      </div>
+      <button id="alone" type="button" hidden>Carry on alone with the saved run</button>
+    </div>
+  </section>
+
+  <section id="hud" aria-label="The run" hidden>
+    <div id="marks" aria-hidden="true"></div>
+    <div id="top">
+      <div id="wake" role="img">
+        <svg viewBox="0 0 100 92" aria-hidden="true">
+          <defs>
+            <clipPath id="heart-shape">
+              <path d="M50 90C20 69 4 51 4 32A24 24 0 0 1 50 21 24 24 0 0 1 96 32C96 51 80 69 50 90Z" />
+            </clipPath>
+          </defs>
+          <g clip-path="url(#heart-shape)">
+            <path class="hollow" d="M0 0h100v92H0Z" />
+            <path class="blood" d="M-20 0c20-7 30 7 50 0s30 7 50 0 30 7 50 0v110H-20Z" />
+          </g>
+          <path class="rim" d="M50 90C20 69 4 51 4 32A24 24 0 0 1 50 21 24 24 0 0 1 96 32C96 51 80 69 50 90Z" />
+          <path class="crack" d="M50 21l-7 14 12 9-9 14 8 9-4 23" />
+        </svg>
+        <div>
+          <b id="stage-name"></b>
+          <span id="stage-bar"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+      </div>
+      <div id="where">
+        <b id="world"></b>
+        <span id="dots" role="img"></span>
+      </div>
+      <button id="pause" class="round" type="button" data-icon="pause" aria-label="Pause"></button>
+    </div>
+    <div id="friends-bars" class="friends-bars"></div>
+    <div id="boss" hidden>
+      <b></b>
+      <div role="img"><i></i><i class="over"></i></div>
+    </div>
+    <div id="task" hidden>
+      <b></b>
+      <div class="bar" role="img"><i></i></div>
+      <div id="lantern" role="img"><i></i></div>
+      <p role="status"></p>
+    </div>
+    <div id="card" hidden>
+      <small></small>
+      <strong></strong>
+      <p></p>
+    </div>
+    <div id="notice" role="status" hidden>
+      <p></p>
+      <progress max="1" value="0" aria-label="Playing the run again"></progress>
+      <div class="row">
+        <button id="retry" type="button">Try again</button>
+        <button id="stop-here" type="button">End the run</button>
+      </div>
+    </div>
+    <div id="memory" hidden>
+      <div>
+        <small></small>
+        <strong></strong>
+        <p></p>
+      </div>
+      <button class="round" type="button" data-icon="close" aria-label="Close"></button>
+    </div>
+    <p id="hint" role="status"></p>
+    <div id="bottom">
+      <div id="mine">
+        <button id="build" type="button" data-icon="bag"><span>Bag</span></button>
+        <div id="purse" role="img"><b></b><i></i></div>
+        <div id="health" role="img">
+          <i></i><i class="over"></i>
+          <span><b></b><small></small></span>
+        </div>
+      </div>
+      <button id="skill" class="act" type="button" aria-label="Skill"><span></span></button>
+      <button id="ult" class="act" type="button" aria-label="Ultimate"><span></span></button>
+    </div>
+    <section id="offer" aria-labelledby="offer-title" hidden></section>
+  </section>
+
+  <div id="toasts" role="log" aria-live="polite"></div>
+
+  <div id="broken" role="alert" hidden>
+    <p></p>
+    <button id="reload" type="button">Reload the page</button>
+  </div>
+
+  <section id="tale" class="screen" aria-label="The story" hidden>
+    <button id="tale-skip" type="button">Skip</button>
+    <div class="grow"></div>
+    <div class="caption">
+      <small id="tale-name"></small>
+      <p id="tale-text" aria-live="polite"></p>
+      <div class="go">
+        <span id="tale-dots" role="img"></span>
+        <button id="tale-next" type="button">Next</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="end" class="screen" aria-labelledby="end-title" hidden>
+    <div class="grow"></div>
+    <div class="panel">
+      <div id="end-body"></div>
+      <div class="go">
+        <button id="again" class="big" type="button">Again</button>
+        <button id="done" class="big plain" type="button">Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="hero-dialog" closedby="any" aria-labelledby="hero-title">
+    <header>
+      <h2 id="hero-title"></h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <div class="details"></div>
+    <div id="hero-more"></div>
+  </dialog>
+
+  <dialog id="setup-dialog" closedby="any" aria-labelledby="setup-title">
+    <header>
+      <h2 id="setup-title">Set up the run</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <section id="bots">
+      <h3>Bots</h3>
+      <p class="soft" id="bots-text"></p>
+      <div class="row">
+        <label>First <select id="bot-1"></select></label>
+        <label>Second <select id="bot-2"></select></label>
+      </div>
+    </section>
+    <section id="depth">
+      <h3><label for="depth-range">Depth <output id="depth-now"></output></label></h3>
+      <p class="soft" id="depth-text"></p>
+      <input id="depth-range" type="range" min="0" step="1">
+      <ol id="depth-rules"></ol>
+    </section>
+    <form method="dialog"><button class="big">Done</button></form>
+  </dialog>
+
+  <dialog id="friends-dialog" closedby="any" aria-labelledby="friends-title">
+    <header>
+      <h2 id="friends-title">Play with friends</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <p>Up to three of you can play, each on your own phone. If someone goes down, stand next to them to help them up.</p>
+    <button id="host" class="big" type="button">Open a room</button>
+    <form id="join">
+      <label for="join-code">Or type in a friend's room code</label>
+      <div class="row">
+        <input id="join-code" name="code" required minlength="5" maxlength="5" pattern="[A-Za-z]{5}" autocomplete="off"
+          autocapitalize="characters" spellcheck="false" placeholder="ABCDE" enterkeyhint="go">
+        <button type="submit">Join</button>
+      </div>
+    </form>
+    <p class="soft">Your phones connect to each other directly, so the other players in the room can see your IP address. It works best when
+      everyone is on Wi-Fi.</p>
+  </dialog>
+
+  <dialog id="invite" closedby="any" aria-labelledby="invite-title">
+    <header>
+      <h2 id="invite-title"></h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <p>Friends can scan this with their camera, or tap Friends and type in the five letters.</p>
+    <div id="qr" role="img" aria-label="QR code with the link to this room"></div>
+  </dialog>
+
+  <dialog id="daily-dialog" closedby="any" aria-labelledby="daily-title">
+    <header>
+      <h2 id="daily-title">Daily run</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <div id="runs-tabs" class="tabs" role="tablist" aria-label="Runs"></div>
+    <div id="daily-body" role="tabpanel"></div>
+  </dialog>
+
+  <dialog id="talents-dialog" closedby="any" aria-labelledby="talents-title">
+    <header>
+      <h2 id="talents-title">Talents</h2>
+      <p class="purse"><b class="echoes"></b><span class="off">echoes</span></p>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <p class="soft">Talents work for all your heroes, but not in the daily run or the trials.</p>
+    <ul id="talent-list"></ul>
+  </dialog>
+
+  <dialog id="book-dialog" closedby="any" aria-labelledby="book-title">
+    <header>
+      <h2 id="book-title">Book</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <div id="tabs" class="tabs" role="tablist" aria-label="Book"></div>
+    <div id="page" role="tabpanel" tabindex="0"></div>
+  </dialog>
+
+  <dialog id="how-dialog" closedby="any" aria-labelledby="how-title">
+    <header>
+      <h2 id="how-title">How to play</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <p>The Hill next to the village is really a Titan, and it's waking up. Fight your way down through its Shell, Lungs and
+      Gut, then stop its Heart.</p>
+    <button id="watch-opening" type="button">Watch the opening</button>
+    <dl class="fingers">
+      <dt>Drag</dt>
+      <dd>Walk</dd>
+      <dt>Let go</dt>
+      <dd>Attack the nearest creature</dd>
+      <dt>Flick</dt>
+      <dd>Use your skill in that direction</dd>
+      <dt>Tap</dt>
+      <dd>Use your skill on the nearest creature</dd>
+      <dt>Star button, bottom right</dt>
+      <dd>Use your ultimate, once it's charged</dd>
+    </dl>
+    <dl class="keys">
+      <dt>WASD or arrows</dt>
+      <dd>Walk. Stand still to attack</dd>
+      <dt>Click</dt>
+      <dd>Use your skill where you point</dd>
+      <dt>Space</dt>
+      <dd>Use your skill on the nearest creature</dd>
+      <dt>E</dt>
+      <dd>Ultimate</dd>
+      <dt>1 to 8</dt>
+      <dd>Take a card</dd>
+      <dt>0, R</dt>
+      <dd>Turn down a reward, swap the cards</dd>
+      <dt>G, P</dt>
+      <dd>Open your bag, pause</dd>
+    </dl>
+    <ul>
+      <li>Shapes on the ground show where the next hit will land. Get out of the way!</li>
+      <li>From your second run on, you pick an omen near the start. It changes the rules for the whole run, for better and for
+        worse.</li>
+      <li>You get a reward after every fight: a gift, an art, a relic, marrow or health. The signs on the doors show what's next.
+        Some fights have a goal, which you'll see at the top.</li>
+      <li>Marrow is your money. You'll see how much you have at the bottom left, and you can spend it at the merchant.</li>
+      <li>The Titan wakes up as you fight, strike nerves and make noise at some events. The heart at the top left shows how awake
+        it is. The run gets harder with each of its five stages. You can calm it down at a fire or with the merchant.</li>
+      <li>You earn echoes for every room you clear, even if you lose. Spend them on heroes, forms and talents.</li>
+    </ul>
+    <form method="dialog"><button class="big">Close</button></form>
+  </dialog>
+
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <header>
+      <h2 id="settings-title">Settings</h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <div class="setting">
+      <label for="volume-sound">Sound</label>
+      <input id="volume-sound" type="range" min="0" max="10">
+      <output for="volume-sound"></output>
+    </div>
+    <div class="setting">
+      <label for="volume-music">Music</label>
+      <input id="volume-music" type="range" min="0" max="10">
+      <output for="volume-music"></output>
+    </div>
+    <div class="setting">
+      <label for="picture">Picture</label>
+      <select id="picture">
+        <option value="auto">Automatic</option>
+        <option value="3">Maximum</option>
+        <option value="2">High</option>
+        <option value="1">Medium (no glow)</option>
+        <option value="0">Simple (saves battery)</option>
+      </select>
+    </div>
+  </dialog>
+
+  <dialog id="pack-dialog" closedby="any" aria-labelledby="pack-title">
+    <header>
+      <h2 id="pack-title"></h2>
+      <form method="dialog"><button class="round" data-icon="close" aria-label="Close"></button></form>
+    </header>
+    <div id="pack-body"></div>
+    <div class="go">
+      <form method="dialog"><button class="big">Go on</button></form>
+      <button type="button" class="round" data-open="settings" data-icon="settings" aria-label="Settings"></button>
+      <button id="give-up" type="button">Give up</button>
+    </div>
+  </dialog>
+
+  <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <form method="dialog" class="row">
+      <button id="ask-no" class="big plain" value="" autofocus></button>
+      <button id="ask-yes" class="big" value="yes"></button>
+    </form>
+  </dialog>
+
+  <script type="module" src="web/main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "Heart of the Titan",
+  "short_name": "Heart",
+  "description": "Climb down through a sleeping Titan and stop its heart before it wakes.",
+  "id": "/",
+  "start_url": "../",
+  "scope": "../",
+  "display": "fullscreen",
+  "background_color": "#170b13",
+  "theme_color": "#170b13",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

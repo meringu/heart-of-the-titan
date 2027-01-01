@@ -1,0 +1,117 @@
+// The rules' own texts come from the game's catalogue. Here is how the page puts them into sentences.
+import { h, plural } from "./util.js";
+
+/** @type {any} */
+export let cat = null;
+const maps = {};
+
+export function setCatalog(c) {
+  cat = c;
+  for (const k of ["heroes", "gifts", "relics", "foes", "spirits", "arts", "omens", "goals"]) maps[k] = new Map((c[k] ?? []).map((x) => [x.id, x]));
+}
+export const hero = (id) => maps.heroes.get(id);
+export const gift = (id) => maps.gifts.get(id);
+export const relic = (id) => maps.relics.get(id);
+export const foe = (id) => maps.foes.get(id);
+export const art = (id) => maps.arts.get(id);
+export const omen = (id) => maps.omens.get(id);
+export const goal = (id) => maps.goals.get(id);
+export const spirit = (id) => maps.spirits.get(id);
+
+export const RARITY = ["Common", "Rare", "Epic"];
+export const PLACES = [
+  ["Attack", "Attack"],
+  ["Skill", "Skill"],
+  ["Ultimate", "Ultimate"],
+  ["Walk", "Walk"],
+  ["Always", "Always on"],
+  ["Legend", "Legend"],
+  ["Bond", "Bond"],
+];
+export const placeName = (p) => PLACES.find(([id]) => id === p)[1];
+
+/** "2 time(s)" becomes "2 times". */
+const count = (text, n) => text.replace(/\(s\)/g, n === 1 ? "" : "s");
+
+/** A text of the catalogue with its number in it. */
+export const plain = (text, n) => count(text, n).replace("{}", n);
+
+/** The same as elements, the number in bold. With `was`, it shows the old number and the new one. */
+export function rich(text, n, was) {
+  const [a, b] = count(text, n).split("{}");
+  if (b === undefined) return [a];
+  const same = was === undefined || was === n;
+  const value = same
+    ? h("b", null, String(n))
+    : h("span.change", null, h("s", null, String(was)), h("span.off", null, " becomes "), h("span", { ariaHidden: "true" }, "→"), h("b", null, String(n)));
+  return [a, value, b];
+}
+
+/** What a gift belongs to: its spirit, or both of a bond. */
+export const family = (g) => (g.other ? `${spirit(g.spirit).name} and ${spirit(g.other).name}` : spirit(g.spirit).name);
+
+/** What a gift asks for before a spirit offers it. */
+export function needs(g) {
+  if (g.place === "Bond") return `Needs 2 gifts from ${spirit(g.spirit).name} and 2 from ${spirit(g.other).name}`;
+  if (g.place === "Legend") return `Needs 4 other gifts from ${spirit(g.spirit).name}`;
+  return "";
+}
+
+/** What each stage does. */
+export const stageText = (n) => cat.stage_texts[n];
+
+/** The arts of a hero, and which forms can learn one when not all can. */
+export const artsOf = (kind) => cat.arts.filter((a) => a.hero === kind);
+export function artForms(a) {
+  const names = hero(a.hero).forms.map((f) => f.name).filter((_, i) => a.forms & (1 << i));
+  return names.length < 3 ? `For ${names.join(" and ")}` : "";
+}
+
+/** An omen in two parts: [sign, text], + for what it gives and - for what it takes. */
+export const omenParts = (o) => [["+", stop(o.gives)], ["-", stop(o.takes)]];
+
+/** What turning a reward down pays. One relic changes it, and its text begins with the new number. */
+export const turnDown = (relics) => (relics.includes("TwoHeadedCoin") && +/\d+/.exec(relic("TwoHeadedCoin").text)?.[0]) || cat.turn_down;
+
+export const ROOMS = { fight: "Fight", elite: "Elite", rest: "Fire", shop: "Merchant", event: "Event", boss: "Boss" };
+
+export function reward(m) {
+  switch (m.reward) {
+    case "gift":
+      return `${spirit(m.spirit).name}'s gift`;
+    case "relic":
+      return "Relic";
+    case "marrow":
+      return "Marrow";
+    case "life":
+      return "Extra health";
+    case "improve":
+      return "Upgrade a gift";
+    case "art":
+      return "Art";
+  }
+  return "";
+}
+
+/** A run begins in the entrance, which isn't one of the rooms. */
+export const place = (world, step, rooms) =>
+  rooms === 0 ? "the entrance" : step >= cat.rooms ? `${cat.worlds[world]}, the boss` : `${cat.worlds[world]}, room ${step + 1} of ${cat.rooms}`;
+
+/** The numbers of a hero's form, as pairs. */
+export function numbers(kind, form) {
+  const f = hero(kind).forms[form];
+  const tidy = (n) => String(Math.round(n * 10) / 10);
+  return [
+    ["Health", tidy(f.health)],
+    ["Damage", tidy(f.damage)],
+    ["Attacks", `${tidy(f.attacks)} a second`],
+    ["Reach", plural(+tidy(f.reach), "step")],
+    ["Walks", `${plural(+tidy(f.speed), "step")} a second`],
+    ["Skill ready", `every ${tidy(f.skill)} seconds`],
+  ];
+}
+
+/** How a run in the history ended. */
+export const HOW = { stopped: "Stopped the heart", sang: "Sang to the heart", fell: "Fell", left: "Turned back" };
+
+export const stop = (s) => (/[.!?]$/.test(s) ? s : s + ".");

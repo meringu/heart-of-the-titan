@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="g" cy=".55"><stop stop-color="#ffcf7a"/><stop offset=".45" stop-color="#e8404c"/><stop offset="1" stop-color="#7d1730"/></radialGradient>
+    <radialGradient id="b"><stop stop-color="#7a1f35"/><stop offset=".55" stop-color="#321622"/><stop offset="1" stop-color="#170b13"/></radialGradient>
+    <linearGradient id="s" x2="0" y2="1"><stop stop-color="#fdf3e2"/><stop offset="1" stop-color="#b98f78"/></linearGradient>
+  </defs>
+  <path fill="url(#b)" d="M0 0h512v512H0z"/>
+  <path fill="url(#g)" d="M256 392c-84-58-122-104-122-154a63 63 0 0 1 122-26 63 63 0 0 1 122 26c0 50-38 96-122 154Z"/>
+  <path fill="none" stroke="#5b0f22" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" d="M256 216c-6 26 4 42 0 66s-4 40 0 74M256 268l34-20M256 306l-36-22"/>
+  <path fill="url(#s)" d="M256 58c112 0 192 84 192 194 0 104-78 202-192 202S64 356 64 252C64 142 144 58 256 58Zm-8 82-34 22-30-14-24 40-38 14 10 42-20 34 34 28 4 42 44 6 26 38 36-12 36 14 28-36 42-8 2-42 32-30-18-34 10-42-38-16-20-38-34 12Z" fill-rule="evenodd"/>
+  <path fill="none" stroke="#7a5548" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="m248 140-10-34 14-22M394 194l28-16M352 382l22 26-4 18M122 244l-30 2"/>
+</svg>
